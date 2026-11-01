@@ -1,0 +1,658 @@
+// A Board is one complete 3D diorama for a level: terrain, track, scenery,
+// stations, missing-piece markers, the train and its effects.
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { DX, DY, opp, simulate } from './level.js';
+import { CELL, M, mat, tileSampler, trackGeoms, trackPiece, bufferStop, makeScenery, station, makeTrain, textSprite } from './models.js';
+
+export const RIM = 2;
+
+export const THEMES = {
+  meadow: { sky: ['#6ec3f4', '#dff4ff'], ground: ['#86d462', '#78c856'], rim: ['#69b84b', '#62b046'], dirt: '#9a6a43', rock: '#7c6a5d', fog: '#d4efff', sun: '#fff1d6', sunI: 2.6, hemi: ['#d6f0ff', '#5d7d3c'], hemiI: 1.1, cloud: '#ffffff' },
+  autumn: { sky: ['#f5a26f', '#ffe9cf'], ground: ['#b8c46a', '#adba60'], rim: ['#9caa50', '#94a24a'], dirt: '#8e5a3a', rock: '#6f5a4e', fog: '#ffe3c4', sun: '#ffd9a8', sunI: 2.5, hemi: ['#ffe0c2', '#7a5a2c'], hemiI: 1.05, cloud: '#fff5ea' },
+  snow:   { sky: ['#8cb8e6', '#eef5ff'], ground: ['#f5f8fc', '#e9f0f8'], rim: ['#dce7f3', '#d3e0ee'], dirt: '#7d6e68', rock: '#5f6670', fog: '#e8f1fb', sun: '#f4f8ff', sunI: 2.2, hemi: ['#e6f0ff', '#8090a8'], hemiI: 1.15, cloud: '#ffffff' },
+  desert: { sky: ['#ff9f6b', '#ffe6b5'], ground: ['#f0cd8c', '#e7c27d'], rim: ['#dcae67', '#d4a55f'], dirt: '#b3703d', rock: '#93583a', fog: '#ffe0b5', sun: '#ffe2b0', sunI: 2.8, hemi: ['#ffe8c8', '#9a6a3a'], hemiI: 1.0, cloud: '#fff8ee' },
+};
+
+const tmpV = new THREE.Vector3();
+
+function gradientTexture(top, bottom) {
+  const c = document.createElement('canvas');
+  c.width = 4; c.height = 256;
+  const ctx = c.getContext('2d');
+  const g = ctx.createLinearGradient(0, 0, 0, 256);
+  g.addColorStop(0, top);
+  g.addColorStop(1, bottom);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 4, 256);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+let gapTex = null, arrowTex = null;
+function gapTexture() {
+  if (gapTex) return gapTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = 'rgba(255,255,255,0.18)';
+  ctx.beginPath(); ctx.roundRect(8, 8, 112, 112, 18); ctx.fill();
+  ctx.setLineDash([14, 10]);
+  ctx.lineWidth = 7;
+  ctx.strokeStyle = '#ffffff';
+  ctx.stroke();
+  gapTex = new THREE.CanvasTexture(c);
+  gapTex.colorSpace = THREE.SRGBColorSpace;
+  return gapTex;
+}
+function arrowTexture() {
+  if (arrowTex) return arrowTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.moveTo(64, 14); ctx.lineTo(108, 64); ctx.lineTo(80, 64); ctx.lineTo(80, 112); ctx.lineTo(48, 112); ctx.lineTo(48, 64); ctx.lineTo(20, 64);
+  ctx.closePath();
+  ctx.fill();
+  arrowTex = new THREE.CanvasTexture(c);
+  arrowTex.colorSpace = THREE.SRGBColorSpace;
+  return arrowTex;
+}
+
+function makeCloud(color, rnd) {
+  const geos = [];
+  const n = 4 + Math.floor(rnd() * 3);
+  for (let i = 0; i < n; i++) {
+    const g = new THREE.IcosahedronGeometry(0.8 + rnd() * 0.7, 1);
+    g.translate((i - n / 2) * 0.9, rnd() * 0.4, (rnd() - 0.5) * 0.8);
+    geos.push(g);
+  }
+  const m = new THREE.Mesh(mergeGeometries(geos), new THREE.MeshStandardMaterial({ color, roughness: 1, flatShading: true, transparent: true, opacity: 0.95 }));
+  m.scale.y = 0.7;
+  return m;
+}
+
+export class Board {
+  constructor(level, { color = '#e8453c', pieceColor } = {}) {
+    this.level = level;
+    this.color = color;
+    this.pieceColor = pieceColor || color;
+    this.theme = THEMES[level.theme] || THEMES.meadow;
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(38, 1, 0.1, 500);
+    this.root = new THREE.Group();
+    this.scene.add(this.root);
+    this.animators = [];
+    this.time = 0;
+    this.shake = 0;
+    this.runs = [];
+    this.puffs = [];
+    this.confetti = [];
+    this.pieces = new Map();
+    this.choices = [];
+    this.build();
+    this.setChoices([]);
+  }
+
+  cellPos(x, y, out = new THREE.Vector3()) {
+    return out.set((x - (this.level.w - 1) / 2) * CELL, 0, (y - (this.level.h - 1) / 2) * CELL);
+  }
+
+  build() {
+    const L = this.level, T = this.theme;
+    const rnd = mulberry(L.seed * 31 + 7);
+    this.scene.background = gradientTexture(T.sky[0], T.sky[1]);
+    this.scene.fog = new THREE.Fog(T.fog, 70, 180);
+
+    const hemi = new THREE.HemisphereLight(T.hemi[0], T.hemi[1], T.hemiI);
+    this.scene.add(hemi);
+    const sun = new THREE.DirectionalLight(T.sun, T.sunI);
+    const ext = Math.max(L.w, L.h) / 2 + RIM + 1;
+    sun.position.set(-ext * CELL * 0.6, ext * CELL * 1.4, ext * CELL * 0.8);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    const sc = sun.shadow.camera;
+    sc.left = sc.bottom = -ext * CELL * 1.2;
+    sc.right = sc.top = ext * CELL * 1.2;
+    sc.near = 1; sc.far = ext * CELL * 5;
+    sun.shadow.bias = -0.0006;
+    sun.shadow.normalBias = 0.02;
+    this.scene.add(sun, sun.target);
+
+    // ---- terrain ----
+    const W = L.w + RIM * 2, H = L.h + RIM * 2;
+    const tileGeos = [];
+    const col = new THREE.Color();
+    for (let y = -RIM; y < L.h + RIM; y++) {
+      for (let x = -RIM; x < L.w + RIM; x++) {
+        const inside = x >= 0 && y >= 0 && x < L.w && y < L.h;
+        const g = new THREE.BoxGeometry(CELL * 0.985, 0.3, CELL * 0.985);
+        const p = this.cellPos(x, y, tmpV);
+        g.translate(p.x, -0.15, p.z);
+        const pal = inside ? T.ground : T.rim;
+        col.set(pal[(x + y + 400) % 2]);
+        col.offsetHSL(0, 0, (rnd() - 0.5) * 0.025);
+        const n = g.attributes.position.count;
+        const arr = new Float32Array(n * 3);
+        for (let i = 0; i < n; i++) { arr[i * 3] = col.r; arr[i * 3 + 1] = col.g; arr[i * 3 + 2] = col.b; }
+        g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+        tileGeos.push(g);
+      }
+    }
+    const ground = new THREE.Mesh(mergeGeometries(tileGeos), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }));
+    ground.receiveShadow = true;
+    this.root.add(ground);
+    this.ground = ground;
+
+    const sx = W * CELL, sz = H * CELL;
+    const dirt = new THREE.Mesh(new RoundedBoxGeometry(sx + 0.3, 1.2, sz + 0.3, 3, 0.25), mat(T.dirt));
+    dirt.position.y = -0.85;
+    dirt.receiveShadow = true;
+    this.root.add(dirt);
+    const lip = new THREE.Mesh(new RoundedBoxGeometry(sx + 0.5, 0.35, sz + 0.5, 3, 0.15), mat(T.rim[1]));
+    lip.position.y = -0.32;
+    this.root.add(lip);
+    const rockMat = mat(T.rock);
+    const frustum = new THREE.Mesh(new THREE.CylinderGeometry(Math.SQRT1_2, 0.18, 1, 4, 1), rockMat);
+    frustum.rotation.y = Math.PI / 4;
+    frustum.scale.set(sx * 1.0, 4.5, sz * 1.0);
+    frustum.position.y = -1.45 - 2.25;
+    this.root.add(frustum);
+    for (let i = 0; i < 14; i++) {
+      const r = new THREE.Mesh(new THREE.DodecahedronGeometry(0.8 + rnd() * 1.4, 0), rockMat);
+      const a = rnd() * Math.PI * 2;
+      r.position.set(Math.cos(a) * sx * 0.32, -2.2 - rnd() * 2.4, Math.sin(a) * sz * 0.32);
+      r.rotation.set(rnd() * 3, rnd() * 3, 0);
+      this.root.add(r);
+    }
+
+    // playable-area border
+    const bw = L.w * CELL, bh = L.h * CELL;
+    const borderM = mat('#ffffff', { transparent: true, opacity: 0.55 });
+    for (const [w, d, x, z] of [[bw + 0.12, 0.08, 0, -bh / 2], [bw + 0.12, 0.08, 0, bh / 2], [0.08, bh, -bw / 2, 0], [0.08, bh, bw / 2, 0]]) {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(w, 0.03, d), borderM);
+      b.position.set(x, 0.015, z);
+      this.root.add(b);
+    }
+
+    // ---- static track ----
+    const bal = [], sle = [], rai = [];
+    const addTrack = (x, y, a, b) => {
+      const g = trackGeoms(a, b);
+      const p = this.cellPos(x, y, tmpV);
+      bal.push(g.ballast.clone().translate(p.x, 0, p.z));
+      sle.push(g.sleepers.clone().translate(p.x, 0, p.z));
+      rai.push(g.rails.clone().translate(p.x, 0, p.z));
+    };
+    const addBuffer = (x, y, a) => {
+      // half track from side a towards the middle, then a buffer stop facing a
+      const geo = halfTrack(a);
+      const p = this.cellPos(x, y, tmpV);
+      bal.push(geo.ballast.clone().translate(p.x, 0, p.z));
+      sle.push(geo.sleepers.clone().translate(p.x, 0, p.z));
+      rai.push(geo.rails.clone().translate(p.x, 0, p.z));
+      const bs = bufferStop();
+      const d = opp(a);
+      bs.position.set(p.x + DX[d] * 0.15, 0.05, p.z + DY[d] * 0.15);
+      bs.rotation.y = -a * Math.PI / 2;
+      this.root.add(bs);
+    };
+    for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) {
+      const t = L.tiles[y][x];
+      if (t?.type === 'track') addTrack(x, y, t.a, t.b);
+      else if (t?.type === 'buffer') addBuffer(x, y, t.a);
+    }
+    const sh = L.start.heading, dh = L.dest.heading;
+    addTrack(L.start.ox, L.start.oy, opp(sh), sh);
+    addTrack(L.start.ox - DX[sh], L.start.oy - DY[sh], opp(sh), sh);
+    addTrack(L.dest.ox, L.dest.oy, opp(dh), dh);
+    addBuffer(L.dest.ox + DX[dh], L.dest.oy + DY[dh], opp(dh));
+    for (const [list, m] of [[bal, M.ballast()], [sle, M.sleeper()], [rai, M.rail()]]) {
+      const mesh = new THREE.Mesh(mergeGeometries(list), m);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      this.root.add(mesh);
+    }
+
+    // ---- stations ----
+    const placeStation = (kind, x, y, heading) => {
+      const st = station(kind, this.color);
+      const p = this.cellPos(x, y, tmpV);
+      st.position.copy(p);
+      st.rotation.y = heading % 2 === 0 ? 0 : Math.PI / 2;
+      // put the platform on the side with more room (towards the board centre)
+      const toCentre = heading % 2 === 0 ? -Math.sign(p.x || 1) : Math.sign(p.z || 1);
+      if (toCentre < 0) st.rotation.y += Math.PI;
+      st.traverse((o) => { if (o.userData.flag) this.animators.push((t) => { o.rotation.y = Math.sin(t * 3 + o.id) * 0.25; }); });
+      this.root.add(st);
+    };
+    placeStation('start', L.start.ox, L.start.oy, sh);
+    placeStation('goal', L.dest.ox, L.dest.oy, dh);
+
+    // ---- scenery ----
+    for (const s of L.scenery) {
+      const obj = makeScenery(s.kind, L.theme, s.r);
+      const p = this.cellPos(s.x, s.y, tmpV);
+      const big = s.kind === 'pond' || s.kind === 'house' || s.kind === 'windmill' || s.kind === 'igloo';
+      obj.position.set(p.x + (big ? 0 : s.ox * CELL * 0.5), 0, p.z + (big ? 0 : s.oz * CELL * 0.5));
+      obj.rotation.y = s.kind === 'house' || s.kind === 'windmill' ? Math.round(s.rot / (Math.PI / 2)) * (Math.PI / 2) * 0.25 : s.rot;
+      obj.scale.setScalar((big ? 1.05 : s.scale) * 1.15);
+      this.root.add(obj);
+      if (obj.userData.sway) { const k = obj.userData.sway; this.animators.push((t) => { obj.rotation.z = Math.sin(t * 1.3 * k + s.x) * 0.03; }); }
+      if (obj.userData.spin) { const hub = obj.userData.spin; this.animators.push((t, dt) => { hub.rotation.z -= dt * 1.4; }); }
+      if (obj.userData.bob) { const k = obj.userData.bob; this.animators.push((t) => { obj.position.y = Math.abs(Math.sin(t * 2.2 * k + s.y)) * 0.05; obj.rotation.y = s.rot + Math.sin(t * 0.4 * k) * 0.6; }); }
+    }
+
+    // ---- clouds ----
+    for (let i = 0; i < 7; i++) {
+      const c = makeCloud(T.cloud, rnd);
+      const r = Math.max(sx, sz) * (0.85 + rnd() * 0.4);
+      const a0 = rnd() * Math.PI * 2, y = i < 3 ? -4 - rnd() * 3 : 10 + rnd() * 5, sp = 0.015 + rnd() * 0.02;
+      this.scene.add(c);
+      this.animators.push((t) => { const a = a0 + t * sp; c.position.set(Math.cos(a) * r, y + Math.sin(t * 0.3 + i) * 0.3, Math.sin(a) * r); });
+    }
+
+    // ---- missing-piece markers ----
+    this.gapMarkers = L.gaps.map((g, i) => {
+      const grp = new THREE.Group();
+      this.cellPos(g.x, g.y, grp.position);
+      const m = new THREE.MeshBasicMaterial({ map: gapTexture(), transparent: true, depthWrite: false, color: '#ffffff' });
+      const plane = new THREE.Mesh(new THREE.PlaneGeometry(CELL * 0.94, CELL * 0.94), m);
+      plane.rotation.x = -Math.PI / 2;
+      plane.position.y = 0.02;
+      grp.add(plane);
+      const q = textSprite('?', { bg: '#ffffff', fg: '#ff7a1a', size: 2.0, radius: 50, border: '#ff7a1a' });
+      q.position.y = 1.2;
+      grp.add(q);
+      this.root.add(grp);
+      return { grp, plane, mat: m, q, i };
+    });
+    const arrowM = new THREE.MeshBasicMaterial({ map: arrowTexture(), transparent: true, depthWrite: false, color: '#ffd23f' });
+    this.headingArrow = new THREE.Mesh(new THREE.PlaneGeometry(CELL * 0.55, CELL * 0.55), arrowM);
+    this.headingArrow.rotation.x = -Math.PI / 2;
+    this.root.add(this.headingArrow);
+    this.pointer = new THREE.Mesh(new THREE.ConeGeometry(0.4, 0.8, 12), mat('#ffd23f', { emissive: '#ff9d00', emissiveIntensity: 0.5 }));
+    this.pointer.rotation.x = Math.PI;
+    this.root.add(this.pointer);
+    this.crossMark = textSprite('✖', { bg: '#ffffff', fg: '#e23b3b', size: 1.8, radius: 50, border: '#e23b3b' });
+    this.crossMark.visible = false;
+    this.root.add(this.crossMark);
+    this.piecesGroup = new THREE.Group();
+    this.root.add(this.piecesGroup);
+
+    // ---- train ----
+    this.train = makeTrain(this.color);
+    this.root.add(this.train.group);
+    this.resetTrain();
+
+    this.trackExtent = { x: sx / 2, z: sz / 2 };
+  }
+
+  /** Apply the player's choices: rebuild placed pieces and markers. Returns the simulation. */
+  setChoices(choices) {
+    this.choices = choices.slice();
+    const sim = simulate(this.level, this.choices);
+    this.sim = sim;
+    const seen = new Set();
+    for (const st of sim.steps) {
+      if (st.gap === undefined) continue;
+      const key = `${st.gap}:${st.a}${st.b}`;
+      seen.add(key);
+      if (!this.pieces.has(key)) {
+        const piece = trackPiece(st.a, st.b, this.pieceColor);
+        this.cellPos(st.x, st.y, piece.position);
+        piece.userData.born = this.time;
+        piece.scale.setScalar(0.01);
+        this.piecesGroup.add(piece);
+        this.pieces.set(key, piece);
+      }
+    }
+    for (const [key, piece] of this.pieces) {
+      if (!seen.has(key)) { this.piecesGroup.remove(piece); this.pieces.delete(key); }
+    }
+    const filled = new Set(sim.steps.filter((s) => s.gap !== undefined).map((s) => s.gap));
+    for (const gm of this.gapMarkers) {
+      gm.filled = filled.has(gm.i);
+      gm.q.visible = !gm.filled;
+      gm.plane.visible = !gm.filled;
+      gm.next = sim.next && sim.next.gap === gm.i;
+    }
+    const nx = sim.result === 'incomplete' ? sim.next : null;
+    this.pointer.visible = this.headingArrow.visible = !!nx;
+    if (nx) {
+      const p = this.cellPos(nx.x, nx.y, tmpV);
+      this.pointer.position.set(p.x, 2.2, p.z);
+      this.pointerBase = p.clone();
+      this.headingArrow.position.set(p.x - DX[nx.heading] * 0.45, 0.04, p.z - DY[nx.heading] * 0.45);
+      this.headingArrow.rotation.z = -nx.heading * Math.PI / 2;
+    }
+    this.crossMark.visible = sim.result === 'crash' && this.showCross !== false;
+    if (this.crossMark.visible) {
+      const c = sim.crash;
+      const p = this.cellPos(c.x, c.y, tmpV);
+      this.crossMark.position.set(p.x, 1.3, p.z);
+    }
+    return sim;
+  }
+
+  get filledCount() { return this.sim.steps.filter((s) => s.gap !== undefined).length; }
+
+  // ---------- running the train ----------
+  buildRoute(sim) {
+    const L = this.level;
+    const segs = [];
+    let s = 0;
+    const addTile = (x, y, a, b, tEnd = 1) => {
+      const smp = tileSampler(a, b);
+      const c = this.cellPos(x, y);
+      segs.push({ cx: c.x, cz: c.z, at: smp.at, len: smp.len * tEnd, tEnd, s0: s });
+      s += smp.len * tEnd;
+    };
+    const sh = L.start.heading;
+    addTile(L.start.ox, L.start.oy, opp(sh), sh);
+    for (const st of sim.steps) addTile(st.x, st.y, st.a, st.b);
+    let endS, outcome;
+    if (sim.result === 'win') {
+      const dh = L.dest.heading;
+      addTile(L.dest.ox, L.dest.oy, opp(dh), dh);
+      const s1 = s;
+      addTile(L.dest.ox + DX[dh], L.dest.oy + DY[dh], opp(dh), dh, 0.5);
+      endS = s1 + 0.1;
+      outcome = 'win';
+    } else {
+      const c = sim.crash;
+      const s1 = s;
+      addTile(c.x, c.y, opp(c.heading), c.heading, 0.5);
+      endS = s1 + (sim.reason === 'buffer' ? 0.2 : 0.75);
+      outcome = 'crash';
+    }
+    return { segs, startS: 1.0, endS, outcome, reason: sim.reason, crash: sim.crash };
+  }
+
+  routePos(route, s) {
+    const segs = route.segs;
+    let seg = segs[0];
+    if (s > 0) for (const sg of segs) { if (s >= sg.s0) seg = sg; else break; }
+    const local = Math.max(0, Math.min(seg.len, s - seg.s0));
+    const t = (local / seg.len) * seg.tEnd;
+    const p = seg.at(t);
+    const e = 0.002;
+    const p0 = seg.at(Math.max(0, t - e)), p1 = seg.at(Math.min(1, t + e));
+    let tx = p1.x - p0.x, tz = p1.z - p0.z;
+    const l = Math.hypot(tx, tz) || 1;
+    tx /= l; tz /= l;
+    const extra = s - seg.s0 - local; // extrapolate beyond the ends
+    return { x: seg.cx + p.x + tx * extra, z: seg.cz + p.z + tz * extra, tx, tz };
+  }
+
+  placeTrain(train, route, s) {
+    train.parts.forEach((part, i) => {
+      const p = this.routePos(route, s - train.offsets[i]);
+      part.position.set(p.x, 0.12, p.z);
+      part.rotation.y = Math.atan2(-p.tz, p.tx);
+    });
+  }
+
+  resetTrain() {
+    const route = this.buildRoute({ steps: [], result: 'crash', reason: 'none', crash: { x: this.level.start.x, y: this.level.start.y, heading: this.level.start.heading } });
+    for (const part of this.train.parts) {
+      part.userData.body.rotation.set(0, 0, 0);
+      part.userData.body.position.set(0, 0, 0);
+    }
+    this.placeTrain(this.train, route, route.startS);
+    this.train.group.visible = true;
+  }
+
+  /**
+   * Send the train with the given choices. opts: { ghost, color, onDone(outcome, reason), onPuff }.
+   * Returns the run object.
+   */
+  run(choices, opts = {}) {
+    const sim = simulate(this.level, choices);
+    const route = this.buildRoute(sim);
+    let train = this.train;
+    if (opts.ghost) {
+      train = makeTrain(opts.color || '#888', { ghost: true });
+      this.root.add(train.group);
+    } else {
+      this.resetTrain();
+    }
+    const run = { train, route, s: route.startS, v: 0, state: 'moving', t: 0, ghost: !!opts.ghost, opts, sim, chuff: 0 };
+    this.runs.push(run);
+    return run;
+  }
+
+  stopRuns() {
+    for (const r of this.runs) if (r.ghost) this.root.remove(r.train.group);
+    this.runs = [];
+    this.resetTrain();
+  }
+
+  updateRun(run, dt) {
+    const VMAX = 3.2, ACC = 2.6, DEC = 3.0;
+    run.t += dt;
+    if (run.state === 'moving') {
+      run.v = Math.min(VMAX, run.v + ACC * dt);
+      if (run.route.outcome === 'win') run.v = Math.min(run.v, Math.sqrt(2 * DEC * Math.max(0, run.route.endS - run.s)) + 0.05);
+      run.s += run.v * dt;
+      if (run.s >= run.route.endS) {
+        run.s = run.route.endS;
+        run.state = run.route.outcome;
+        run.t = 0;
+        if (run.state === 'crash') {
+          if (!run.ghost) this.shake = 0.5;
+          const p = run.train.parts[0].position;
+          for (let i = 0; i < 14; i++) this.puff(p.x, 0.8, p.z, 1.4, '#c9c9c9', true);
+          run.opts.onCrash?.(run.route.reason);
+        } else {
+          const p = run.train.parts[0].position;
+          if (!run.ghost) this.burstConfetti(p.x, p.z);
+          run.opts.onArrive?.();
+        }
+      }
+      this.placeTrain(run.train, run.route, run.s);
+      // wheels and smoke
+      for (const w of run.train.wheels) w.mesh.rotation.y -= (run.v * dt) / w.r;
+      run.chuff += run.v * dt;
+      if (run.chuff > 0.55) {
+        run.chuff = 0;
+        const loco = run.train.parts[0];
+        const c = loco.localToWorld(loco.userData.chimney.clone());
+        this.puff(c.x, c.y, c.z, 0.5, run.ghost ? '#dddddd' : '#f4f4f4');
+        run.opts.onChuff?.();
+      }
+    } else if (run.state === 'crash') {
+      const k = Math.min(1, run.t / 0.6);
+      const e = 1 - Math.pow(1 - k, 3);
+      const [loco, c1, c2] = run.train.parts;
+      loco.userData.body.rotation.x = e * 1.25;
+      loco.userData.body.position.y = Math.sin(k * Math.PI) * 0.4;
+      c1.userData.body.rotation.y = e * 0.35;
+      c1.userData.body.rotation.x = e * 0.5;
+      c2.userData.body.rotation.y = -e * 0.3;
+      if (run.t > 1.5 && !run.done) { run.done = true; run.opts.onDone?.('crash', run.route.reason); }
+    } else if (run.state === 'win') {
+      if (run.t > 1.4 && !run.done) { run.done = true; run.opts.onDone?.('win'); }
+    }
+    if (run.ghost && run.done) {
+      run.fade = (run.fade || 1) - dt;
+      run.train.group.traverse((o) => { if (o.material) o.material.opacity = Math.max(0, 0.4 * run.fade); });
+      if (run.fade <= 0) { this.root.remove(run.train.group); run.dead = true; }
+    }
+  }
+
+  // ---------- particles ----------
+  puff(x, y, z, size, color, burst = false) {
+    let p = this.puffs.find((q) => !q.alive);
+    if (!p) {
+      if (this.puffs.length > 80) return;
+      const m = new THREE.Mesh(new THREE.IcosahedronGeometry(0.2, 1), new THREE.MeshStandardMaterial({ color: '#fff', transparent: true, roughness: 1, flatShading: true, depthWrite: false }));
+      p = { mesh: m };
+      this.puffs.push(p);
+      this.root.add(m);
+    }
+    p.alive = true;
+    p.life = 0;
+    p.max = burst ? 1.2 : 1.6;
+    p.size = size;
+    p.mesh.material.color.set(color);
+    p.mesh.position.set(x, y, z);
+    p.vel = burst ? new THREE.Vector3((Math.random() - 0.5) * 3, 1 + Math.random() * 2, (Math.random() - 0.5) * 3) : new THREE.Vector3((Math.random() - 0.5) * 0.2, 1.1, (Math.random() - 0.5) * 0.2);
+    p.mesh.visible = true;
+  }
+
+  burstConfetti(x, z) {
+    const colors = ['#ff5d5d', '#ffd23f', '#3fa9e0', '#6bd36b', '#c57bff', '#ff8c42'];
+    for (let i = 0; i < 90; i++) {
+      let c = this.confetti.find((q) => !q.alive);
+      if (!c) {
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 0.09), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+        c = { mesh: m };
+        this.confetti.push(c);
+        this.root.add(m);
+      }
+      c.alive = true;
+      c.life = 0;
+      c.mesh.material.color.set(colors[i % colors.length]);
+      c.mesh.position.set(x, 1, z);
+      const a = Math.random() * Math.PI * 2, sp = 1.5 + Math.random() * 3;
+      c.vel = new THREE.Vector3(Math.cos(a) * sp, 5 + Math.random() * 4, Math.sin(a) * sp);
+      c.spin = new THREE.Vector3(Math.random() * 10, Math.random() * 10, Math.random() * 10);
+      c.mesh.visible = true;
+    }
+  }
+
+  // ---------- frame ----------
+  update(dt) {
+    this.time += dt;
+    const t = this.time;
+    for (const a of this.animators) a(t, dt);
+    for (const run of this.runs) this.updateRun(run, dt);
+    this.runs = this.runs.filter((r) => !r.dead);
+
+    for (const p of this.puffs) {
+      if (!p.alive) continue;
+      p.life += dt;
+      const k = p.life / p.max;
+      if (k >= 1) { p.alive = false; p.mesh.visible = false; continue; }
+      p.mesh.position.addScaledVector(p.vel, dt);
+      p.vel.multiplyScalar(1 - dt * 1.5);
+      p.mesh.scale.setScalar(p.size * (0.6 + k * 2.2));
+      p.mesh.material.opacity = 0.85 * (1 - k);
+    }
+    for (const c of this.confetti) {
+      if (!c.alive) continue;
+      c.life += dt;
+      if (c.life > 3.5 || c.mesh.position.y < 0) { c.alive = false; c.mesh.visible = false; continue; }
+      c.vel.y -= 9 * dt;
+      c.vel.multiplyScalar(1 - dt * 1.2);
+      c.mesh.position.addScaledVector(c.vel, dt);
+      c.mesh.rotation.x += c.spin.x * dt; c.mesh.rotation.y += c.spin.y * dt; c.mesh.rotation.z += c.spin.z * dt;
+    }
+
+    for (const piece of this.piecesGroup.children) {
+      const k = Math.min(1, (t - piece.userData.born) / 0.35);
+      const s = k < 1 ? 1 + Math.sin(k * Math.PI) * 0.25 - (1 - k) * 0.9 : 1;
+      piece.scale.setScalar(Math.max(0.01, s));
+    }
+    for (const gm of this.gapMarkers) {
+      const pulse = 0.5 + Math.sin(t * 4 + gm.i) * 0.5;
+      gm.mat.color.set(gm.next ? '#ffd23f' : '#ffffff');
+      gm.mat.opacity = gm.next ? 0.7 + pulse * 0.3 : 0.55;
+      gm.q.position.y = 1.2 + Math.sin(t * 2.5 + gm.i) * 0.15;
+    }
+    if (this.pointer.visible && this.pointerBase) {
+      this.pointer.position.y = 2.6 + Math.abs(Math.sin(t * 3.5)) * 0.5;
+      this.pointer.rotation.y = t * 2;
+      this.headingArrow.material.opacity = 0.55 + Math.sin(t * 5) * 0.35;
+    }
+    this.shake = Math.max(0, this.shake - dt);
+  }
+
+  /** Position the camera so the whole board fits the viewport (with pixel margins). */
+  frame(aspect, { top = 0, bottom = 0, height = 800, elevation = 54, azimuth = 0 } = {}) {
+    const cam = this.camera;
+    cam.aspect = aspect;
+    cam.clearViewOffset();
+    cam.updateProjectionMatrix();
+    const ex = this.trackExtent.x + 0.3, ez = this.trackExtent.z + 0.3;
+    const corners = [];
+    for (const x of [-ex, ex]) for (const z of [-ez, ez]) for (const y of [0, 1.2]) corners.push(new THREE.Vector3(x, y, z));
+    const el = THREE.MathUtils.degToRad(elevation), az = THREE.MathUtils.degToRad(azimuth);
+    const dir = new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
+    const free = Math.max(0.2, 1 - (top + bottom) / height); // fraction of height available
+    const target = new THREE.Vector3(0, 0, 0);
+    const bounds = (d) => {
+      cam.position.copy(target).addScaledVector(dir, d);
+      cam.lookAt(target);
+      cam.updateMatrixWorld();
+      let minY = 9, maxY = -9, maxX = 0;
+      for (const c of corners) {
+        tmpV.copy(c).project(cam);
+        minY = Math.min(minY, tmpV.y); maxY = Math.max(maxY, tmpV.y); maxX = Math.max(maxX, Math.abs(tmpV.x));
+      }
+      return { minY, maxY, maxX };
+    };
+    let lo = 5, hi = 250;
+    for (let i = 0; i < 30; i++) {
+      const d = (lo + hi) / 2;
+      const b = bounds(d);
+      if (b.maxX < 0.95 && b.maxY - b.minY < 2 * free * 0.95) hi = d; else lo = d;
+    }
+    const b = bounds(hi);
+    // lens-shift so the board sits in the middle of the free area
+    const w = Math.round(aspect * height);
+    const freeCentre = top + (height - top - bottom) / 2; // px from top
+    const midN = 1 - (freeCentre / height) * 2;
+    const oy = ((midN - (b.minY + b.maxY) / 2) * height) / 2;
+    if (Math.abs(oy) > 0.5) cam.setViewOffset(w, height, 0, oy, w, height);
+    this.camTarget = target;
+    this.camDist = hi;
+    return { target, distance: hi };
+  }
+
+  /** Grid cell under a normalised device coordinate, or null. */
+  pick(ndcX, ndcY) {
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.camera);
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const hit = new THREE.Vector3();
+    if (!ray.ray.intersectPlane(plane, hit)) return null;
+    const x = Math.round(hit.x / CELL + (this.level.w - 1) / 2);
+    const y = Math.round(hit.z / CELL + (this.level.h - 1) / 2);
+    return { x, y };
+  }
+
+  dispose() {
+    this.scene.traverse((o) => {
+      if (o.geometry) o.geometry.dispose();
+    });
+  }
+}
+
+const halfCache = new Map();
+function halfTrack(a) {
+  if (halfCache.has(a)) return halfCache.get(a);
+  // trackGeoms(a, opp(a), t) sweeps from side min(a, opp(a)); rotate a full-cell sweep instead.
+  const base = trackGeoms(0, 2, 0.55); // from north side towards south, 55% of the cell
+  const rot = -a * Math.PI / 2;
+  const res = {
+    ballast: base.ballast.clone().rotateY(rot),
+    sleepers: base.sleepers.clone().rotateY(rot),
+    rails: base.rails.clone().rotateY(rot),
+  };
+  halfCache.set(a, res);
+  return res;
+}
+
+function mulberry(a) {
+  return function () {
+    a |= 0; a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}

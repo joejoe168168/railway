@@ -1,0 +1,21 @@
+{
+  "name": "rail-quest",
+  "version": "1.0.0",
+  "description": "Rail Quest - a 3D railway puzzle game with voice, keyboard and multiplayer",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "build": "node scripts/vendor.js",
+    "postinstall": "node scripts/vendor.js",
+    "dev:cf": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "dependencies": {
+    "three": "0.180.0",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "wrangler": "^4.156.0"
+  }
+}

@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <title>Rail Quest</title>
+  <meta name="description" content="Fix the missing railway pieces and steer the train to the station — by tapping, keys or your voice.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚂</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three/build/three.module.js", "three/addons/": "./vendor/three/addons/" } }
+  </script>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+  <div id="panels"></div>
+
+  <header id="topbar" hidden>
+    <button class="icon-btn" id="btn-menu" title="Menu (Esc)">☰</button>
+    <div class="tb-title">
+      <span id="tb-level">Level</span>
+      <span class="badge" id="tb-diff">Easy</span>
+    </div>
+    <div class="tb-right">
+      <span class="tb-round" id="tb-round" hidden></span>
+      <span class="tb-timer" id="tb-timer">⏱ 0.0</span>
+      <button class="icon-btn mic" id="btn-mic" title="Voice control (M)">🎤</button>
+      <button class="icon-btn" id="btn-sound" title="Sound">🔊</button>
+    </div>
+  </header>
+
+  <aside id="opponents" hidden></aside>
+
+  <div id="voice-bubble" hidden>
+    <span class="vb-dot"></span>
+    <span id="vb-text">Say: “straight, left, right”</span>
+  </div>
+
+  <div id="toast"></div>
+
+  <!-- ============ TITLE ============ -->
+  <section class="screen" id="scr-title">
+    <div class="card title-card">
+      <div class="logo">
+        <span class="logo-train">🚂</span>
+        <h1>Rail<span>Quest</span></h1>
+      </div>
+      <p class="tagline">Fix the missing tracks and steer the train home!</p>
+      <div class="menu-grid">
+        <button class="big-btn c-green" data-go="levels"><span>🗺️</span>Adventure<small>40 levels</small></button>
+        <button class="big-btn c-orange" data-go="quick"><span>🎲</span>Quick Play<small>Random puzzle</small></button>
+        <button class="big-btn c-blue" data-go="local"><span>👥</span>Same Computer<small>2–3 players</small></button>
+        <button class="big-btn c-purple" data-go="online"><span>🌐</span>Online<small>Play with friends</small></button>
+      </div>
+      <div class="menu-row">
+        <button class="pill" data-go="help">❓ How to play</button>
+        <button class="pill" data-go="settings">⚙️ Settings</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ LEVELS ============ -->
+  <section class="screen" id="scr-levels" hidden>
+    <div class="card wide">
+      <div class="card-head"><button class="back" data-go="title">←</button><h2>Adventure</h2><span class="total-stars" id="total-stars">★ 0</span></div>
+      <div class="worlds" id="worlds"></div>
+      <div class="level-grid" id="level-grid"></div>
+    </div>
+  </section>
+
+  <!-- ============ QUICK PLAY ============ -->
+  <section class="screen" id="scr-quick" hidden>
+    <div class="card">
+      <div class="card-head"><button class="back" data-go="title">←</button><h2>Quick Play</h2></div>
+      <p class="muted">Pick how many pieces are missing.</p>
+      <div class="diff-grid">
+        <button class="diff-btn d-easy" data-diff="easy"><b>Easy</b><span>1 missing piece</span><i>🌳</i></button>
+        <button class="diff-btn d-moderate" data-diff="moderate"><b>Moderate</b><span>2 missing pieces</span><i>🍁</i></button>
+        <button class="diff-btn d-hard" data-diff="hard"><b>Hard</b><span>3 missing pieces</span><i>❄️</i></button>
+        <button class="diff-btn d-expert" data-diff="expert"><b>Expert</b><span>4–5 missing pieces</span><i>🌵</i></button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ LOCAL MULTIPLAYER ============ -->
+  <section class="screen" id="scr-local" hidden>
+    <div class="card wide">
+      <div class="card-head"><button class="back" data-go="title">←</button><h2>Same Computer</h2></div>
+      <p class="muted">Everyone gets the same puzzle on their own screen. First train to reach the goal wins the round!</p>
+      <div class="seg" id="local-count">
+        <button data-n="2" class="on">2 players</button>
+        <button data-n="3">3 players</button>
+      </div>
+      <div class="local-players" id="local-players"></div>
+      <div class="form-row">
+        <label>Difficulty
+          <select id="local-diff">
+            <option value="easy">Easy · 1 missing</option>
+            <option value="moderate" selected>Moderate · 2 missing</option>
+            <option value="hard">Hard · 3 missing</option>
+            <option value="expert">Expert · 4–5 missing</option>
+          </select>
+        </label>
+        <label>Rounds
+          <select id="local-rounds"><option>3</option><option selected>5</option><option>7</option><option>10</option></select>
+        </label>
+        <label>Voice control for
+          <select id="local-voice"></select>
+        </label>
+      </div>
+      <button class="big-btn c-green start" id="local-start">🚂 Start race</button>
+    </div>
+  </section>
+
+  <!-- ============ ONLINE ============ -->
+  <section class="screen" id="scr-online" hidden>
+    <div class="card">
+      <div class="card-head"><button class="back" data-go="title">←</button><h2>Online</h2></div>
+      <label class="field">Your name <input id="online-name" maxlength="16" placeholder="Engineer"></label>
+      <button class="big-btn c-purple start" id="online-create">✨ Create a room</button>
+      <div class="or">or join a friend</div>
+      <div class="join-row">
+        <input id="online-code" maxlength="4" placeholder="CODE" autocomplete="off">
+        <button class="big-btn c-blue" id="online-join">Join</button>
+      </div>
+      <p class="muted small" id="online-status"></p>
+    </div>
+  </section>
+
+  <section class="screen" id="scr-lobby" hidden>
+    <div class="card">
+      <div class="card-head"><button class="back" id="lobby-leave">←</button><h2>Room <span id="lobby-code" class="code">----</span></h2></div>
+      <div class="invite">
+        <span id="lobby-link"></span>
+        <button class="pill" id="lobby-copy">📋 Copy link</button>
+      </div>
+      <ul class="lobby-players" id="lobby-players"></ul>
+      <div class="form-row" id="lobby-settings">
+        <label>Difficulty
+          <select id="lobby-diff">
+            <option value="easy">Easy · 1 missing</option>
+            <option value="moderate">Moderate · 2 missing</option>
+            <option value="hard">Hard · 3 missing</option>
+            <option value="expert">Expert · 4–5 missing</option>
+          </select>
+        </label>
+        <label>Rounds
+          <select id="lobby-rounds"><option>3</option><option>5</option><option>7</option><option>10</option></select>
+        </label>
+      </div>
+      <button class="big-btn c-green start" id="lobby-start">🚂 Start game</button>
+      <p class="muted center" id="lobby-wait">Waiting for the host to start…</p>
+    </div>
+  </section>
+
+  <!-- ============ SETTINGS ============ -->
+  <section class="screen" id="scr-settings" hidden>
+    <div class="card">
+      <div class="card-head"><button class="back" data-go="title">←</button><h2>Settings</h2></div>
+      <label class="field">Voice language <select id="set-lang"></select></label>
+      <label class="toggle"><input type="checkbox" id="set-autogo"> <span>Start the train automatically when the track is finished</span></label>
+      <label class="toggle"><input type="checkbox" id="set-cross"> <span>Show ✖ where the train would crash (helper)</span></label>
+      <label class="toggle"><input type="checkbox" id="set-sound"> <span>Sound effects</span></label>
+      <label class="toggle"><input type="checkbox" id="set-unlock"> <span>Unlock all levels</span></label>
+      <button class="pill danger" id="set-reset">Reset progress</button>
+    </div>
+  </section>
+
+  <!-- ============ HELP ============ -->
+  <section class="screen" id="scr-help" hidden>
+    <div class="card wide help">
+      <div class="card-head"><button class="back" data-go="title">←</button><h2>How to play</h2></div>
+      <div class="help-grid">
+        <div><h3>🎯 Goal</h3><p>The train leaves the <b>START</b> station. Some track pieces are missing (the glowing <b class="q">?</b> squares). Choose the right piece for each one so the train reaches the <b>🏁 GOAL</b>.</p></div>
+        <div><h3>🧭 Left &amp; right</h3><p>Pieces are chosen <b>from the train driver's point of view</b>. When the train is coming towards you, its left is your right! The yellow arrow shows which way the train is going.</p></div>
+        <div><h3>🎤 Voice</h3><p>Press 🎤 and say the turns in order:<br><i>“go straight, then turn left, then turn right”</i><br>Then say <i>“start”</i> (or turn on auto‑start). Also: <i>“undo”, “clear”, “hint”, “next”</i>.<br>廣東話: <i>“直行、左轉、右轉、開車”</i></p></div>
+        <div><h3>⌨️ Keys</h3><p><kbd>↑</kbd>/<kbd>W</kbd> straight · <kbd>←</kbd>/<kbd>A</kbd> left · <kbd>→</kbd>/<kbd>D</kbd> right<br><kbd>↓</kbd>/<kbd>S</kbd> undo · <kbd>Enter</kbd>/<kbd>Space</kbd> go<br><kbd>H</kbd> hint · <kbd>C</kbd> clear · <kbd>M</kbd> mic · <kbd>Esc</kbd> menu</p></div>
+        <div><h3>🖱️ Tap</h3><p>Use the big ↰ ⬆ ↱ buttons, or tap a placed piece on the board to change it. Drag to look around, scroll to zoom.</p></div>
+        <div><h3>👥 Together</h3><p><b>Same computer:</b> P1 uses <kbd>W A S D</kbd> + <kbd>Space</kbd>, P2 uses arrows + <kbd>Enter</kbd>, P3 uses <kbd>I J K L</kbd> + <kbd>O</kbd>. Gamepads work too. <b>Online:</b> create a room and share the 4‑letter code.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <div id="modal" hidden>
+    <div class="card modal-card">
+      <div id="modal-body"></div>
+      <div class="modal-btns" id="modal-btns"></div>
+    </div>
+  </div>
+
+  <div id="loading"><div class="spinner">🚂</div></div>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

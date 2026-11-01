@@ -1,0 +1,121 @@
+// Voice commands using the browser's Web Speech API (Chrome, Edge, Safari).
+// Understands English, Cantonese and Mandarin, e.g.
+//   "go straight, then turn left, then turn right"   "直行 左轉 右轉"
+// Direction words are acted on as soon as they are heard (interim results);
+// control words (start, undo, clear...) wait for the final result.
+
+const DIRECTION = [
+  { cmd: 'S', re: /\b(straight|straights|strait|straight's|forward|forwards|ahead|up)\b|直|前/g },
+  { cmd: 'L', re: /\b(left|lefts|lift|laughed)\b|左/g },
+  { cmd: 'R', re: /\b(right|rights|write|rite|wright)\b|右/g },
+];
+const CONTROL = [
+  { cmd: 'CLEAR', re: /\b(clear|reset|start over|restart)\b|清除|重來|重来|重新/g },
+  { cmd: 'GO', re: /\b(start|run|launch|depart|choo|all aboard|full steam|let'?s go|go go|go train|go now)\b|開車|开车|出發|出发|開始|开始|起行/g },
+  { cmd: 'UNDO', re: /\b(undo|back|oops|remove|delete|cancel)\b|返回|取消|撤銷|撤销|刪除|删除|退後|退后/g },
+  { cmd: 'HINT', re: /\b(hint|help)\b|提示|幫手|帮助/g },
+  { cmd: 'NEXT', re: /\b(next|continue)\b|下一|下個|下个/g },
+  { cmd: 'RETRY', re: /\b(retry|again|try again)\b|再嚟|再来|再試|再试/g },
+];
+
+function matches(text, table) {
+  const out = [];
+  for (const { cmd, re } of table) {
+    re.lastIndex = 0;
+    let m;
+    while ((m = re.exec(text))) out.push({ cmd, at: m.index });
+  }
+  return out.sort((a, b) => a.at - b.at).map((m) => m.cmd);
+}
+
+/** Parse a phrase into commands, in spoken order. */
+export function parsePhrase(text, { final = true } = {}) {
+  const t = ' ' + text.toLowerCase() + ' ';
+  const dirs = matches(t, DIRECTION);
+  let controls = [];
+  if (final) {
+    // "start over" is CLEAR, not GO
+    const stripped = t.replace(/start over/g, ' clear ');
+    controls = matches(stripped, CONTROL);
+    const bareGo = /^\s*(go|開|走)\s*[.!]?\s*$/.test(t);
+    if (bareGo) controls.push('GO');
+  }
+  return { dirs, controls };
+}
+
+export const VOICE_LANGS = [
+  { code: 'en-US', label: 'English (US)' },
+  { code: 'en-GB', label: 'English (UK)' },
+  { code: 'zh-HK', label: '廣東話 Cantonese' },
+  { code: 'zh-TW', label: '國語 Mandarin (繁)' },
+  { code: 'zh-CN', label: '普通话 Mandarin (简)' },
+];
+
+export class Voice {
+  constructor() {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    this.supported = !!SR;
+    this.SR = SR;
+    this.active = false;
+    this.lang = 'en-US';
+    this.onDirection = () => {};
+    this.onControl = () => {};
+    this.onTranscript = () => {};
+    this.onState = () => {};
+    this.applied = new Map(); // result index -> number of direction commands already applied
+  }
+
+  start(lang = this.lang) {
+    if (!this.supported) { this.onState('unsupported'); return false; }
+    this.lang = lang;
+    this.active = true;
+    this._spawn();
+    return true;
+  }
+
+  stop() {
+    this.active = false;
+    try { this.rec?.stop(); } catch { /* already stopped */ }
+    this.rec = null;
+    this.onState('off');
+  }
+
+  setLang(lang) {
+    this.lang = lang;
+    if (this.active) { try { this.rec?.abort(); } catch { /* ignore */ } }
+  }
+
+  _spawn() {
+    const rec = new this.SR();
+    this.rec = rec;
+    rec.lang = this.lang;
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.maxAlternatives = 1;
+    this.applied = new Map();
+    rec.onstart = () => this.onState('listening');
+    rec.onerror = (e) => {
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { this.active = false; this.onState('denied'); }
+      else if (e.error === 'no-speech' || e.error === 'aborted') { /* restart in onend */ }
+      else this.onState('error', e.error);
+    };
+    rec.onend = () => {
+      if (this.active && this.rec === rec) setTimeout(() => this.active && this._spawn(), 150);
+      else if (!this.active) this.onState('off');
+    };
+    rec.onresult = (ev) => {
+      for (let i = ev.resultIndex; i < ev.results.length; i++) {
+        const r = ev.results[i];
+        const text = r[0].transcript;
+        const final = r.isFinal;
+        this.onTranscript(text, final);
+        const { dirs, controls } = parsePhrase(text, { final });
+        const done = this.applied.get(i) || 0;
+        for (let k = done; k < dirs.length; k++) this.onDirection(dirs[k]);
+        this.applied.set(i, Math.max(done, dirs.length));
+        if (final) for (const c of controls) this.onControl(c);
+      }
+    };
+    try { rec.start(); } catch { /* start() throws if already started */ }
+  }
+}
