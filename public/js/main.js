@@ -72,6 +72,13 @@ const CRASH_TEXT = {
   loop: ['Going in circles! 🔄', 'Try another way.'],
   rock: ['Hit a stone! 🪨', 'That siding was a trick: a stone blocks the rails.'],
 };
+// A crash out of sight inside a hill gets its own words.
+const TUNNEL_TEXT = ['Dead-end tunnel! ⛰️', 'That hill had only one opening.'];
+function crashText(p, reason) {
+  const c = p.board.sim?.crash;
+  if (c && p.board.level.tiles[c.y]?.[c.x]?.hidden) return TUNNEL_TEXT;
+  return CRASH_TEXT[reason] || CRASH_TEXT.offtrack;
+}
 
 let views = [];   // [{ board, rect, player?, controls?, onFrame? }]
 let game = null;  // current match
@@ -385,6 +392,9 @@ function startSingle(opts = {}) {
   const pieces = `${level.gapCount} missing piece${level.gapCount > 1 ? 's' : ''}`;
   if (repair) toast('🔧 Repair job', 'Finish this easy track to fix your train for free', 'good', { life: 2.6 });
   else toast(campaign ? `Level ${campaign}` : daily ? '📅 Daily Challenge' : DIFFICULTY[params.difficulty].label, `${pieces} · ★★★ within ${game.par.par3}s`, 'good', { life: 2.4 });
+  // first level of a world with a new trick: explain it
+  const world = campaign && WORLDS[Math.floor((campaign - 1) / LEVELS_PER_WORLD)];
+  if (world?.intro && (campaign - 1) % LEVELS_PER_WORLD === 0) setTimeout(() => game?.level === level && toast(world.intro[0], world.intro[1], '', { life: 4 }), 2300);
   peekAll();
 }
 
@@ -525,7 +535,7 @@ function launch(p) {
       if (single) p.lastHit = damage(p);
       else {
         p.crashes++;
-        toastFor(p, (CRASH_TEXT[reason] || CRASH_TEXT.offtrack)[0], 'All pieces removed: try again!', 'bad', 2);
+        toastFor(p, crashText(p, reason)[0], 'All pieces removed: try again!', 'bad', 2);
       }
       renderPanel(p);
       sendProgress(p);
@@ -554,7 +564,7 @@ function damage(p) {
 }
 
 function crashPrompt(p, reason) {
-  const [t, s] = CRASH_TEXT[reason] || CRASH_TEXT.offtrack;
+  const [t, s] = crashText(p, reason);
   const g = game;
   const again = (keep) => {
     hideModal();
@@ -906,7 +916,7 @@ function unlocked(n) {
 function renderLevels() {
   const total = Object.values(save.stars).reduce((a, b) => a + b, 0);
   $('#total-stars').textContent = `★ ${total} / ${TOTAL_LEVELS * 3}`;
-  const wc = ['#2fb36b', '#ff8a2a', '#2f7fe0', '#c2408a', '#6f7b88', '#c8361f'];
+  const wc = ['#2fb36b', '#ff8a2a', '#2f7fe0', '#c2408a', '#6f7b88', '#c8361f', '#3a6fd8', '#4f8a5b', '#ff4f9a'];
   $('#worlds').innerHTML = WORLDS.map((w, i) => {
     const got = Array.from({ length: LEVELS_PER_WORLD }, (_, k) => save.stars[i * LEVELS_PER_WORLD + k + 1] || 0).reduce((a, b) => a + b, 0);
     return `<button class="world ${i === worldTab ? 'on' : ''}" data-w="${i}" style="--wc:${wc[i]}"><i>${w.icon}</i><b>${w.name}</b><small>${w.blurb} · ★${got}</small></button>`;
