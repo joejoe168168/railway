@@ -225,7 +225,7 @@ function house(theme, rnd) {
 
 function rock(theme, rnd) {
   const g = new THREE.Group();
-  const col = theme === 'desert' ? '#c98a5a' : theme === 'snow' ? '#9aa6b2' : '#9a9a9a';
+  const col = { desert: '#c98a5a', snow: '#9aa6b2', quarry: '#a8a196', volcano: '#4a3f3c' }[theme] || '#9a9a9a';
   const a = mesh(new THREE.DodecahedronGeometry(0.32, 0), mat(col), 0, 0.2, 0);
   a.scale.set(1.2, 0.8, 1);
   a.rotation.set(rnd, rnd * 3, 0);
@@ -238,14 +238,17 @@ function rock(theme, rnd) {
 function pond(theme, rnd) {
   const g = new THREE.Group();
   const frozen = theme === 'snow';
+  const lava = theme === 'volcano';
   const rim = mesh(new THREE.CylinderGeometry(0.82, 0.86, 0.04, 14), mat(theme === 'desert' ? '#e2c48a' : frozen ? '#e6eef7' : '#b5a27a'), 0, 0.02, 0);
   g.add(rim);
-  const water = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 0.05, 20), new THREE.MeshStandardMaterial({ color: frozen ? '#bfe3f5' : '#3fa9e0', roughness: frozen ? 0.2 : 0.05, metalness: 0.1, transparent: true, opacity: 0.9 }));
+  const water = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 0.05, 20), lava
+    ? new THREE.MeshStandardMaterial({ color: '#ff5a1f', emissive: '#ff3d00', emissiveIntensity: 0.9, roughness: 0.6 })
+    : new THREE.MeshStandardMaterial({ color: frozen ? '#bfe3f5' : '#3fa9e0', roughness: frozen ? 0.2 : 0.05, metalness: 0.1, transparent: true, opacity: 0.9 }));
   water.position.y = 0.04;
   water.receiveShadow = true;
   g.add(water);
   g.userData.water = water;
-  if (!frozen) {
+  if (!frozen && !lava) {
     for (let i = 0; i < 3; i++) {
       const pad = mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.01, 8, 1, false, 0, Math.PI * 1.7), mat('#4caf50'), Math.cos(i * 2 + rnd) * 0.4, 0.075, Math.sin(i * 2 + rnd) * 0.4);
       g.add(pad);
@@ -381,6 +384,8 @@ const FOLIAGE = {
   autumn: [['#e8892c', '#f2b236', '#d0532a'], ['#d9442e', '#ef7c35', '#f2c14e'], ['#f2b236', '#e8892c', '#c9a227']],
   snow: [['#cfe3d0', '#ffffff', '#b7d3bd']],
   desert: [['#8fb046', '#a8c45a', '#7b9a3a']],
+  quarry: [['#6f9a4a', '#87ad5c', '#5d8a3e']],
+  volcano: [['#7a6a3a', '#8c7a45', '#5e5230']],
 };
 
 export function makeScenery(kind, theme, rnd) {
@@ -493,7 +498,58 @@ function flag(style) {
 }
 
 // ---------- train ----------
-export function makeTrain(color, { ghost = false } = {}) {
+// ---------- train skins ----------
+// A skin is { color, pattern }. Patterns are painted onto a small canvas used as the paint texture.
+export const PATTERNS = ['plain', 'stripes', 'dots', 'checker', 'stars', 'hearts', 'flames', 'rainbow', 'galaxy', 'gold'];
+const patternCache = new Map();
+export function patternTexture(pattern, color) {
+  const key = pattern + color;
+  if (patternCache.has(key)) return patternCache.get(key);
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const ctx = c.getContext('2d');
+  const base = new THREE.Color(color);
+  const light = '#' + base.clone().lerp(new THREE.Color('#ffffff'), 0.6).getHexString();
+  const dark = '#' + base.clone().multiplyScalar(0.55).getHexString();
+  ctx.fillStyle = color;
+  ctx.fillRect(0, 0, 128, 128);
+  const star = (x, y, r, fill) => {
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, rr = i % 2 ? r * 0.45 : r; ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
+    ctx.fill();
+  };
+  if (pattern === 'stripes') { ctx.fillStyle = light; for (let x = 0; x < 128; x += 32) ctx.fillRect(x, 0, 14, 128); }
+  else if (pattern === 'dots') { ctx.fillStyle = light; for (let y = 16; y < 128; y += 32) for (let x = (y / 32) % 2 ? 32 : 16; x < 128; x += 32) { ctx.beginPath(); ctx.arc(x, y, 7, 0, 7); ctx.fill(); } }
+  else if (pattern === 'checker') { ctx.fillStyle = light; for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) if ((x + y) % 2) ctx.fillRect(x * 32, y * 32, 32, 32); }
+  else if (pattern === 'stars') { for (let y = 20; y < 128; y += 44) for (let x = 20; x < 128; x += 44) star(x + (y % 88 ? 0 : 20), y, 12, '#ffe066'); }
+  else if (pattern === 'hearts') {
+    ctx.fillStyle = '#ff7eb6';
+    for (let y = 24; y < 128; y += 42) for (let x = 22; x < 128; x += 42) { ctx.beginPath(); ctx.moveTo(x, y + 10); ctx.bezierCurveTo(x - 16, y - 4, x - 6, y - 14, x, y - 4); ctx.bezierCurveTo(x + 6, y - 14, x + 16, y - 4, x, y + 10); ctx.fill(); }
+  } else if (pattern === 'flames') {
+    ctx.fillStyle = dark; ctx.fillRect(0, 0, 128, 128);
+    for (const [col, h] of [['#ff3d00', 90], ['#ff9100', 64], ['#ffd600', 38]]) {
+      ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(0, 128);
+      for (let x = 0; x <= 128; x += 16) ctx.lineTo(x + 8, 128 - h - ((x / 16) % 2 ? 18 : 0)), ctx.lineTo(x + 16, 128 - h * 0.6);
+      ctx.lineTo(128, 128); ctx.fill();
+    }
+  } else if (pattern === 'rainbow') { ['#ff4d4d', '#ff9f1a', '#ffe14d', '#4cd964', '#3fa9f5', '#9b59ff'].forEach((col, i) => { ctx.fillStyle = col; ctx.fillRect(0, (i * 128) / 6, 128, 128 / 6 + 1); }); }
+  else if (pattern === 'galaxy') {
+    const g = ctx.createLinearGradient(0, 0, 128, 128); g.addColorStop(0, '#1b1446'); g.addColorStop(0.5, '#4b2a8a'); g.addColorStop(1, '#13204d');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 40; i++) { ctx.fillStyle = i % 5 ? '#ffffff' : '#ffe066'; ctx.fillRect((i * 53) % 128, (i * 37) % 128, i % 7 ? 2 : 4, i % 7 ? 2 : 4); }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  patternCache.set(key, t);
+  return t;
+}
+
+export function makeTrain(color, { ghost = false, skin = null } = {}) {
+  const pattern = skin?.pattern || 'plain';
+  if (skin?.color) color = skin.color;
+  if (pattern === 'gold') color = '#f2c14e';
   const base = new THREE.Color(color);
   const darker = base.clone().multiplyScalar(0.62);
   const light = base.clone().lerp(new THREE.Color('#ffffff'), 0.45);
@@ -502,7 +558,9 @@ export function makeTrain(color, { ghost = false } = {}) {
     if (ghost) { mm.transparent = true; mm.opacity = 0.4; mm.depthWrite = false; }
     return mm;
   };
-  const body = m(base), dark = m('#2b2b33'), gold = m('#f2c14e', { metalness: 0.6, roughness: 0.3 }), wheelM = m('#c0392b'), cab = m(darker);
+  const paint = pattern === 'plain' || ghost ? {} : pattern === 'gold' ? { metalness: 0.85, roughness: 0.25 } : { map: patternTexture(pattern, color) };
+  // with a texture, the colour comes from the texture itself
+  const body = m(paint.map ? '#ffffff' : base, paint), dark = m('#2b2b33'), gold = m('#f2c14e', { metalness: 0.6, roughness: 0.3 }), wheelM = m(pattern === 'gold' ? '#2b2b33' : '#c0392b'), cab = m(darker);
   const wheels = [];
   const part = (geo, mt, x, y, z, parent) => { const o = new THREE.Mesh(geo, mt); o.position.set(x, y, z); o.castShadow = !ghost; parent.add(o); return o; };
   const addWheels = (parent, xs, r) => {
@@ -544,7 +602,7 @@ export function makeTrain(color, { ghost = false } = {}) {
   const c1b = new THREE.Group();
   car1.add(c1b);
   part(new THREE.BoxGeometry(1.1, 0.12, 0.6), dark, 0, 0.28, 0, c1b);
-  part(new THREE.BoxGeometry(1.02, 0.5, 0.66), m(light), 0, 0.6, 0, c1b);
+  part(new THREE.BoxGeometry(1.02, 0.5, 0.66), paint.map ? body : m(light), 0, 0.6, 0, c1b);
   part(new THREE.BoxGeometry(1.04, 0.1, 0.68), body, 0, 0.42, 0, c1b);
   const roof = part(new THREE.CylinderGeometry(0.4, 0.4, 1.08, 12, 1, false, 0, Math.PI), body, 0, 0.78, 0, c1b);
   roof.rotation.z = Math.PI / 2;

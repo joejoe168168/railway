@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { DX, DY, opp, simulate } from './level.js';
+import { DX, DY, opp, turn, simulate } from './level.js';
 import { CELL, M, mat, tileSampler, trackGeoms, trackPiece, bufferStop, makeScenery, station, makeTrain, textSprite } from './models.js';
 
 export const RIM = 2;
@@ -13,6 +13,8 @@ export const THEMES = {
   autumn: { sky: ['#f5a26f', '#ffe9cf'], ground: ['#b8c46a', '#adba60'], rim: ['#9caa50', '#94a24a'], dirt: '#8e5a3a', rock: '#6f5a4e', fog: '#ffe3c4', sun: '#ffd9a8', sunI: 2.5, hemi: ['#ffe0c2', '#7a5a2c'], hemiI: 1.05, cloud: '#fff5ea' },
   snow:   { sky: ['#8cb8e6', '#eef5ff'], ground: ['#f5f8fc', '#e9f0f8'], rim: ['#dce7f3', '#d3e0ee'], dirt: '#7d6e68', rock: '#5f6670', fog: '#e8f1fb', sun: '#f4f8ff', sunI: 2.2, hemi: ['#e6f0ff', '#8090a8'], hemiI: 1.15, cloud: '#ffffff' },
   desert: { sky: ['#ff9f6b', '#ffe6b5'], ground: ['#f0cd8c', '#e7c27d'], rim: ['#dcae67', '#d4a55f'], dirt: '#b3703d', rock: '#93583a', fog: '#ffe0b5', sun: '#ffe2b0', sunI: 2.8, hemi: ['#ffe8c8', '#9a6a3a'], hemiI: 1.0, cloud: '#fff8ee' },
+  quarry: { sky: ['#9fb7c9', '#eef1f2'], ground: ['#c9c2a8', '#bfb89d'], rim: ['#aaa38a', '#a19a82'], dirt: '#857565', rock: '#6f6a64', fog: '#e7eaea', sun: '#fff4e0', sunI: 2.5, hemi: ['#eef2f5', '#6f6a5a'], hemiI: 1.1, cloud: '#ffffff' },
+  volcano: { sky: ['#5a3a6e', '#ff9e6b'], ground: ['#7a6660', '#71605a'], rim: ['#5e4c47', '#574541'], dirt: '#4a3530', rock: '#3d3230', fog: '#c98a7a', sun: '#ffc39a', sunI: 2.6, hemi: ['#ffd0b5', '#4a2a2a'], hemiI: 1.0, cloud: '#e8d6d6' },
 };
 
 const tmpV = new THREE.Vector3();
@@ -76,9 +78,10 @@ function makeCloud(color, rnd) {
 }
 
 export class Board {
-  constructor(level, { color = '#e8453c', pieceColor } = {}) {
+  constructor(level, { color = '#e8453c', pieceColor, skin = null } = {}) {
     this.level = level;
     this.color = color;
+    this.skin = skin;
     this.pieceColor = pieceColor || color;
     this.theme = THEMES[level.theme] || THEMES.meadow;
     this.scene = new THREE.Scene();
@@ -204,6 +207,16 @@ export class Board {
       const t = L.tiles[y][x];
       if (t?.type === 'track') addTrack(x, y, t.a, t.b);
       else if (t?.type === 'buffer') addBuffer(x, y, t.a);
+      else if (t?.type === 'rock') {
+        // a lure: the rails carry on, but a stone sits on them
+        addTrack(x, y, t.a, t.b);
+        const stone = makeScenery('rock', L.theme, rnd());
+        const p = this.cellPos(x, y, tmpV);
+        stone.position.set(p.x, 0.05, p.z);
+        stone.scale.setScalar(2.3);
+        stone.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+        this.root.add(stone);
+      }
     }
     const sh = L.start.heading, dh = L.dest.heading;
     addTrack(L.start.ox, L.start.oy, opp(sh), sh);
@@ -284,43 +297,45 @@ export class Board {
     this.root.add(this.piecesGroup);
 
     // ---- train ----
-    this.train = makeTrain(this.color);
+    this.train = makeTrain(this.color, { skin: this.skin });
     this.root.add(this.train.group);
     this.resetTrain();
 
     this.trackExtent = { x: sx / 2, z: sz / 2 };
   }
 
-  /** Apply the player's choices: rebuild placed pieces and markers. Returns the simulation. */
+  /** Apply the player's choices: piece k goes on gap k. Rebuilds pieces and markers. Returns the simulation. */
   setChoices(choices) {
-    this.choices = choices.slice();
-    const sim = simulate(this.level, this.choices);
+    const L = this.level;
+    this.choices = choices.slice(0, L.gapCount);
+    const sim = simulate(L, this.choices);
     this.sim = sim;
     const seen = new Set();
-    for (const st of sim.steps) {
-      if (st.gap === undefined) continue;
-      const key = `${st.gap}:${st.a}${st.b}`;
+    this.choices.forEach((c, i) => {
+      const g = L.gaps[i];
+      const a = opp(g.heading), b = turn(g.heading, c);
+      const key = `${i}:${a}${b}`;
       seen.add(key);
       if (!this.pieces.has(key)) {
-        const piece = trackPiece(st.a, st.b, this.pieceColor);
-        this.cellPos(st.x, st.y, piece.position);
+        const piece = trackPiece(a, b, this.pieceColor);
+        this.cellPos(g.x, g.y, piece.position);
         piece.userData.born = this.time;
         piece.scale.setScalar(0.01);
         this.piecesGroup.add(piece);
         this.pieces.set(key, piece);
       }
-    }
+    });
     for (const [key, piece] of this.pieces) {
       if (!seen.has(key)) { this.piecesGroup.remove(piece); this.pieces.delete(key); }
     }
-    const filled = new Set(sim.steps.filter((s) => s.gap !== undefined).map((s) => s.gap));
+    const n = this.choices.length;
     for (const gm of this.gapMarkers) {
-      gm.filled = filled.has(gm.i);
+      gm.filled = gm.i < n;
       gm.q.visible = !gm.filled;
       gm.plane.visible = !gm.filled;
-      gm.next = sim.next && sim.next.gap === gm.i;
+      gm.next = gm.i === n;
     }
-    const nx = sim.result === 'incomplete' ? sim.next : null;
+    const nx = n < L.gapCount ? L.gaps[n] : null;
     this.pointer.visible = this.headingArrow.visible = !!nx;
     if (nx) {
       const p = this.cellPos(nx.x, nx.y, tmpV);
@@ -329,7 +344,8 @@ export class Board {
       this.headingArrow.position.set(p.x - DX[nx.heading] * 0.45, 0.04, p.z - DY[nx.heading] * 0.45);
       this.headingArrow.rotation.z = -nx.heading * Math.PI / 2;
     }
-    this.crossMark.visible = sim.result === 'crash' && this.showCross !== false;
+    // Optional helper: show where a wrong track would crash before the train runs.
+    this.crossMark.visible = sim.result === 'crash' && this.showCross === true;
     if (this.crossMark.visible) {
       const c = sim.crash;
       const p = this.cellPos(c.x, c.y, tmpV);
@@ -366,7 +382,7 @@ export class Board {
       const c = sim.crash;
       const s1 = s;
       addTile(c.x, c.y, opp(c.heading), c.heading, 0.5);
-      endS = s1 + (sim.reason === 'buffer' ? 0.2 : 0.75);
+      endS = s1 + (sim.reason === 'buffer' ? 0.2 : sim.reason === 'rock' ? 0.05 : 0.75);
       outcome = 'crash';
     }
     return { segs, startS: 1.0, endS, outcome, reason: sim.reason, crash: sim.crash };
@@ -407,7 +423,7 @@ export class Board {
   }
 
   /**
-   * Send the train with the given choices. opts: { ghost, color, onDone(outcome, reason), onPuff }.
+   * Send the train with the given choices. opts: { ghost, color, speed, onDone(outcome, reason), onPuff }.
    * Returns the run object.
    */
   run(choices, opts = {}) {
@@ -432,7 +448,8 @@ export class Board {
   }
 
   updateRun(run, dt) {
-    const VMAX = 3.2, ACC = 2.6, DEC = 3.0;
+    const k0 = run.opts.speed || 1; // Turbo engine add-on
+    const VMAX = 3.2 * k0, ACC = 2.6 * k0, DEC = 3.0 * k0;
     run.t += dt;
     if (run.state === 'moving') {
       run.v = Math.min(VMAX, run.v + ACC * dt);
@@ -443,9 +460,10 @@ export class Board {
         run.state = run.route.outcome;
         run.t = 0;
         if (run.state === 'crash') {
-          if (!run.ghost) this.shake = 0.5;
+          if (!run.ghost) this.shake = 0.8;
           const p = run.train.parts[0].position;
           for (let i = 0; i < 14; i++) this.puff(p.x, 0.8, p.z, 1.4, '#c9c9c9', true);
+          for (let i = 0; i < 10; i++) this.puff(p.x, 0.6, p.z, 0.5, i % 2 ? '#ffb347' : '#ff6a2a', true); // sparks
           run.opts.onCrash?.(run.route.reason);
         } else {
           const p = run.train.parts[0].position;
@@ -465,15 +483,24 @@ export class Board {
         run.opts.onChuff?.();
       }
     } else if (run.state === 'crash') {
+      // the engine flips onto its side, the coaches jack-knife, and it keeps smoking
       const k = Math.min(1, run.t / 0.6);
       const e = 1 - Math.pow(1 - k, 3);
       const [loco, c1, c2] = run.train.parts;
-      loco.userData.body.rotation.x = e * 1.25;
-      loco.userData.body.position.y = Math.sin(k * Math.PI) * 0.4;
-      c1.userData.body.rotation.y = e * 0.35;
-      c1.userData.body.rotation.x = e * 0.5;
-      c2.userData.body.rotation.y = -e * 0.3;
-      if (run.t > 1.5 && !run.done) { run.done = true; run.opts.onDone?.('crash', run.route.reason); }
+      loco.userData.body.rotation.x = e * 1.45;
+      loco.userData.body.rotation.y = e * 0.25;
+      loco.userData.body.position.y = Math.sin(k * Math.PI) * 0.6;
+      c1.userData.body.rotation.y = e * 0.55;
+      c1.userData.body.rotation.x = e * 0.7;
+      c2.userData.body.rotation.y = -e * 0.45;
+      c2.userData.body.rotation.x = -e * 0.3;
+      run.smoke = (run.smoke || 0) + dt;
+      if (run.smoke > 0.12 && run.t < 2) {
+        run.smoke = 0;
+        const p = loco.position;
+        this.puff(p.x, 0.7, p.z, 0.8, run.ghost ? '#cccccc' : '#5d5d66');
+      }
+      if (run.t > 2.0 && !run.done) { run.done = true; run.opts.onDone?.('crash', run.route.reason); }
     } else if (run.state === 'win') {
       if (run.t > 1.4 && !run.done) { run.done = true; run.opts.onDone?.('win'); }
     }

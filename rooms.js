@@ -19,7 +19,7 @@ export function createRooms() {
   const publicPlayers = (room) => room.players.map((p) => ({ id: p.id, name: p.name, color: p.color, score: p.score }));
 
   function roomState(room) {
-    return { t: 'room', code: room.code, hostId: room.hostId, players: publicPlayers(room), difficulty: room.difficulty, rounds: room.rounds, round: room.round, state: room.state };
+    return { t: 'room', code: room.code, hostId: room.hostId, players: publicPlayers(room), difficulty: room.difficulty, rounds: room.rounds, superSec: room.superSec, round: room.round, state: room.state };
   }
 
   function newRound(room) {
@@ -27,7 +27,7 @@ export function createRooms() {
     room.state = 'playing';
     room.winner = null;
     room.seed = Math.floor(Math.random() * 2 ** 31);
-    broadcast(room, { t: 'round', round: room.round, rounds: room.rounds, seed: room.seed, difficulty: room.difficulty, players: publicPlayers(room) });
+    broadcast(room, { t: 'round', round: room.round, rounds: room.rounds, seed: room.seed, difficulty: room.difficulty, superSec: room.superSec, players: publicPlayers(room) });
   }
 
   function leave(client) {
@@ -59,7 +59,7 @@ export function createRooms() {
     switch (m.t) {
       case 'create': {
         leave(client);
-        const r = { code: makeCode(), hostId: client.id, players: [], difficulty: 'easy', rounds: 5, round: 0, state: 'lobby', winner: null, seed: 0 };
+        const r = { code: makeCode(), hostId: client.id, players: [], difficulty: 'easy', rounds: 5, superSec: 0, round: 0, state: 'lobby', winner: null, seed: 0 };
         rooms.set(r.code, r);
         client.name = String(m.name || 'Player').slice(0, 16);
         client.score = 0;
@@ -80,12 +80,13 @@ export function createRooms() {
         client.room = r;
         r.players.push(client);
         broadcast(r, roomState(r));
-        if (r.state === 'playing') send(client, { t: 'round', round: r.round, rounds: r.rounds, seed: r.seed, difficulty: r.difficulty, players: publicPlayers(r) });
+        if (r.state === 'playing') send(client, { t: 'round', round: r.round, rounds: r.rounds, seed: r.seed, difficulty: r.difficulty, superSec: r.superSec, players: publicPlayers(r) });
         break;
       }
       case 'settings':
         if (!isHost || room.state === 'playing') break;
-        if (['easy', 'moderate', 'hard', 'expert'].includes(m.difficulty)) room.difficulty = m.difficulty;
+        if (['easy', 'moderate', 'hard', 'expert', 'tricky', 'master'].includes(m.difficulty)) room.difficulty = m.difficulty;
+        if ([0, 3, 5].includes(m.superSec)) room.superSec = m.superSec;
         if ([3, 5, 7, 10].includes(m.rounds)) room.rounds = m.rounds;
         broadcast(room, roomState(room));
         break;

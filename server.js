@@ -1,22 +1,50 @@
 // Rail Quest server: serves the game and runs online multiplayer rooms over WebSocket.
 //   npm install && npm start   ->   http://localhost:3000
 import http from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { extname, join, normalize, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { createRooms } from './rooms.js';
+import { createScores } from './scores.js';
 
 const PORT = Number(process.env.PORT) || 3000;
-const PUBLIC = join(dirname(fileURLToPath(import.meta.url)), 'public');
+const ROOT = dirname(fileURLToPath(import.meta.url));
+const PUBLIC = join(ROOT, 'public');
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json', '.wasm': 'application/wasm',
 };
 
+// ---------------- leaderboards (logic in scores.js), saved to data/scores.json ----------------
+const SCORES_FILE = join(ROOT, 'data', 'scores.json');
+const scoreData = await readFile(SCORES_FILE, 'utf8').then(JSON.parse).catch(() => ({}));
+let saveTimer = null;
+const scores = createScores({
+  get: async (k) => scoreData[k],
+  put: async (k, v) => {
+    scoreData[k] = v;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => mkdir(dirname(SCORES_FILE), { recursive: true }).then(() => writeFile(SCORES_FILE, JSON.stringify(scoreData))).catch(() => {}), 500);
+  },
+});
+async function api(req, res, url) {
+  let body = null;
+  if (req.method === 'POST') {
+    let raw = '';
+    for await (const chunk of req) { raw += chunk; if (raw.length > 4000) break; }
+    try { body = JSON.parse(raw); } catch { /* bad json */ }
+  }
+  const [status, json] = await scores.handle(req.method, url.pathname, url.searchParams, body);
+  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(json));
+}
+
 const server = http.createServer(async (req, res) => {
   try {
-    let path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    const url = new URL(req.url, 'http://x');
+    if (url.pathname.startsWith('/api/')) return await api(req, res, url);
+    let path = decodeURIComponent(url.pathname);
     if (path.endsWith('/')) path += 'index.html';
     const file = normalize(join(PUBLIC, path));
     if (!file.startsWith(PUBLIC)) { res.writeHead(403).end(); return; }
