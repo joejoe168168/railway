@@ -1,7 +1,8 @@
 // Service worker: lets Rail Quest open and play without internet once it has been visited.
 // Game code is network-first (updates show straight away); libraries and icons are cache-first.
-// The offline voice model is not cached here: the voice engine keeps its own copy in IndexedDB.
-const CACHE = 'railquest-v1';
+// The voice archive lives in its own cache (filled by voice-offline.js). Vosk also unpacks it into IndexedDB.
+const CACHE = 'railquest-v2';
+const VOICE = 'railquest-voice-v1';
 const CORE = [
   './', 'index.html', 'css/style.css', 'manifest.webmanifest',
   'js/main.js', 'js/level.js', 'js/models.js', 'js/world.js', 'js/audio.js', 'js/voice.js', 'js/voice-offline.js', 'js/net.js',
@@ -16,7 +17,7 @@ self.addEventListener('install', (e) => {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys()
-    .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+    .then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== VOICE).map((k) => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
@@ -26,10 +27,21 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   const fonts = /fonts\.(googleapis|gstatic)\.com$/.test(url.hostname);
   if (url.origin !== location.origin && !fonts) return;
-  if (url.pathname.endsWith('/ws') || url.pathname.includes('/models/')) return;
+  if (url.pathname.endsWith('/ws')) return;
+  if (url.pathname.includes('/models/')) { e.respondWith(fromVoiceCache(req)); return; }
   const cacheFirst = fonts || url.pathname.includes('/vendor/') || url.pathname.includes('/icons/');
   e.respondWith(cacheFirst ? fromCache(req) : fromNetwork(req));
 });
+
+async function fromVoiceCache(req) {
+  const cache = await caches.open(VOICE);
+  const hit = await cache.match(req);
+  if (hit) return hit;
+  const res = await fetch(req);
+  // Only the joined archive is stored. The two parts are fetched in parallel by the page and discarded after joining.
+  if (res.ok && new URL(req.url).pathname.endsWith('.tar.gz')) cache.put(req, res.clone());
+  return res;
+}
 
 async function fromCache(req) {
   const hit = await caches.match(req);

@@ -13,8 +13,8 @@ Browser ──https──▶ Cloudflare Worker "railway" (worker.js)
 
 - **Static files** (`public/`): the game itself. Single-player and same-computer modes only need these.
 - **Durable Object `Lobby`**: one small always-consistent server that holds all online rooms and their WebSocket connections. It only runs while someone is connected.
-- **Offline voice model** (`public/models/en-cmd.tar.gz.part0`, `.part1`): Cloudflare allows at most 25 MiB per static file, so the 28 MB model is stored in two parts. `worker.js` joins them when a phone asks for `/models/en-cmd.tar.gz`. This happens once per phone; after that the model lives on the phone.
-- **`wrangler.jsonc`**: the Cloudflare settings (Worker name, static folder, Durable Object). You normally don't need to change it.
+- **Offline voice model** (`public/models/en-cmd.tar.gz.part0`, `.part1`): Cloudflare allows at most 25 MiB per static file, so the 28 MB model is stored in two parts. `worker.js` joins them when a phone asks for `/models/en-cmd.tar.gz`. `/models/*` is sent with `Cache-Control: public, max-age=31536000, immutable`. The game also keeps a copy in the Cache API and Vosk keeps the unpacked model in IndexedDB, so the next visit does not download it again.
+- **`wrangler.jsonc`**: the Cloudflare settings (Worker name, static folder, Durable Object). `workers_dev` and `preview_urls` stay on, and `railway.tszwing.net` is attached as a custom domain. You normally don't need to change it.
 
 ## Before you start
 

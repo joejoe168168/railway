@@ -1,14 +1,52 @@
-// Offline voice commands: a small Vosk speech model (~27 MB, downloaded once and kept on the device)
-// that only listens for the game's own words, so it reacts quickly and works without internet.
-// Same callbacks as Voice in voice.js. English only (there is no small Cantonese model).
+// Offline voice commands. English only (there is no small Cantonese model).
+// The archive is the stripped vosk-model-small-en-us-0.15: 28,305,988 bytes gzip
+// (49 MB unpacked). Official zips are larger (0.4 is 37 MB, 0.15 is 41 MB), and
+// gzip -9 saves only a few hundred bytes, so the bytes stay as they are.
+// A recognizer grammar already limits decoding to the command words; it does not
+// shrink the acoustic model (16 MB) or the lexicon graph (22 MB).
+// Same callbacks as Voice in voice.js.
 import { parsePhrase } from './voice.js';
 
-const MODEL_URL = '/models/en-cmd.tar.gz'; // joined from .part files by server.js / worker.js
+// Bump the query when the part files change. The server ignores it and sends
+// Cache-Control: immutable, so a new name is the only way to refresh the file.
+const MODEL_URL = '/models/en-cmd.tar.gz?v=1';
+const PARTS = [
+  { url: '/models/en-cmd.tar.gz.part0?v=1', bytes: 20000000 },
+  { url: '/models/en-cmd.tar.gz.part1?v=1', bytes: 8305988 },
+];
+export const VOICE_CACHE = 'railquest-voice-v1';
 // Words outside this list are heard as [unk], which keeps recognition fast and stops false matches.
 const WORDS = ['straight', 'forward', 'ahead', 'left', 'right', 'turn', 'then', 'and', 'go', 'start', 'run',
   'undo', 'back', 'oops', 'clear', 'reset', 'hint', 'help', 'next', 'again', 'retry', 'try', '[unk]'];
 
+const progress = { loaded: 0, total: PARTS.reduce((n, p) => n + p.bytes, 0), done: false, active: false };
+const listeners = new Set();
+let cachePromise = null;
 let modelPromise = null;
+
+function emit() { for (const fn of listeners) fn(progress); }
+
+export function getModelProgress() { return { ...progress }; }
+
+export function onModelProgress(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+/**
+ * True on a fast link: not save-data, not cellular, and effectiveType is 4g when the
+ * browser reports one. With no Network Information API, desktop is treated as fast
+ * and phones wait until voice is actually turned on.
+ */
+export function connectionIsCheap(nav = globalThis.navigator) {
+  if (!nav) return true;
+  const c = nav.connection || nav.mozConnection || nav.webkitConnection;
+  if (c?.saveData) return false;
+  if (c?.type === 'cellular') return false;
+  if (c?.effectiveType && c.effectiveType !== '4g') return false;
+  if (c) return true;
+  return !/Android|iPhone|iPad|iPod|Mobile/i.test(nav.userAgent || '');
+}
 
 function loadEngine() {
   if (window.Vosk) return Promise.resolve(window.Vosk);
@@ -21,12 +59,103 @@ function loadEngine() {
   });
 }
 
-/** Download (first time) or open (later) the model. Safe to call early to warm it up. */
+async function fetchPart(url, priority) {
+  const init = { cache: 'default' };
+  if (priority) init.priority = priority;
+  try { return await fetch(url, init); }
+  catch { return await fetch(url); }
+}
+
+/** Download both parts at once and keep the joined gzip in the Cache API. */
+async function fillCache(priority) {
+  if (typeof caches === 'undefined') { progress.done = true; emit(); return; }
+  const cache = await caches.open(VOICE_CACHE);
+  const absolute = new URL(MODEL_URL, location.href).href;
+  const hit = await cache.match(absolute);
+  if (hit) {
+    const len = Number(hit.headers.get('Content-Length')) || progress.total;
+    progress.loaded = len;
+    progress.total = len;
+    progress.done = true;
+    progress.active = false;
+    emit();
+    return;
+  }
+  progress.active = true;
+  progress.done = false;
+  progress.loaded = 0;
+  emit();
+  const loaded = PARTS.map(() => 0);
+  const blobs = await Promise.all(PARTS.map(async (part, i) => {
+    const res = await fetchPart(part.url, priority);
+    if (!res.ok) throw new Error('Could not download the voice model');
+    const reader = res.body?.getReader();
+    if (!reader) {
+      const buf = await res.arrayBuffer();
+      loaded[i] = buf.byteLength;
+      progress.loaded = loaded.reduce((n, v) => n + v, 0);
+      emit();
+      return new Blob([buf]);
+    }
+    const chunks = [];
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      loaded[i] += value.byteLength;
+      progress.loaded = loaded.reduce((n, v) => n + v, 0);
+      emit();
+    }
+    return new Blob(chunks);
+  }));
+  const body = new Blob(blobs, { type: 'application/gzip' });
+  progress.total = body.size || progress.loaded;
+  progress.loaded = progress.total;
+  await cache.put(absolute, new Response(body, {
+    headers: {
+      'Content-Type': 'application/gzip',
+      'Content-Length': String(body.size),
+      'Cache-Control': 'public, max-age=31536000, immutable',
+    },
+  }));
+  progress.done = true;
+  progress.active = false;
+  emit();
+}
+
+function ensureCached(priority) {
+  if (!cachePromise) cachePromise = fillCache(priority).catch((e) => { cachePromise = null; throw e; });
+  return cachePromise;
+}
+
+/** Background download. Does not start the recognizer, and skips slow or metered links. */
+export function preloadOfflineModel() {
+  if (!connectionIsCheap()) return Promise.resolve(false);
+  return ensureCached('low').then(() => true);
+}
+
+async function waitForController() {
+  if (!navigator.serviceWorker) return;
+  try {
+    await navigator.serviceWorker.register('sw.js');
+    await navigator.serviceWorker.ready;
+    if (navigator.serviceWorker.controller) return;
+    await new Promise((resolve) => {
+      const timer = setTimeout(resolve, 2000);
+      navigator.serviceWorker.addEventListener('controllerchange', () => { clearTimeout(timer); resolve(); }, { once: true });
+    });
+  } catch { /* private mode */ }
+}
+
+/** Download (first time) or open the cached archive, then hand it to Vosk. Vosk keeps the unpacked model in IndexedDB. */
 export function prepareOfflineModel() {
   if (!modelPromise) {
-    modelPromise = loadEngine()
-      .then((Vosk) => Vosk.createModel(new URL(MODEL_URL, location.href).href))
-      .catch((e) => { modelPromise = null; throw e; });
+    modelPromise = (async () => {
+      await ensureCached('high');
+      await waitForController();
+      const Vosk = await loadEngine();
+      return Vosk.createModel(new URL(MODEL_URL, location.href).href);
+    })().catch((e) => { modelPromise = null; throw e; });
   }
   return modelPromise;
 }

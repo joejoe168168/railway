@@ -5,7 +5,7 @@ import { generateLevel, campaignParams, randomParams, WORLDS, LEVELS_PER_WORLD, 
 import { Board } from './world.js';
 import { sfx, setSound, unlockAudio } from './audio.js';
 import { Voice, VOICE_LANGS } from './voice.js';
-import { OfflineVoice, prepareOfflineModel } from './voice-offline.js';
+import { OfflineVoice, prepareOfflineModel, preloadOfflineModel, connectionIsCheap, onModelProgress, getModelProgress } from './voice-offline.js';
 import { Net } from './net.js';
 
 const $ = (s) => document.querySelector(s);
@@ -877,7 +877,12 @@ function renderEngineNote() {
   const en = OfflineVoice.handles(lang);
   let t;
   if (engine === 'offline' && !en) t = 'Offline voice is English only, so this language uses the browser’s voice.';
-  else if (engine === 'offline') t = 'Runs on this device: quick, private and works without internet. Downloads 28 MB once.';
+  else if (engine === 'offline') {
+    const p = getModelProgress();
+    t = p.active && !p.done
+      ? `Downloading offline voice… ${Math.min(99, Math.round(100 * p.loaded / (p.total || 1)))}%`
+      : 'Runs on this device: quick, private and works without internet. Downloads 28 MB once, then stays on the device.';
+  }
   else if (engine === 'browser') t = engines.browser.onDevice ? 'Your browser recognises this language on the device.' : 'Uses Google (Chrome) or Apple (Safari) speech recognition. Needs internet.';
   else t = en ? 'Uses the browser’s voice, and switches to offline voice when there’s no internet.' : 'Uses the browser’s voice (Cantonese and Mandarin need internet).';
   $('#set-engine-note').textContent = t;
@@ -989,10 +994,18 @@ function bubble(html) {
 function hintText() {
   return save.settings.lang.startsWith('zh') ? 'Say: “直行… 左轉… 右轉… 開車”' : 'Say: “straight… left… right… start”';
 }
+let voiceWaiting = false;
+onModelProgress((p) => {
+  if (!$('#scr-settings').hidden) renderEngineNote();
+  if (!voiceWaiting) return;
+  $('#vb-text').textContent = p.done ? 'Preparing offline voice…' : `Downloading voice… ${Math.min(99, Math.round(100 * p.loaded / (p.total || 1)))}%`;
+});
 function onVoiceState(s, detail) {
+  voiceWaiting = s === 'loading';
   if (s === 'loading') {
-    $('#vb-text').innerHTML = 'Getting offline voice ready…';
-    toast('Offline voice 🎤', 'First time: downloading the voice model (28 MB). After that it works without internet.', '', { life: 3.5 });
+    const p = getModelProgress();
+    $('#vb-text').textContent = !p.done && p.total ? `Downloading voice… ${Math.min(99, Math.round(100 * p.loaded / p.total))}%` : 'Preparing offline voice…';
+    if (!p.done) toast('Offline voice 🎤', 'Downloading the voice model. It stays on this device after that.', '', { life: 3.5 });
   }
   if (s === 'listening') { $('#vb-text').innerHTML = hintText(); }
   if (s === 'denied') toast('Microphone blocked 🎤', 'Allow the microphone for this page (needs localhost or https)', 'bad', { life: 3.5 });
@@ -1183,8 +1196,16 @@ const roomParam = new URLSearchParams(location.search).get('room');
 if (roomParam) { show('online'); $('#online-code').value = roomParam.toUpperCase().slice(0, 4); }
 requestAnimationFrame(frame);
 setTimeout(() => $('#loading').classList.add('gone'), 300);
-// Warm up the offline voice model in the background when it will be used, so the first tap is quick.
-if (pickEngine() === engines.offline) setTimeout(() => prepareOfflineModel().catch(() => {}), 1500);
+// On a fast link, fetch the voice archive in the background as soon as the title screen is up.
+// Metered and slow connections wait until someone actually turns offline voice on.
+function maybePreloadVoice() {
+  const { engine, lang } = save.settings;
+  const useful = (engine === 'offline' || engine === 'auto') && lang.startsWith('en');
+  if (!useful || !connectionIsCheap()) return;
+  preloadOfflineModel().catch(() => {});
+}
+if (typeof requestIdleCallback === 'function') requestIdleCallback(() => maybePreloadVoice(), { timeout: 2500 });
+else setTimeout(maybePreloadVoice, 300);
 
 // ---------------- install as an app ----------------
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname))) {

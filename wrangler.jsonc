@@ -3,6 +3,11 @@
   "name": "railway",
   "main": "worker.js",
   "compatibility_date": "2025-10-01",
+  // Keep workers.dev and branch preview URLs when a custom domain is attached.
+  // A deploy that only passes --domain turns workers.dev off.
+  "workers_dev": true,
+  "preview_urls": true,
+  "routes": [{ "pattern": "railway.tszwing.net", "custom_domain": true }],
   // Static files; the Worker only runs first for the WebSocket endpoint and the joined voice model.
   "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/ws", "/models/*"] },
   "durable_objects": { "bindings": [{ "name": "LOBBY", "class_name": "Lobby" }] },
