@@ -1,5 +1,5 @@
-// Copies the parts of three.js the game needs into public/vendor so the
-// public folder works on its own (no CDN needed, works offline on a LAN).
+// Copies the parts of three.js (and the offline speech engine) the game needs into public/vendor
+// so the public folder works on its own (no CDN needed, works offline on a LAN).
 import { cpSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,3 +15,8 @@ for (const f of ['controls/OrbitControls.js', 'geometries/RoundedBoxGeometry.js'
   cpSync(join(src, 'examples', 'jsm', f), join(dst, 'addons', f));
 }
 console.log('three.js copied to public/vendor/three');
+
+const vosk = join(root, 'public', 'vendor', 'vosk');
+mkdirSync(vosk, { recursive: true });
+cpSync(join(root, 'node_modules', 'vosk-browser', 'dist', 'vosk.js'), join(vosk, 'vosk.js'));
+console.log('vosk-browser copied to public/vendor/vosk');

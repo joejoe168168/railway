@@ -95,6 +95,7 @@ button { cursor: pointer; border: 0; }
 .form-row { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 12px; }
 .form-row label, .field { display: flex; flex-direction: column; font-weight: 700; font-size: 14px; color: var(--muted); gap: 4px; flex: 1; min-width: 150px; }
 .field { margin: 8px 0; }
+.note { margin: -2px 0 10px; font-size: 14px; line-height: 1.35; opacity: 0.75; }
 select, input[type=text], input:not([type]) { padding: 10px 12px; border-radius: 12px; border: 2px solid var(--line); background: #fff; font-size: 17px; font-weight: 600; color: var(--ink); outline: none; }
 select:focus, input:focus { border-color: var(--blue); }
 .toggle { display: flex; gap: 10px; align-items: center; margin: 10px 0; font-weight: 600; cursor: pointer; }
@@ -162,6 +163,7 @@ kbd { display: inline-block; min-width: 24px; padding: 0 6px; border-radius: 6px
 .pbtn.go.counting::after { content: ''; position: absolute; left: 0; bottom: 0; height: 5px; background: #fff; animation: countdown var(--auto, 1.4s) linear forwards; }
 @keyframes countdown { from { width: 0; } to { width: 100%; } }
 .pbtn:disabled { opacity: 0.45; pointer-events: none; }
+.pbtn.mic, .icon-btn.mic { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .pbtn.mic.on { background: var(--red); color: #fff; box-shadow: 0 5px 0 #a92d26; }
 .pbtn.mic.on small { color: #fff; }
 .keys { font-size: 13px; color: var(--muted); text-align: center; }

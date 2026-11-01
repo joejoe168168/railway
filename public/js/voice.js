@@ -51,6 +51,12 @@ export const VOICE_LANGS = [
   { code: 'zh-CN', label: '普通话 Mandarin (简)' },
 ];
 
+// Words to bias the recogniser towards, where the browser supports it (Chrome's contextual biasing).
+const PHRASES = {
+  en: ['straight', 'go straight', 'turn left', 'turn right', 'left', 'right', 'start', 'undo', 'clear'],
+  zh: ['直行', '左轉', '右轉', '開車', '左转', '右转', '开车', '取消'],
+};
+
 export class Voice {
   constructor() {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -63,14 +69,33 @@ export class Voice {
     this.onTranscript = () => {};
     this.onState = () => {};
     this.applied = new Map(); // result index -> number of direction commands already applied
+    this.local = new Map();   // lang -> on-device recognition is installed (Chrome 139+)
+    this.noPhrases = false;
   }
 
   start(lang = this.lang) {
     if (!this.supported) { this.onState('unsupported'); return false; }
     this.lang = lang;
     this.active = true;
-    this._spawn();
+    if (this.local.has(lang)) this._spawn();
+    else this._checkLocal(lang).then(() => this.active && this._spawn());
     return true;
+  }
+
+  /** Use on-device recognition when the browser has it: faster, private, works offline. */
+  async _checkLocal(lang) {
+    const SR = this.SR;
+    let ok = false;
+    try {
+      if (SR.available) {
+        const opts = { langs: [lang], processLocally: true };
+        const state = await SR.available(opts);
+        ok = state === 'available';
+        // Fetch the language pack in the background so the next session runs on-device.
+        if (state === 'downloadable') SR.install(opts).catch(() => {});
+      }
+    } catch { /* not supported */ }
+    this.local.set(lang, ok);
   }
 
   stop() {
@@ -82,21 +107,32 @@ export class Voice {
 
   setLang(lang) {
     this.lang = lang;
+    if (!this.local.has(lang)) this._checkLocal(lang);
     if (this.active) { try { this.rec?.abort(); } catch { /* ignore */ } }
   }
 
+  /** True when the current language runs on the device rather than an online service. */
+  get onDevice() { return !!this.local.get(this.lang); }
+
   _spawn() {
+    try { this.rec?.abort(); } catch { /* not running */ }
     const rec = new this.SR();
     this.rec = rec;
     rec.lang = this.lang;
     rec.continuous = true;
     rec.interimResults = true;
     rec.maxAlternatives = 1;
+    if (this.onDevice && 'processLocally' in rec) rec.processLocally = true;
+    if (!this.noPhrases && window.SpeechRecognitionPhrase && 'phrases' in rec) {
+      try { rec.phrases = PHRASES[this.lang.startsWith('zh') ? 'zh' : 'en'].map((p) => new window.SpeechRecognitionPhrase(p, 3)); } catch { /* ignore */ }
+    }
     this.applied = new Map();
     rec.onstart = () => this.onState('listening');
     rec.onerror = (e) => {
       if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { this.active = false; this.onState('denied'); }
       else if (e.error === 'no-speech' || e.error === 'aborted') { /* restart in onend */ }
+      else if (e.error === 'phrases-not-supported') this.noPhrases = true; // retry without hints in onend
+      else if (e.error === 'language-not-supported' && this.onDevice) this.local.set(this.lang, false);
       else this.onState('error', e.error);
     };
     rec.onend = () => {

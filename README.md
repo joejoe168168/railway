@@ -13,7 +13,7 @@ npm start
 
 Then open **http://localhost:3000** in Chrome or Edge.
 
-Requires Node 18 or newer. `npm install` also copies three.js into `public/vendor/`, so the game works without internet. The only exceptions are the Google font and voice recognition, which uses the browser's online speech service.
+Requires Node 18 or newer. `npm install` also copies three.js and the offline voice engine into `public/vendor/`, so the game works without internet. The only exceptions are the Google font and the browser's own voice recognition (choose Offline voice in Settings to avoid it).
 
 ## Game modes
 
@@ -42,14 +42,24 @@ Extra keys: `H` hint (solo), `C` clear, `M` microphone, `Esc` pause.
 
 ### Voice commands
 
-Press 🎤, then speak the turns in order.
+**Tap** 🎤 to keep listening, or **press and hold** it while you talk (the mic turns off when you let go). If the mic was on, it turns back on by itself in the next game.
 
 - English: *straight / forward*, *left*, *right*, *start / let's go*, *undo*, *clear*, *hint*, *next*
 - 廣東話 / 普通话: *直行*, *左轉*, *右轉*, *開車 / 出發*, *取消*, *清除*, *提示*, *下一關*
 
-Pick the voice language in **Settings**. By default the train leaves on its own about 1.5 s after the last piece is placed. You can turn this off in Settings.
+Pick the voice language and engine in **Settings**. By default the train leaves on its own about 1.5 s after the last piece is placed. You can turn this off in Settings. On phones that support it, each word you say gives a short buzz.
 
-Voice needs Chrome, Edge or Safari, and the page must be on `localhost` or `https://`. Browsers block the microphone on plain `http://192.168…` addresses.
+| Voice engine | How it works | Good for |
+|---|---|---|
+| **Auto** (default) | Uses the browser's voice. If that fails because there's no internet, switches to Offline (English). | Most people |
+| **Browser voice** | Chrome / Edge send speech to Google, Safari to Apple. In Chrome 139+ it runs on the device when the language pack is installed (the game asks Chrome to fetch it). | Cantonese and Mandarin |
+| **Offline on this device** | A small [Vosk](https://alphacephei.com/vosk/) model that only listens for the game's words. Downloads 28 MB once, then works without internet. | Fast English on phones, no internet, Firefox |
+
+The microphone needs `localhost` or `https://`. Browsers block it on plain `http://192.168…` addresses.
+
+### On a phone
+
+Open the game's https address and tap **📲 Add to Home Screen** on the title screen (iPhone: Share ⬆️ → *Add to Home Screen*). It then opens full screen like an app and works without internet (including Offline voice, once downloaded).
 
 ## Playing online with friends
 
@@ -92,8 +102,16 @@ public/css/style.css
 public/js/level.js   level generator (seeded, 1 solution guaranteed) + train simulation
 public/js/models.js  low-poly 3D models: track, trains, stations, trees, houses…
 public/js/world.js   Board: one 3D diorama, train animation, particles, camera framing
-public/js/voice.js   speech recognition + phrase parser
+public/js/voice.js   browser speech recognition + phrase parser
+public/js/voice-offline.js  offline speech (Vosk) limited to the game's words
+public/models/       offline English voice model, split into <25 MB parts (joined by server.js / worker.js)
+public/sw.js         service worker (offline play); manifest.webmanifest + icons/ for Add to Home Screen
 public/js/audio.js   synthesised sound effects (no audio files)
 public/js/net.js     WebSocket client
 public/js/main.js    game modes, input, UI
 ```
+
+## Credits
+
+- [three.js](https://threejs.org) (MIT) for 3D graphics.
+- [vosk-browser](https://github.com/ccoreilly/vosk-browser) and the [Vosk](https://alphacephei.com/vosk/) small English model `vosk-model-small-en-us-0.15` (Apache 2.0) for offline voice. The model in `public/models/` has the large free-speech language model removed and its word list kept, because the game only listens for a few words.

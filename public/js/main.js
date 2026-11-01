@@ -5,6 +5,7 @@ import { generateLevel, campaignParams, randomParams, WORLDS, LEVELS_PER_WORLD, 
 import { Board } from './world.js';
 import { sfx, setSound, unlockAudio } from './audio.js';
 import { Voice, VOICE_LANGS } from './voice.js';
+import { OfflineVoice, prepareOfflineModel } from './voice-offline.js';
 import { Net } from './net.js';
 
 const $ = (s) => document.querySelector(s);
@@ -20,7 +21,7 @@ const save = (() => {
   return {
     stars: d.stars || {},
     name: d.name || '',
-    settings: { lang: 'en-US', autoGo: true, cross: true, sound: true, unlock: false, ...(d.settings || {}) },
+    settings: { lang: 'en-US', engine: 'auto', micOn: false, autoGo: true, cross: true, sound: true, unlock: false, ...(d.settings || {}) },
   };
 })();
 function persist() {
@@ -70,7 +71,10 @@ const CRASH_TEXT = {
 let views = [];   // [{ board, rect, player?, controls?, onFrame? }]
 let game = null;  // current match
 let demoToken = 0;
-const voice = new Voice();
+// Two voice engines with the same callbacks: the browser's own (Google / Apple, or on-device in
+// newer Chrome) and an offline model for English. `voice` is the one in use.
+const engines = { browser: new Voice(), offline: new OfflineVoice() };
+let voice = engines.browser;
 const net = new Net();
 let online = null; // { code, hostId, players, difficulty, rounds, state, opp: {} }
 
@@ -241,7 +245,7 @@ function buildPanel(p, { solo, compact }) {
     <div class="panel-head"><span class="dot"></span><span class="nm">${esc(p.name)}</span><span class="status"></span><span class="score"></span></div>
     <div class="chips"></div>
     <div class="btns">
-      ${solo ? '<button class="pbtn mic" data-a="MIC" title="Voice (M)">🎤<small>Talk</small></button>' : ''}
+      ${solo ? '<button class="pbtn mic" data-a="MIC" title="Voice: tap to turn on/off, or hold while you talk (M)">🎤<small>Talk</small></button>' : ''}
       <button class="pbtn" data-a="L" title="Turn left">↰<small>Left</small></button>
       <button class="pbtn" data-a="S" title="Straight">⬆<small>Straight</small></button>
       <button class="pbtn" data-a="R" title="Turn right">↱<small>Right</small></button>
@@ -250,10 +254,11 @@ function buildPanel(p, { solo, compact }) {
       <button class="pbtn go" data-a="GO" title="Go!">🚂<small>GO!</small></button>
     </div>
     <div class="keys">${keys}</div>`;
-  el.querySelectorAll('[data-a]').forEach((b) => b.addEventListener('click', (e) => {
+  const micBtn = el.querySelector('[data-a="MIC"]');
+  if (micBtn) bindMicButton(micBtn);
+  el.querySelectorAll('[data-a]:not([data-a="MIC"])').forEach((b) => b.addEventListener('click', (e) => {
     unlockAudio();
-    if (b.dataset.a === 'MIC') toggleMic();
-    else action(p, b.dataset.a);
+    action(p, b.dataset.a);
     b.blur();
     e.preventDefault();
   }));
@@ -336,6 +341,7 @@ function beginMatch({ mode, level, players, title, roundLabel, campaign = null, 
   $('#tb-round').hidden = !roundLabel;
   $('#tb-round').textContent = roundLabel || '';
   $('#voice-bubble').hidden = !voice.active;
+  resumeMic();
   layout();
   requestAnimationFrame(layout); // panels have their final size after the first paint
 }
@@ -778,12 +784,41 @@ function renderSettings() {
   const s = save.settings;
   $('#set-lang').innerHTML = VOICE_LANGS.map((l) => `<option value="${l.code}">${l.label}</option>`).join('');
   $('#set-lang').value = s.lang;
+  $('#set-engine').value = s.engine;
+  renderEngineNote();
   $('#set-autogo').checked = s.autoGo;
   $('#set-cross').checked = s.cross;
   $('#set-sound').checked = s.sound;
   $('#set-unlock').checked = s.unlock;
 }
-$('#set-lang').addEventListener('change', (e) => { save.settings.lang = e.target.value; persist(); voice.setLang(e.target.value); });
+$('#set-lang').addEventListener('change', (e) => { save.settings.lang = e.target.value; persist(); restartMic(); renderEngineNote(); });
+$('#set-engine').addEventListener('change', (e) => {
+  save.settings.engine = e.target.value;
+  persist();
+  renderEngineNote();
+  // Start the one-time download now so the first game doesn't wait for it.
+  if (e.target.value === 'offline' && OfflineVoice.handles(save.settings.lang)) {
+    prepareOfflineModel().then(() => { toast('Offline voice ready ✅', 'Works without internet from now on', 'good'); renderEngineNote(); })
+      .catch(() => toast('Download failed', 'Check the connection and try again', 'bad'));
+  }
+  restartMic();
+});
+// Apply a language or engine change straight away if the mic is on.
+function restartMic() {
+  if (!voice.active) { engines.browser.setLang(save.settings.lang); return; }
+  voice.stop();
+  startMic();
+}
+function renderEngineNote() {
+  const { engine, lang } = save.settings;
+  const en = OfflineVoice.handles(lang);
+  let t;
+  if (engine === 'offline' && !en) t = 'Offline voice is English only, so this language uses the browser’s voice.';
+  else if (engine === 'offline') t = 'Runs on this device: quick, private and works without internet. Downloads 28 MB once.';
+  else if (engine === 'browser') t = engines.browser.onDevice ? 'Your browser recognises this language on the device.' : 'Uses Google (Chrome) or Apple (Safari) speech recognition. Needs internet.';
+  else t = en ? 'Uses the browser’s voice, and switches to offline voice when there’s no internet.' : 'Uses the browser’s voice (Cantonese and Mandarin need internet).';
+  $('#set-engine-note').textContent = t;
+}
 $('#set-autogo').addEventListener('change', (e) => { save.settings.autoGo = e.target.checked; persist(); });
 $('#set-cross').addEventListener('change', (e) => { save.settings.cross = e.target.checked; persist(); });
 $('#set-sound').addEventListener('change', (e) => { save.settings.sound = e.target.checked; setSound(e.target.checked); persist(); syncSoundBtn(); });
@@ -800,7 +835,7 @@ function syncSoundBtn() { $('#btn-sound').textContent = save.settings.sound ? '�
 syncSoundBtn();
 $('#btn-sound').addEventListener('click', () => { save.settings.sound = !save.settings.sound; setSound(save.settings.sound); persist(); syncSoundBtn(); });
 $('#btn-menu').addEventListener('click', () => pauseMenu());
-$('#btn-mic').addEventListener('click', () => toggleMic());
+bindMicButton($('#btn-mic'));
 
 function pauseMenu() {
   if (!game) return;
@@ -818,12 +853,64 @@ function voicePlayer() {
   if (game.mode === 'local') return game.players[localCfg.voice] || null;
   return game.players[0];
 }
-function toggleMic() {
+function pickEngine() {
+  const { engine, lang } = save.settings;
+  const offlineOk = engines.offline.supported && OfflineVoice.handles(lang);
+  if (engine === 'offline' && offlineOk) return engines.offline;
+  if (engine === 'browser' || !offlineOk) return engines.browser;
+  // auto: the browser's voice when it can work right now, otherwise the offline model
+  const b = engines.browser;
+  return b.supported && (navigator.onLine !== false || b.onDevice) ? b : engines.offline;
+}
+function startMic() {
   unlockAudio();
-  if (voice.active) voice.stop();
-  else if (!voice.supported) toast('Voice not available', 'Use Chrome or Edge for voice control', 'bad', { life: 2.6 });
-  else voice.start(save.settings.lang);
+  voice = pickEngine();
+  if (!voice.supported) { toast('Voice not available', 'Try Chrome, Edge or Safari for voice control', 'bad', { life: 2.6 }); return; }
+  voice.start(save.settings.lang);
+  save.settings.micOn = true;
+  persist();
   syncMic();
+}
+function stopMic() {
+  voice.stop();
+  save.settings.micOn = false;
+  persist();
+  syncMic();
+}
+function toggleMic() {
+  if (voice.active) stopMic();
+  else startMic();
+}
+// Turn the mic back on for a new game if it was on last time and the page already has permission.
+async function resumeMic() {
+  if (!save.settings.micOn || voice.active) return;
+  try {
+    const perm = await navigator.permissions?.query({ name: 'microphone' });
+    if (perm?.state === 'granted' && !voice.active && game) startMic();
+  } catch { /* permissions API not available: wait for a tap */ }
+}
+// Tap = mic on/off. Press and hold = talk while held (push-to-talk), mic goes off when released.
+function bindMicButton(btn) {
+  let downAt = 0;
+  let pressStarted = false;
+  btn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    downAt = performance.now();
+    pressStarted = !voice.active;
+    if (pressStarted) startMic();
+  });
+  const release = () => {
+    if (!downAt) return;
+    const held = performance.now() - downAt;
+    downAt = 0;
+    if (!pressStarted) stopMic();
+    // Let the last word finish before stopping.
+    else if (held > 600) setTimeout(() => { if (voice.active) stopMic(); }, 700);
+  };
+  btn.addEventListener('pointerup', release);
+  btn.addEventListener('pointercancel', release);
+  btn.addEventListener('contextmenu', (e) => e.preventDefault()); // long-press menu on phones
+  btn.addEventListener('click', (e) => { e.preventDefault(); if (e.detail === 0) toggleMic(); btn.blur(); }); // keyboard Enter
 }
 function syncMic() {
   $('#btn-mic').classList.toggle('on', voice.active);
@@ -839,25 +926,39 @@ function bubble(html) {
 function hintText() {
   return save.settings.lang.startsWith('zh') ? 'Say: “直行… 左轉… 右轉… 開車”' : 'Say: “straight… left… right… start”';
 }
-voice.onState = (s, detail) => {
+function onVoiceState(s, detail) {
+  if (s === 'loading') {
+    $('#vb-text').innerHTML = 'Getting offline voice ready…';
+    toast('Offline voice 🎤', 'First time: downloading the voice model (28 MB). After that it works without internet.', '', { life: 3.5 });
+  }
   if (s === 'listening') { $('#vb-text').innerHTML = hintText(); }
   if (s === 'denied') toast('Microphone blocked 🎤', 'Allow the microphone for this page (needs localhost or https)', 'bad', { life: 3.5 });
-  if (s === 'unsupported') toast('Voice not available', 'Use Chrome or Edge for voice control', 'bad');
-  if (s === 'error' && detail === 'network') toast('Voice needs internet', 'Chrome sends speech to Google to recognise it', 'bad', { life: 3 });
+  if (s === 'unsupported') toast('Voice not available', 'Try Chrome, Edge or Safari for voice control', 'bad');
+  if (s === 'error' && detail === 'offline-model') toast('Offline voice failed', 'Could not load the voice model. Check the connection and try again.', 'bad', { life: 3.5 });
+  if (s === 'error' && detail === 'network') {
+    // The browser's voice needs its online service. In auto mode, switch to the offline model.
+    if (save.settings.engine === 'auto' && voice === engines.browser && engines.offline.supported && OfflineVoice.handles(save.settings.lang)) {
+      engines.browser.stop();
+      voice = engines.offline;
+      voice.start(save.settings.lang);
+      toast('Switched to offline voice', 'No internet for the browser’s voice', '', { life: 3 });
+    } else toast('Voice needs internet', 'Or choose “Offline” voice in Settings (English)', 'bad', { life: 3 });
+  }
   syncMic();
-};
-voice.onTranscript = (text, final) => {
-  if (!final) bubble(`“${esc(text)}”`);
-  else bubble(`“${esc(text)}”`);
-};
-voice.onDirection = (c) => {
+}
+function onVoiceTranscript(text) {
+  bubble(`“${esc(text)}”`);
+}
+function onVoiceDirection(c) {
   const p = voicePlayer();
   if (!p || p.state !== 'build' || modalOpen()) return;
   action(p, c);
+  navigator.vibrate?.(30);
   const span = `<span class="cmd">${CHOICE_ICONS[c]} ${CHOICE_NAMES[c]}</span>`;
   $('#vb-text').insertAdjacentHTML('beforeend', span);
-};
-voice.onControl = (c) => {
+}
+function onVoiceControl(c) {
+  navigator.vibrate?.([20, 40, 20]);
   if (modalOpen()) {
     if (['NEXT', 'GO', 'RETRY'].includes(c) && modalButtons[0]) modalButtons[0].onClick();
     return;
@@ -866,7 +967,13 @@ voice.onControl = (c) => {
   if (!p) return;
   if (c === 'NEXT' || c === 'RETRY') return;
   action(p, c);
-};
+}
+for (const e of Object.values(engines)) {
+  e.onState = (s, detail) => { if (e === voice) onVoiceState(s, detail); };
+  e.onTranscript = (t) => e === voice && onVoiceTranscript(t);
+  e.onDirection = (c) => e === voice && onVoiceDirection(c);
+  e.onControl = (c) => e === voice && onVoiceControl(c);
+}
 
 // ---------------- keyboard ----------------
 function keyAction(code, keyset) {
@@ -1003,4 +1110,32 @@ const roomParam = new URLSearchParams(location.search).get('room');
 if (roomParam) { show('online'); $('#online-code').value = roomParam.toUpperCase().slice(0, 4); }
 requestAnimationFrame(frame);
 setTimeout(() => $('#loading').classList.add('gone'), 300);
-window.__rq = { get game() { return game; }, get views() { return views; }, action, startSingle, voice };
+// Warm up the offline voice model in the background when it will be used, so the first tap is quick.
+if (pickEngine() === engines.offline) setTimeout(() => prepareOfflineModel().catch(() => {}), 1500);
+
+// ---------------- install as an app ----------------
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname))) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+let installPrompt = null;
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+const iOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  installPrompt = e;
+  $('#btn-install').hidden = false;
+});
+if (iOS && !standalone) $('#btn-install').hidden = false; // Safari has no install prompt; show how instead
+$('#btn-install').addEventListener('click', async () => {
+  if (installPrompt) {
+    installPrompt.prompt();
+    const { outcome } = await installPrompt.userChoice;
+    if (outcome === 'accepted') $('#btn-install').hidden = true;
+    installPrompt = null;
+  } else {
+    toast('Add to Home Screen 📲', 'In Safari tap the Share button ⬆️, then “Add to Home Screen”', '', { life: 5 });
+  }
+});
+window.addEventListener('appinstalled', () => { $('#btn-install').hidden = true; });
+
+window.__rq = { get game() { return game; }, get views() { return views; }, action, startSingle, get voice() { return voice; }, engines };

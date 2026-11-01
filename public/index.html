@@ -5,6 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
   <title>Rail Quest</title>
   <meta name="description" content="Fix the missing railway pieces and steer the train to the station — by tapping, keys or your voice.">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#7cc8ff">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Rail Quest">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚂</text></svg>">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -58,6 +64,7 @@
       <div class="menu-row">
         <button class="pill" data-go="help">❓ How to play</button>
         <button class="pill" data-go="settings">⚙️ Settings</button>
+        <button class="pill" id="btn-install" hidden>📲 Add to Home Screen</button>
       </div>
     </div>
   </section>
@@ -161,6 +168,14 @@
     <div class="card">
       <div class="card-head"><button class="back" data-go="title">←</button><h2>Settings</h2></div>
       <label class="field">Voice language <select id="set-lang"></select></label>
+      <label class="field">Voice engine
+        <select id="set-engine">
+          <option value="auto">Auto (recommended)</option>
+          <option value="browser">Browser voice (Google / Apple)</option>
+          <option value="offline">Offline on this device (English)</option>
+        </select>
+      </label>
+      <p class="note" id="set-engine-note"></p>
       <label class="toggle"><input type="checkbox" id="set-autogo"> <span>Start the train automatically when the track is finished</span></label>
       <label class="toggle"><input type="checkbox" id="set-cross"> <span>Show ✖ where the train would crash (helper)</span></label>
       <label class="toggle"><input type="checkbox" id="set-sound"> <span>Sound effects</span></label>
@@ -176,7 +191,8 @@
       <div class="help-grid">
         <div><h3>🎯 Goal</h3><p>The train leaves the <b>START</b> station. Some track pieces are missing (the glowing <b class="q">?</b> squares). Choose the right piece for each one so the train reaches the <b>🏁 GOAL</b>.</p></div>
         <div><h3>🧭 Left &amp; right</h3><p>Pieces are chosen <b>from the train driver's point of view</b>. When the train is coming towards you, its left is your right! The yellow arrow shows which way the train is going.</p></div>
-        <div><h3>🎤 Voice</h3><p>Press 🎤 and say the turns in order:<br><i>“go straight, then turn left, then turn right”</i><br>Then say <i>“start”</i> (or turn on auto‑start). Also: <i>“undo”, “clear”, “hint”, “next”</i>.<br>廣東話: <i>“直行、左轉、右轉、開車”</i></p></div>
+        <div><h3>🎤 Voice</h3><p>Press 🎤 and say the turns in order:<br><i>“go straight, then turn left, then turn right”</i><br>Then say <i>“start”</i> (or turn on auto‑start). Also: <i>“undo”, “clear”, “hint”, “next”</i>.<br>廣東話: <i>“直行、左轉、右轉、開車”</i><br><b>Tap</b> 🎤 to keep listening, or <b>hold</b> it while you talk. No internet? Pick <b>Offline</b> voice in Settings (English).</p></div>
+        <div><h3>📲 On a phone</h3><p>Tap <b>Add to Home Screen</b> on the title screen (iPhone: Share ⬆️ → “Add to Home Screen”). Rail Quest then opens full screen like an app and works without internet.</p></div>
         <div><h3>⌨️ Keys</h3><p><kbd>↑</kbd>/<kbd>W</kbd> straight · <kbd>←</kbd>/<kbd>A</kbd> left · <kbd>→</kbd>/<kbd>D</kbd> right<br><kbd>↓</kbd>/<kbd>S</kbd> undo · <kbd>Enter</kbd>/<kbd>Space</kbd> go<br><kbd>H</kbd> hint · <kbd>C</kbd> clear · <kbd>M</kbd> mic · <kbd>Esc</kbd> menu</p></div>
         <div><h3>🖱️ Tap</h3><p>Use the big ↰ ⬆ ↱ buttons, or tap a placed piece on the board to change it. Drag to look around, scroll to zoom.</p></div>
         <div><h3>👥 Together</h3><p><b>Same computer:</b> P1 uses <kbd>W A S D</kbd> + <kbd>Space</kbd>, P2 uses arrows + <kbd>Enter</kbd>, P3 uses <kbd>I J K L</kbd> + <kbd>O</kbd>. Gamepads work too. <b>Online:</b> create a room and share the 4‑letter code.</p></div>

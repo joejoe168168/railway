@@ -12,9 +12,28 @@ export default {
       // One lobby object holds every room, so room codes work exactly like the Node server.
       return env.LOBBY.get(env.LOBBY.idFromName('lobby')).fetch(request);
     }
+    if (/^\/models\/[\w-]+\.tar\.gz$/.test(url.pathname)) return joinParts(env, url);
     return env.ASSETS.fetch(request);
   },
 };
+
+// Voice models are stored as <25 MB parts (the static file limit) and streamed back as one file.
+async function joinParts(env, url) {
+  const parts = [];
+  for (let i = 0; i < 10; i++) {
+    const r = await env.ASSETS.fetch(new URL(`${url.pathname}.part${i}`, url));
+    if (!r.ok) break;
+    parts.push(r);
+  }
+  if (!parts.length) return new Response('Not found', { status: 404 });
+  const total = parts.reduce((n, r) => n + Number(r.headers.get('Content-Length')), 0);
+  const { readable, writable } = Number.isFinite(total) && total > 0 ? new FixedLengthStream(total) : new TransformStream();
+  (async () => {
+    for (const r of parts) await r.body.pipeTo(writable, { preventClose: true });
+    await writable.close();
+  })();
+  return new Response(readable, { headers: { 'Content-Type': 'application/gzip', 'Cache-Control': 'public, max-age=86400' } });
+}
 
 export class Lobby extends DurableObject {
   constructor(ctx, env) {

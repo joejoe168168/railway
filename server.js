@@ -11,7 +11,7 @@ const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC = join(dirname(fileURLToPath(import.meta.url)), 'public');
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json',
+  '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json', '.wasm': 'application/wasm',
 };
 
 const server = http.createServer(async (req, res) => {
@@ -20,6 +20,17 @@ const server = http.createServer(async (req, res) => {
     if (path.endsWith('/')) path += 'index.html';
     const file = normalize(join(PUBLIC, path));
     if (!file.startsWith(PUBLIC)) { res.writeHead(403).end(); return; }
+    // Voice models are stored as <25 MB parts (Cloudflare's file limit) and joined here.
+    if (file.endsWith('.tar.gz')) {
+      const parts = [];
+      for (let i = 0; ; i++) { try { parts.push(await readFile(`${file}.part${i}`)); } catch { break; } }
+      if (parts.length) {
+        const data = Buffer.concat(parts);
+        res.writeHead(200, { 'Content-Type': 'application/gzip', 'Content-Length': data.length });
+        res.end(data);
+        return;
+      }
+    }
     const data = await readFile(file);
     res.writeHead(200, { 'Content-Type': MIME[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
     res.end(data);

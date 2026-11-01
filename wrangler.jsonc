@@ -3,8 +3,8 @@
   "name": "railway",
   "main": "worker.js",
   "compatibility_date": "2025-10-01",
-  // Static files; the Worker only runs first for the WebSocket endpoint.
-  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/ws"] },
+  // Static files; the Worker only runs first for the WebSocket endpoint and the joined voice model.
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/ws", "/models/*"] },
   "durable_objects": { "bindings": [{ "name": "LOBBY", "class_name": "Lobby" }] },
   // SQLite-backed Durable Objects are available on the Workers free plan.
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Lobby"] }]
