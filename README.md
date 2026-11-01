@@ -58,6 +58,8 @@ Voice needs Chrome, Edge or Safari, and the page must be on `localhost` or `http
 
 ## Deploy to Cloudflare (free)
 
+Full step-by-step guide and troubleshooting: **[CLOUDFLARE.md](CLOUDFLARE.md)**.
+
 The game is static files plus one WebSocket endpoint for online rooms. On Cloudflare, `worker.js` serves `public/`, and a Durable Object (`Lobby`) runs the rooms using the same `rooms.js` as the Node server. Everything fits in the Workers free plan.
 
 **From GitHub (recommended):** Cloudflare dashboard → Workers & Pages → Create → *Import a repository* → pick this repo. Set:

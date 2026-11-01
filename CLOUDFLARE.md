@@ -1,0 +1,117 @@
+# Putting Rail Quest on Cloudflare
+
+This guide takes you from this GitHub repo to a live game at `https://railway.<your-name>.workers.dev`. It works on the **free plan**, and once it is set up, every push to `main` redeploys the game automatically.
+
+## What gets deployed
+
+```
+Browser ──https──▶ Cloudflare Worker "railway" (worker.js)
+                     ├─ every normal page / file ──▶ static files from public/
+                     └─ /ws (online rooms) ────────▶ Durable Object "Lobby"
+                                                      └─ rooms.js (same code as the Node server)
+```
+
+- **Static files** (`public/`): the game itself. Single-player and same-computer modes only need these.
+- **Durable Object `Lobby`**: one small always-consistent server that holds all online rooms and their WebSocket connections. It only runs while someone is connected.
+- **`wrangler.jsonc`**: the Cloudflare settings (Worker name, static folder, Durable Object). You normally don't need to change it.
+
+## Before you start
+
+You need:
+
+1. A **Cloudflare account** (free): https://dash.cloudflare.com/sign-up
+2. A **GitHub account that can see this repo**. The repo `joejoe168168/railway` is private, so either log in to GitHub as that account when Cloudflare asks, or ask the owner to add you as a collaborator (repo → Settings → Collaborators).
+
+## Option A: deploy from GitHub in the dashboard (recommended)
+
+1. Go to https://dash.cloudflare.com and log in.
+2. In the left menu open **Compute (Workers) → Workers & Pages**.
+3. Click **Create application**.
+4. Choose **Import a repository** (on the *Workers* tab).
+   ⚠️ Do **not** choose *Pages*: Pages can't host the Durable Object that runs online rooms.
+5. Click **Connect GitHub** (first time only). In the GitHub window, install the *Cloudflare Workers and Pages* app and give it access to the **railway** repo.
+6. Select the **railway** repo and fill in:
+
+   | Setting | Value |
+   |---|---|
+   | Project name | `railway` (must match `"name"` in `wrangler.jsonc`) |
+   | Production branch | `main` |
+   | Build command | `npm run build` |
+   | Deploy command | `npx wrangler deploy` |
+   | Root directory | `/` (leave empty) |
+
+7. Click **Create and deploy**. The first build takes 1–2 minutes. You can watch the log.
+8. When it says *Success*, open the URL it shows, e.g. `https://railway.<your-name>.workers.dev`.
+
+That's it. From now on, every push to `main` builds and deploys automatically. Pushes to other branches can build preview versions (Settings → Build → *Branch control*).
+
+## Check that it works
+
+1. Open the URL on a computer: the title screen with the 3D train should appear.
+2. Play one Adventure level.
+3. **Online rooms:** on the computer choose **Online → Create room**. On a phone, open the same URL, choose **Online**, and type the 4-letter code. Start a round. Both screens should show the race.
+4. **Voice:** press 🎤 on the phone. The browser should ask for the microphone (this only works because workers.dev is `https`).
+
+## Option B: deploy from your own computer
+
+```bash
+npm install
+npx wrangler login      # opens the browser to log in to Cloudflare
+npm run deploy          # = npx wrangler deploy
+```
+
+To test the Cloudflare version locally before deploying:
+
+```bash
+npm run dev:cf          # http://localhost:8787
+```
+
+## Use your own domain (optional)
+
+If your domain's DNS is on Cloudflare (e.g. `example.org.hk`):
+
+Workers & Pages → **railway** → **Settings → Domains & Routes → Add → Custom domain** → type e.g. `rail.example.org.hk` → Add. Cloudflare creates the DNS record and HTTPS certificate for you, usually in a few minutes.
+
+## Logs and debugging
+
+- Dashboard: Workers & Pages → **railway** → **Logs** (or *Observability*) shows requests and errors.
+- Live from your computer: `npx wrangler tail`
+- Build problems: Workers & Pages → **railway** → **Deployments** → open the failed build log.
+
+## Troubleshooting
+
+| What you see | Why | Fix |
+|---|---|---|
+| Build fails: Worker name doesn't match | The project name in the dashboard is not `railway` | Rename the project to `railway`, or change `"name"` in `wrangler.jsonc` to match |
+| Page loads but stays on the loading screen / no 3D | `public/vendor/` (three.js) wasn't built | Make sure the build command is `npm run build` |
+| "3D graphics are turned off" card | The browser has WebGL disabled | Try another browser, or turn on hardware acceleration |
+| Online: "Could not reach the game server" | `/ws` isn't reaching the Durable Object | Check that it was deployed as a **Worker** (not Pages), and look at Logs |
+| Deploy error mentioning Durable Objects / free plan | Old-style Durable Objects need a paid plan | Keep `"new_sqlite_classes"` in `wrangler.jsonc` (already set) |
+| Microphone blocked | Page isn't on `https` or permission was denied | Use the workers.dev or custom-domain URL; allow the mic in the browser's site settings |
+
+## Free plan limits (roughly)
+
+- Static files (the game itself): free and unlimited.
+- Worker requests: 100,000 per day (only `/ws` connections use these).
+- Durable Objects: a daily free allowance of requests and running time; the lobby only runs while players are connected, which is plenty for classes, families and events.
+
+Current numbers: https://developers.cloudflare.com/workers/platform/pricing/
+
+## Where things are in the code
+
+| File | What it does |
+|---|---|
+| `wrangler.jsonc` | Cloudflare settings |
+| `worker.js` | Sends `/ws` to the Lobby Durable Object, everything else to static files |
+| `rooms.js` | Room logic (create / join / rounds / winner), shared with `server.js` |
+| `server.js` | The same game for `npm start` on your own computer (Node.js) |
+| `scripts/vendor.js` | Build step: copies three.js into `public/vendor/` |
+| `public/` | The game: HTML, CSS and JavaScript |
+
+## Making changes
+
+1. Edit files and test locally with `npm start` (http://localhost:3000) or `npm run dev:cf`.
+2. Commit and push to `main`.
+3. Cloudflare redeploys within a couple of minutes. Check **Deployments** in the dashboard.
+
+If a deploy breaks something, go to **Deployments**, pick the previous good version and choose **Rollback**.
