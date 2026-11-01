@@ -1,5 +1,6 @@
 // Progression: par times and stars, coins, daily check-in, the garage (paints, patterns, add-ons)
 // and train repairs. Pure logic on the saved data object; the UI lives in main.js.
+import { TOTAL_LEVELS } from './level.js';
 
 export const PAINTS = [
   { id: 'red', color: '#e8453c', price: 0 },
@@ -25,7 +26,8 @@ export const PATTERN_SHOP = [
   { id: 'flames', name: 'Flames', price: 150 },
   { id: 'rainbow', name: 'Rainbow', earn: '7-day check-in streak', check: (s) => (s.daily.best || 0) >= 7 },
   { id: 'galaxy', name: 'Galaxy', earn: 'Collect 60 stars', check: (s) => totalStars(s) >= 60 },
-  { id: 'gold', name: 'Gold', earn: 'Finish all 60 levels', check: (s) => Object.keys(s.stars).length >= 60 },
+  { id: 'candy', name: 'Candy', earn: 'Collect 150 stars', check: (s) => totalStars(s) >= 150 },
+  { id: 'gold', name: 'Gold', earn: `Finish all ${TOTAL_LEVELS} levels`, check: (s) => Object.keys(s.stars).length >= TOTAL_LEVELS },
 ];
 
 // Add-ons only work in single-player games, so races stay fair.
@@ -100,6 +102,6 @@ export const checkInDue = (s, now = new Date()) => s.daily.last !== today(now);
 export function dailyChallenge(now = new Date()) {
   const t = today(now);
   const seed = Number(t.replace(/-/g, '')) * 7 + 3;
-  const difficulty = ['master', 'easy', 'moderate', 'moderate', 'hard', 'hard', 'tricky'][now.getDay()];
+  const difficulty = ['master', 'easy', 'moderate', 'junction', 'hard', 'tunnel', 'tricky'][now.getDay()];
   return { date: t, seed, difficulty };
 }

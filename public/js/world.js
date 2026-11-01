@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { DX, DY, opp, turn, simulate } from './level.js';
-import { CELL, M, mat, tileSampler, trackGeoms, trackPiece, bufferStop, makeScenery, station, makeTrain, textSprite } from './models.js';
+import { CELL, M, mat, tileSampler, trackGeoms, trackPiece, bufferStop, makeScenery, station, makeTrain, textSprite, tunnelHill, tunnelPortal } from './models.js';
 
 export const RIM = 2;
 
@@ -15,6 +15,9 @@ export const THEMES = {
   desert: { sky: ['#ff9f6b', '#ffe6b5'], ground: ['#f0cd8c', '#e7c27d'], rim: ['#dcae67', '#d4a55f'], dirt: '#b3703d', rock: '#93583a', fog: '#ffe0b5', sun: '#ffe2b0', sunI: 2.8, hemi: ['#ffe8c8', '#9a6a3a'], hemiI: 1.0, cloud: '#fff8ee' },
   quarry: { sky: ['#9fb7c9', '#eef1f2'], ground: ['#c9c2a8', '#bfb89d'], rim: ['#aaa38a', '#a19a82'], dirt: '#857565', rock: '#6f6a64', fog: '#e7eaea', sun: '#fff4e0', sunI: 2.5, hemi: ['#eef2f5', '#6f6a5a'], hemiI: 1.1, cloud: '#ffffff' },
   volcano: { sky: ['#5a3a6e', '#ff9e6b'], ground: ['#7a6660', '#71605a'], rim: ['#5e4c47', '#574541'], dirt: '#4a3530', rock: '#3d3230', fog: '#c98a7a', sun: '#ffc39a', sunI: 2.6, hemi: ['#ffd0b5', '#4a2a2a'], hemiI: 1.0, cloud: '#e8d6d6' },
+  city:   { sky: ['#5fa8f0', '#e3f1ff'], ground: ['#b4dc8c', '#a9d282'], rim: ['#b9b4ae', '#afaaa4'], dirt: '#7d7068', rock: '#6c6a70', fog: '#dcecfb', sun: '#fff3dc', sunI: 2.6, hemi: ['#e2f0ff', '#5f7050'], hemiI: 1.1, cloud: '#ffffff', hill: ['#6fae55', '#8a8378'] },
+  mountain: { sky: ['#7aa9d8', '#eef5fb'], ground: ['#9acb72', '#90c169'], rim: ['#7fae5c', '#77a655'], dirt: '#6e5b4c', rock: '#6a6f74', fog: '#e4edf5', sun: '#fff6e6', sunI: 2.4, hemi: ['#e6f0fb', '#56704a'], hemiI: 1.15, cloud: '#ffffff', hill: ['#7f8a78', '#6a9a50'], snowcap: true },
+  candy:  { sky: ['#ff9fd0', '#fff2fa'], ground: ['#ffe4f1', '#ffd9ec'], rim: ['#ffc2df', '#ffb9da'], dirt: '#8a4b33', rock: '#6b3a28', fog: '#ffe6f3', sun: '#fff0f6', sunI: 2.5, hemi: ['#fff0fa', '#b0688a'], hemiI: 1.15, cloud: '#ffffff', hill: ['#a8653f', '#fff7fb'] },
 };
 
 const tmpV = new THREE.Vector3();
@@ -206,7 +209,9 @@ export class Board {
     for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) {
       const t = L.tiles[y][x];
       if (t?.type === 'track') addTrack(x, y, t.a, t.b);
+      else if (t?.type === 'cross') { addTrack(x, y, 0, 2); addTrack(x, y, 1, 3); }
       else if (t?.type === 'buffer') addBuffer(x, y, t.a);
+      else if (t?.type === 'rock' && t.hidden) addTrack(x, y, t.a, t.b);
       else if (t?.type === 'rock') {
         // a lure: the rails carry on, but a stone sits on them
         addTrack(x, y, t.a, t.b);
@@ -218,6 +223,7 @@ export class Board {
         this.root.add(stone);
       }
     }
+    this.buildTunnels(rnd);
     const sh = L.start.heading, dh = L.dest.heading;
     addTrack(L.start.ox, L.start.oy, opp(sh), sh);
     addTrack(L.start.ox - DX[sh], L.start.oy - DY[sh], opp(sh), sh);
@@ -249,7 +255,7 @@ export class Board {
     for (const s of L.scenery) {
       const obj = makeScenery(s.kind, L.theme, s.r);
       const p = this.cellPos(s.x, s.y, tmpV);
-      const big = s.kind === 'pond' || s.kind === 'house' || s.kind === 'windmill' || s.kind === 'igloo';
+      const big = s.kind === 'pond' || s.kind === 'house' || s.kind === 'windmill' || s.kind === 'igloo' || s.kind === 'tower';
       obj.position.set(p.x + (big ? 0 : s.ox * CELL * 0.5), 0, p.z + (big ? 0 : s.oz * CELL * 0.5));
       obj.rotation.y = s.kind === 'house' || s.kind === 'windmill' ? Math.round(s.rot / (Math.PI / 2)) * (Math.PI / 2) * 0.25 : s.rot;
       obj.scale.setScalar((big ? 1.05 : s.scale) * 1.15);
@@ -302,6 +308,65 @@ export class Board {
     this.resetTrain();
 
     this.trackExtent = { x: sx / 2, z: sz / 2 };
+  }
+
+  /**
+   * Hills over hidden tiles. A portal is drawn wherever a track leads into a hill, so a hill
+   * the line runs through has two openings and a dead end inside a hill has only one.
+   */
+  buildTunnels(rnd) {
+    const L = this.level, T = this.theme;
+    const hidden = (x, y) => x >= 0 && y >= 0 && x < L.w && y < L.h && !!L.tiles[y][x]?.hidden;
+    const sides = (t) => (t.type === 'cross' ? [0, 1, 2, 3] : t.type === 'buffer' ? [t.a] : [t.a, t.b]);
+    const colors = T.hill || [T.rock, T.ground[0]];
+    this.hills = new Map();
+    for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) {
+      const t = L.tiles[y][x];
+      if (!t?.hidden) continue;
+      const p = this.cellPos(x, y, tmpV);
+      const hill = tunnelHill(L.theme, colors, !!T.snowcap, rnd);
+      hill.position.set(p.x, 0, p.z);
+      this.root.add(hill);
+      this.hills.set(x + ',' + y, hill);
+      for (const d of sides(t)) {
+        const nx = x + DX[d], ny = y + DY[d];
+        if (hidden(nx, ny)) continue;
+        const n = nx >= 0 && ny >= 0 && nx < L.w && ny < L.h ? L.tiles[ny][nx] : null;
+        // no opening where the rails stop inside the hill (behind a stone)
+        if (!n || (n.type !== 'gap' && !sides(n).includes(opp(d)))) continue;
+        const portal = tunnelPortal(colors[0]);
+        portal.position.set(p.x + DX[d] * CELL * 0.5, 0, p.z + DY[d] * CELL * 0.5);
+        portal.rotation.y = Math.atan2(DX[d], DY[d]);
+        this.root.add(portal);
+      }
+    }
+  }
+
+  /** See through the hill around a crash inside a tunnel, so the wreck can be seen (and remembered). */
+  revealHill(x, y) {
+    const L = this.level;
+    const todo = [[x, y]], seen = new Set();
+    while (todo.length) {
+      const [cx, cy] = todo.pop();
+      const k = cx + ',' + cy;
+      if (seen.has(k) || !this.hills.has(k)) continue;
+      seen.add(k);
+      this.hills.get(k).traverse((o) => {
+        if (!o.isMesh || o.userData.solid) return;
+        o.userData.solid = o.material;
+        o.material = o.material.clone();
+        o.material.transparent = true;
+        o.material.opacity = 0.28;
+        o.material.depthWrite = false;
+      });
+      for (let d = 0; d < 4; d++) if (L.tiles[cy + DY[d]]?.[cx + DX[d]]?.hidden) todo.push([cx + DX[d], cy + DY[d]]);
+    }
+  }
+
+  hideHills() {
+    for (const hill of this.hills.values()) hill.traverse((o) => {
+      if (o.isMesh && o.userData.solid) { o.material.dispose(); o.material = o.userData.solid; delete o.userData.solid; }
+    });
   }
 
   /** Apply the player's choices: piece k goes on gap k. Rebuilds pieces and markers. Returns the simulation. */
@@ -417,6 +482,7 @@ export class Board {
   }
 
   resetTrain() {
+    this.hideHills();
     const route = this.buildRoute({ steps: [], result: 'crash', reason: 'none', crash: { x: this.level.start.x, y: this.level.start.y, heading: this.level.start.heading } });
     for (const part of this.train.parts) {
       part.userData.body.rotation.set(0, 0, 0);
@@ -479,6 +545,8 @@ export class Board {
       this.placeTrain(run.train, run.route, run.s);
       if (justStopped === 'crash') {
         if (!run.ghost) this.shake = run.route.reason === 'gap' ? 0.15 : 0.85;
+        const c = run.route.crash;
+        if (!run.ghost && this.level.tiles[c.y]?.[c.x]?.hidden) this.revealHill(c.x, c.y);
         const p = run.train.parts[0].position;
         this.impact(p.x, p.z, run.route.reason);
         run.opts.onCrash?.(run.route.reason);

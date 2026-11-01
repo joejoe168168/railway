@@ -8,7 +8,9 @@
 // 'S' straight, 'L' turn left, 'R' turn right.
 // Missing piece k always sits on gap k (in order along the real route), so a wrong
 // piece sends the train off the route and it crashes instead of giving the answer away.
-// Tricks: decoy sidings off the gaps, some long ones ending at a stone on the rails.
+// Tricks: decoy sidings off the gaps, some long ones ending at a stone on the rails;
+// crossings where the line goes over itself (the train always goes straight across);
+// tunnels that hide a stretch of track (a hill with one opening is a dead end).
 
 export const N = 0, E = 1, S = 2, W = 3;
 export const DX = [0, 1, 0, -1];
@@ -30,6 +32,8 @@ export function mulberry32(a) {
 }
 
 // rocks: chance a decoy siding is a long "lure" ending at a stone. lure: its longest length.
+// cross: crossings on the route. tunnels: hidden stretches of the real line (dead-end sidings
+// can end inside a hill too).
 export const DIFFICULTY = {
   easy:     { label: 'Easy',     w: 6, h: 6, gaps: [1, 1], minLen: 7,  maxLen: 16, decoy: 0.0,  consec: 0.0, rocks: 0,    lure: 3, theme: 'meadow' },
   moderate: { label: 'Moderate', w: 7, h: 7, gaps: [2, 2], minLen: 10, maxLen: 22, decoy: 0.35, consec: 0.2, rocks: 0.15, lure: 3, theme: 'autumn' },
@@ -37,6 +41,9 @@ export const DIFFICULTY = {
   expert:   { label: 'Expert',   w: 9, h: 9, gaps: [4, 5], minLen: 16, maxLen: 36, decoy: 0.85, consec: 0.8, rocks: 0.4,  lure: 4, theme: 'desert' },
   tricky:   { label: 'Tricky',   w: 8, h: 8, gaps: [3, 4], minLen: 14, maxLen: 30, decoy: 0.95, consec: 0.5, rocks: 0.75, lure: 5, theme: 'quarry' },
   master:   { label: 'Master',   w: 9, h: 9, gaps: [5, 6], minLen: 20, maxLen: 44, decoy: 1.0,  consec: 0.8, rocks: 0.6,  lure: 5, theme: 'volcano' },
+  junction: { label: 'Junction', w: 8, h: 8, gaps: [3, 4], minLen: 16, maxLen: 36, decoy: 0.7,  consec: 0.3, rocks: 0.35, lure: 4, cross: 2, theme: 'city' },
+  tunnel:   { label: 'Tunnels',  w: 9, h: 8, gaps: [4, 4], minLen: 16, maxLen: 36, decoy: 0.85, consec: 0.4, rocks: 0.6,  lure: 4, tunnels: 2, theme: 'mountain' },
+  ultimate: { label: 'Ultimate', w: 9, h: 9, gaps: [5, 6], minLen: 20, maxLen: 46, decoy: 1.0,  consec: 0.6, rocks: 0.7,  lure: 5, cross: 2, tunnels: 2, theme: 'candy' },
 };
 
 export const WORLDS = [
@@ -46,6 +53,12 @@ export const WORLDS = [
   { theme: 'desert', name: 'Sunny Canyon', difficulty: 'expert', icon: '🌵', blurb: '4–5 missing pieces' },
   { theme: 'quarry', name: 'Stone Quarry', difficulty: 'tricky', icon: '🪨', blurb: '3–4 pieces · stone traps' },
   { theme: 'volcano', name: 'Lava Ridge', difficulty: 'master', icon: '🌋', blurb: '5–6 pieces · long lures' },
+  { theme: 'city', name: 'Junction City', difficulty: 'junction', icon: '🏙️', blurb: '3–4 pieces · crossings',
+    intro: ['🚦 Crossings!', 'Where two tracks cross, the train always goes straight across.'] },
+  { theme: 'mountain', name: 'Misty Mountains', difficulty: 'tunnel', icon: '⛰️', blurb: '4 pieces · tunnels',
+    intro: ['⛰️ Tunnels!', 'Track hides inside the hills. A hill with only one opening is a dead end.'] },
+  { theme: 'candy', name: 'Candy Land', difficulty: 'ultimate', icon: '🍭', blurb: '5–6 pieces · everything',
+    intro: ['🍭 Candy Land', 'Crossings, tunnels and stones all together. Good luck!'] },
 ];
 export const LEVELS_PER_WORLD = 10;
 export const TOTAL_LEVELS = WORLDS.length * LEVELS_PER_WORLD;
@@ -71,6 +84,10 @@ export function campaignParams(n) {
     rocks: wi === 0 ? (i < 8 ? 0 : 0.6) : wi === 1 ? (i < 5 ? 0 : 0.3) : Math.min(0.9, base.rocks + i * 0.02),
     lure: base.lure,
     needRock: (wi === 0 && i >= 8) || (wi === 1 && i === 5), // the levels that introduce stones
+    // Crossings and tunnels start with one, then build up.
+    cross: base.cross ? (i < 4 ? 1 : base.cross) : 0,
+    tunnels: base.tunnels ? (i < 4 ? 1 : base.tunnels) : 0,
+    tunnelLures: base.tunnels ? (i < 3 ? 0 : 0.7) : 0,
     theme: world.theme,
     difficulty: world.difficulty,
   };
@@ -97,6 +114,9 @@ export function randomParams(difficulty, seed) {
     consec: base.consec,
     rocks: base.rocks,
     lure: base.lure,
+    cross: base.cross || 0,
+    tunnels: base.tunnels || 0,
+    tunnelLures: base.tunnels ? 0.7 : 0,
     theme: base.theme,
   };
 }
@@ -108,6 +128,9 @@ const SCENERY = {
   desert: [['cactus', 34], ['rock', 18], ['palm', 9], ['tent', 8], ['pond', 4], ['house', 8], ['bush', 8]],
   quarry: [['rock', 30], ['pine', 18], ['tree', 10], ['bush', 10], ['hay', 6], ['house', 8], ['tent', 5], ['pond', 4]],
   volcano: [['rock', 34], ['pine', 14], ['bush', 8], ['cactus', 6], ['pond', 6], ['tent', 6], ['house', 5]],
+  city:   [['tower', 22], ['house', 18], ['tree', 20], ['bush', 10], ['flowers', 10], ['pond', 4], ['lamp', 10]],
+  mountain: [['pine', 34], ['rock', 16], ['peak', 10], ['sheep', 8], ['house', 7], ['bush', 8], ['pond', 4]],
+  candy:  [['lollipop', 22], ['candyCane', 16], ['cupcake', 12], ['gumdrop', 22], ['pond', 5], ['house', 6]],
 };
 
 function pickWeighted(rng, list) {
@@ -141,22 +164,35 @@ function tryGenerate(rng, p, dropForced) {
 
   // Self-avoiding random walk with backtracking. A path cell may only touch
   // its predecessor and successor, which keeps wrong turns off the real route.
+  // With crossings, the walk may also go straight over an earlier straight piece.
   const visited = new Uint8Array(w * h);
+  const firstVisit = new Int32Array(w * h).fill(-1); // path index of each cell's first visit
+  const crossed = new Set();                        // path indices of pieces that were crossed
+  const wantCross = p.cross || 0;
   const path = [];
   let budget = 6000;
   let exitHeading = -1;
+  // Can the walk, heading `d`, cross the cell (x, y)? Only straight pieces at right angles, once.
+  const crossable = (x, y, d) => {
+    if (!wantCross || crossed.size >= wantCross) return false;
+    const j = firstVisit[y * w + x];
+    if (j < 2 || crossed.has(j) || j + 1 >= path.length) return false;
+    const c = path[j], n = path[j + 1];
+    return n.hin === c.hin && c.hin % 2 !== d % 2;
+  };
   const free = (x, y, fx, fy) => {
     if (!inGrid(x, y) || visited[y * w + x]) return false;
     for (let d = 0; d < 4; d++) {
       const nx = x + DX[d], ny = y + DY[d];
       if (nx === fx && ny === fy) continue;
-      if (inGrid(nx, ny) && visited[ny * w + nx]) return false;
+      if (inGrid(nx, ny) && visited[ny * w + nx] && !crossable(nx, ny, d)) return false;
     }
     return true;
   };
   const dfs = (x, y, hin, len) => {
     if (--budget < 0) return false;
     visited[y * w + x] = 1;
+    firstVisit[y * w + x] = path.length;
     path.push({ x, y, hin });
     const order = ['S', 'L', 'R']
       .map((c) => [c, rng() * (c === 'S' ? 1.25 : 1)])
@@ -166,17 +202,32 @@ function tryGenerate(rng, p, dropForced) {
       const ho = turn(hin, c);
       const nx = x + DX[ho], ny = y + DY[ho];
       if (!inGrid(nx, ny)) {
-        if (len >= p.minLen && ho !== side) { exitHeading = ho; return true; }
+        if (len >= p.minLen && ho !== side && crossed.size >= Math.min(1, wantCross)) { exitHeading = ho; return true; }
         continue;
       }
       if (len + 1 > p.maxLen) continue;
+      if (visited[ny * w + nx]) {
+        // go straight over an earlier piece and carry on on the far side
+        if (!crossable(nx, ny, ho)) continue;
+        const bx = nx + DX[ho], by = ny + DY[ho];
+        if (len + 2 > p.maxLen || !free(bx, by, nx, ny)) continue;
+        const j = firstVisit[ny * w + nx];
+        crossed.add(j);
+        path.push({ x: nx, y: ny, hin: ho, cross: true });
+        if (dfs(bx, by, ho, len + 2)) return true;
+        path.pop();
+        crossed.delete(j);
+        continue;
+      }
       if (free(nx, ny, x, y) && dfs(nx, ny, ho, len + 1)) return true;
     }
     visited[y * w + x] = 0;
+    firstVisit[y * w + x] = -1;
     path.pop();
     return false;
   };
   if (!dfs(sx, sy, h0, 1)) return null;
+  for (const j of crossed) path[j].cross = true;
   for (let i = 0; i < path.length; i++) {
     const c = path[i], n = path[i + 1];
     c.hout = n ? DX.findIndex((dx, d) => c.x + dx === n.x && c.y + DY[d] === n.y) : exitHeading;
@@ -186,7 +237,7 @@ function tryGenerate(rng, p, dropForced) {
   // Pick the missing pieces.
   const L = path.length;
   const cand = [];
-  for (let i = 1; i < L; i++) cand.push(i);
+  for (let i = 1; i < L; i++) if (!path[i].cross) cand.push(i);
   let gapIdx = [];
   const forced = dropForced ? null : p.forceChoices;
   if (forced) {
@@ -199,7 +250,7 @@ function tryGenerate(rng, p, dropForced) {
     const count = Math.min(p.gaps, L - 2);
     if (count >= 2 && rng() < p.consec) {
       const i = 1 + Math.floor(rng() * (L - 2));
-      gapIdx.push(i, i + 1);
+      if (!path[i].cross && !path[i + 1].cross) gapIdx.push(i, i + 1);
     }
     let guard = 0;
     while (gapIdx.length < count && guard++ < 500) {
@@ -217,7 +268,7 @@ function tryGenerate(rng, p, dropForced) {
   const tiles = Array.from({ length: h }, () => Array(w).fill(null));
   path.forEach((c, i) => {
     const g = gapIdx.indexOf(i);
-    tiles[c.y][c.x] = g >= 0 ? { type: 'gap', idx: g } : { type: 'track', a: opp(c.hin), b: c.hout };
+    tiles[c.y][c.x] = c.cross ? { type: 'cross' } : g >= 0 ? { type: 'gap', idx: g } : { type: 'track', a: opp(c.hin), b: c.hout };
   });
 
   // Decoy spurs: a wrong turn at a gap leads onto a dead-end siding.
@@ -247,6 +298,36 @@ function tryGenerate(rng, p, dropForced) {
 
   if (p.needRock && !tiles.some((row) => row.some((t) => t?.type === 'rock'))) return null;
 
+  // Tunnels: hide stretches of the real line inside hills, and some dead-end sidings too.
+  // Each hill is kept apart from the others and from the missing pieces, so its openings
+  // tell the story: two openings = the line goes through, one opening = dead end.
+  if (p.tunnels) {
+    const hid = new Set();
+    const near = (x, y, cells) => cells.some(([cx, cy]) => Math.abs(cx - x) + Math.abs(cy - y) <= 1);
+    const gapCells = gapIdx.map((i) => [path[i].x, path[i].y]);
+    const ok = (cells) => cells.every(([x, y]) => !hid.has(x + ',' + y)
+      && !near(x, y, gapCells)
+      && ![...hid].some((k) => { const [hx, hy] = k.split(',').map(Number); return Math.abs(hx - x) + Math.abs(hy - y) <= 1; }));
+    let made = 0;
+    for (let tries = 0; tries < 40 && made < p.tunnels; tries++) {
+      const k = 2 + Math.floor(rng() * 2);
+      const i = 2 + Math.floor(rng() * Math.max(1, L - 3 - k));
+      const run = path.slice(i, i + k);
+      if (run.length < k || i + k > L - 2) continue;
+      if (run.some((c) => tiles[c.y][c.x].type !== 'track')) continue;
+      const cells = run.map((c) => [c.x, c.y]);
+      if (!ok(cells)) continue;
+      for (const [x, y] of cells) hid.add(x + ',' + y);
+      made++;
+    }
+    if (!made) return null;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const t = tiles[y][x];
+      if ((t?.type === 'rock' || t?.type === 'buffer') && rng() < (p.tunnelLures || 0) && ok([[x, y]])) hid.add(x + ',' + y);
+    }
+    for (const key of hid) { const [x, y] = key.split(',').map(Number); tiles[y][x].hidden = true; }
+  }
+
   const first = path[0], last = path[L - 1];
   const level = {
     name: p.name || 'Puzzle',
@@ -264,6 +345,7 @@ function tryGenerate(rng, p, dropForced) {
   };
 
   if (simulate(level, level.solution).result !== 'win') return null;
+  if ((p.cross || p.tunnels) && countSolutions(level) !== 1) return null;
 
   // Scenery inside the grid.
   const kinds = SCENERY[level.theme] || SCENERY.meadow;
@@ -289,6 +371,7 @@ function tryGenerate(rng, p, dropForced) {
       if (rng() > density) continue;
       let kind = pickWeighted(rng, kinds);
       if (!inside && (kind === 'pond' || kind === 'house') && rng() < 0.5) kind = kinds[0][0];
+      if (inside && (kind === 'tower' || kind === 'peak')) kind = kind === 'tower' ? 'house' : 'rock'; // tall things would hide the track
       scenery.push({ x, y, kind, rot: rng() * Math.PI * 2, scale: 0.8 + rng() * 0.4, ox: (rng() - 0.5) * 0.5, oz: (rng() - 0.5) * 0.5, r: rng() });
     }
   }
@@ -318,6 +401,8 @@ export function simulate(level, choices) {
       const out = t.a === entry ? t.b : t.a;
       steps.push({ x, y, a: entry, b: out });
       hd = out;
+    } else if (t && t.type === 'cross') {
+      steps.push({ x, y, a: entry, b: hd });
     } else if (t && t.type === 'buffer') {
       return { steps, result: 'crash', reason: 'buffer', crash: { x, y, heading: hd }, used: ci };
     } else if (t && t.type === 'rock') {
@@ -335,4 +420,16 @@ export function simulate(level, choices) {
     x += DX[hd]; y += DY[hd];
   }
   return { steps, result: 'crash', reason: 'loop', crash: { x, y, heading: hd }, used: ci };
+}
+
+/** How many sets of pieces get the train home (stops counting at 2). */
+export function countSolutions(level) {
+  const n = level.gapCount, opts = ['S', 'L', 'R'];
+  let wins = 0;
+  for (let k = 0; k < 3 ** n && wins < 2; k++) {
+    const ch = [];
+    for (let i = 0, v = k; i < n; i++, v = Math.floor(v / 3)) ch.push(opts[v % 3]);
+    if (simulate(level, ch).result === 'win') wins++;
+  }
+  return wins;
 }

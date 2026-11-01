@@ -19,13 +19,20 @@ Requires Node 18 or newer. `npm install` also copies three.js and the offline vo
 
 | Mode | What it is |
 |---|---|
-| **Adventure** | 60 levels in 6 worlds: 🌳 Green Valley (1 missing piece), 🍁 Maple Hills (2), ❄️ Snowy Peaks (3), 🌵 Sunny Canyon (4–5), 🪨 Stone Quarry (3–4, stone traps), 🌋 Lava Ridge (5–6, long lures). |
-| **Quick Play** | A random puzzle at Easy, Moderate, Hard, Expert, Tricky or Master. |
+| **Adventure** | 90 levels in 9 worlds: 🌳 Green Valley (1 missing piece), 🍁 Maple Hills (2), ❄️ Snowy Peaks (3), 🌵 Sunny Canyon (4–5), 🪨 Stone Quarry (3–4, stone traps), 🌋 Lava Ridge (5–6, long lures), 🏙️ Junction City (3–4, crossings), ⛰️ Misty Mountains (4, tunnels), 🍭 Candy Land (5–6, everything). |
+| **Quick Play** | A random puzzle at Easy, Moderate, Hard, Expert, Tricky, Master, Junction, Tunnels or Ultimate. |
 | **Daily Challenge** | The same puzzle for everyone today, with its own ranking. It gets harder towards the weekend. |
 | **Same Computer** | 2–3 players race on split screen. Everyone gets the same puzzle, and the first train home wins the round. |
 | **Online** | Create a room, share the 4-letter code or link, and race with up to 4 players. Other players' trains appear as see-through “ghost trains” on your board. |
 
 Harder levels add bigger maps, missing pieces next to each other, dead-end sidings that catch wrong turns, and **lures**: sidings that look like the real line for a few tiles and then end at a stone on the rails.
+
+The last three worlds bring two new tricks:
+
+- **🚦 Crossings:** the line runs over itself. At a crossing the train always goes straight across.
+- **⛰️ Tunnels:** stretches of track hide inside hills. A hill with two openings is the way through; a hill with only one opening is a dead end (often with a stone inside). If you crash in a tunnel, the hill turns see-through so you can see what happened.
+
+Every level is checked when it is made: exactly one set of pieces gets the train home.
 
 A wrong piece is not shown in advance: the train runs, crashes, and you are asked to try again (the pieces are cleared so you think the route through). In races, a crash wipes that player's pieces and they start again. The old ✖ preview is still in Settings as an easier option.
 
@@ -37,7 +44,7 @@ Turn it on in Adventure, Quick Play, Same Computer or an online room. The map is
 
 - **Stars:** every level has a par time shown at the top (`★★★ ≤ 16s`). Finish within it for 3 stars, within 1.6× for 2 stars. Each crash or hint also costs a star. Par = thinking time per missing piece + the time the train needs to drive the route.
 - **🪙 Coins** for winning (more for new stars), the Daily Challenge, and the **daily check-in** (10 → 80 coins over a 7-day streak).
-- **🎨 Garage:** 10 paints and 10 patterns for your train. Some are bought; 🌈 Rainbow (7-day streak), 🌌 Galaxy (60 stars) and 🥇 Gold (finish all 60 levels) are earned. Try anything on before buying.
+- **🎨 Garage:** 10 paints and 11 patterns for your train. Some are bought; 🌈 Rainbow (7-day streak), 🌌 Galaxy (60 stars), 🍬 Candy (150 stars) and 🥇 Gold (finish all 90 levels) are earned. Try anything on before buying.
 - **Add-ons** (single player only, so races stay fair): ⚡ Turbo engine (3 levels, faster train), 🛡️ Strong frame (8 crashes before a repair), 🧲 Bumper (one crash costs nothing), 🔦 Hint lamp (3 free hints).
 - **🔧 Repairs:** each crash damages your train (5 crashes, or 8 with the Strong frame). When it's broken, do a free **repair job** (an easy track) or pay 25 coins. A perfect 3-star run fixes one point of damage.
 

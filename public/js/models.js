@@ -1,6 +1,7 @@
 // Low-poly mesh factories: track pieces, scenery, stations and trains.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 export const CELL = 2;
 const HALF = CELL / 2;
@@ -205,8 +206,8 @@ function flowers(rnd) {
 
 function house(theme, rnd) {
   const g = new THREE.Group();
-  const wallCols = theme === 'desert' ? ['#e9c89b', '#dcb487'] : ['#fff3d6', '#f6e1c3', '#ffe6e0', '#e3f0ff'];
-  const roofCols = theme === 'snow' ? ['#f7fbff'] : theme === 'desert' ? ['#c97b4a'] : ['#d9483b', '#3f6fd8', '#2d9a6b', '#8a4fc9'];
+  const wallCols = theme === 'desert' ? ['#e9c89b', '#dcb487'] : theme === 'candy' ? ['#ffd1e8', '#d6f5e8', '#fff1c9'] : ['#fff3d6', '#f6e1c3', '#ffe6e0', '#e3f0ff'];
+  const roofCols = theme === 'snow' ? ['#f7fbff'] : theme === 'desert' ? ['#c97b4a'] : theme === 'candy' ? ['#7b4a35', '#ff5fa2', '#ffffff'] : ['#d9483b', '#3f6fd8', '#2d9a6b', '#8a4fc9'];
   const wall = mat(wallCols[Math.floor(rnd * wallCols.length)]);
   const roof = mat(roofCols[Math.floor(rnd * 7) % roofCols.length]);
   g.add(mesh(new THREE.BoxGeometry(0.9, 0.6, 0.7), wall, 0, 0.3, 0));
@@ -225,7 +226,7 @@ function house(theme, rnd) {
 
 function rock(theme, rnd) {
   const g = new THREE.Group();
-  const col = { desert: '#c98a5a', snow: '#9aa6b2', quarry: '#a8a196', volcano: '#4a3f3c' }[theme] || '#9a9a9a';
+  const col = { desert: '#c98a5a', snow: '#9aa6b2', quarry: '#a8a196', volcano: '#4a3f3c', mountain: '#8b9096', candy: '#7b4a35' }[theme] || '#9a9a9a';
   const a = mesh(new THREE.DodecahedronGeometry(0.32, 0), mat(col), 0, 0.2, 0);
   a.scale.set(1.2, 0.8, 1);
   a.rotation.set(rnd, rnd * 3, 0);
@@ -239,16 +240,17 @@ function pond(theme, rnd) {
   const g = new THREE.Group();
   const frozen = theme === 'snow';
   const lava = theme === 'volcano';
-  const rim = mesh(new THREE.CylinderGeometry(0.82, 0.86, 0.04, 14), mat(theme === 'desert' ? '#e2c48a' : frozen ? '#e6eef7' : '#b5a27a'), 0, 0.02, 0);
+  const candy = theme === 'candy';
+  const rim = mesh(new THREE.CylinderGeometry(0.82, 0.86, 0.04, 14), mat(theme === 'desert' ? '#e2c48a' : frozen ? '#e6eef7' : candy ? '#ffffff' : '#b5a27a'), 0, 0.02, 0);
   g.add(rim);
   const water = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 0.05, 20), lava
     ? new THREE.MeshStandardMaterial({ color: '#ff5a1f', emissive: '#ff3d00', emissiveIntensity: 0.9, roughness: 0.6 })
-    : new THREE.MeshStandardMaterial({ color: frozen ? '#bfe3f5' : '#3fa9e0', roughness: frozen ? 0.2 : 0.05, metalness: 0.1, transparent: true, opacity: 0.9 }));
+    : new THREE.MeshStandardMaterial({ color: frozen ? '#bfe3f5' : candy ? '#ff8cc6' : '#3fa9e0', roughness: frozen ? 0.2 : 0.05, metalness: 0.1, transparent: true, opacity: 0.9 }));
   water.position.y = 0.04;
   water.receiveShadow = true;
   g.add(water);
   g.userData.water = water;
-  if (!frozen && !lava) {
+  if (!frozen && !lava && !candy) {
     for (let i = 0; i < 3; i++) {
       const pad = mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.01, 8, 1, false, 0, Math.PI * 1.7), mat('#4caf50'), Math.cos(i * 2 + rnd) * 0.4, 0.075, Math.sin(i * 2 + rnd) * 0.4);
       g.add(pad);
@@ -379,6 +381,128 @@ function tent(rnd) {
   return g;
 }
 
+function tower(rnd) {
+  const g = new THREE.Group();
+  const cols = ['#e9edf2', '#ffd9a8', '#cfe3ff', '#f5c6c0', '#d7e8c9'];
+  const wall = mat(cols[Math.floor(rnd * cols.length)]);
+  const floors = 3 + Math.floor(rnd * 4);
+  const hgt = floors * 0.36;
+  g.add(mesh(new THREE.BoxGeometry(0.85, hgt, 0.85), wall, 0, hgt / 2, 0));
+  g.add(mesh(new THREE.BoxGeometry(0.92, 0.08, 0.92), mat('#7d8590'), 0, hgt + 0.04, 0));
+  // all windows in one mesh: towers are common in the city
+  const wins = [];
+  for (let f = 0; f < floors; f++) {
+    for (const [x, z, ry] of [[0, 0.43, 0], [0, -0.43, 0], [0.43, 0, Math.PI / 2], [-0.43, 0, Math.PI / 2]]) {
+      wins.push(new THREE.BoxGeometry(0.6, 0.16, 0.02).rotateY(ry).translate(x, 0.22 + f * 0.36, z));
+    }
+  }
+  g.add(mesh(mergeGeometries(wins), mat('#9fd8ff', { emissive: '#ffd27a', emissiveIntensity: 0.2 })));
+  if (rnd > 0.5) g.add(mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.5, 4), M.dark(), 0.25, hgt + 0.3, 0.2));
+  return g;
+}
+
+function lamp() {
+  const g = new THREE.Group();
+  g.add(mesh(new THREE.CylinderGeometry(0.035, 0.05, 1.0, 6), M.dark(), 0, 0.5, 0));
+  g.add(mesh(new THREE.SphereGeometry(0.1, 8, 6), mat('#fff3b0', { emissive: '#ffd25a', emissiveIntensity: 0.8 }), 0, 1.05, 0));
+  return g;
+}
+
+function peak(rnd) {
+  const g = new THREE.Group();
+  const h = 1.2 + rnd * 0.8;
+  g.add(mesh(new THREE.ConeGeometry(0.75, h, 6), mat('#8b9096'), 0, h / 2, 0));
+  g.add(mesh(new THREE.ConeGeometry(0.33, h * 0.42, 6), mat('#f6f9ff'), 0, h * 0.79, 0));
+  return g;
+}
+
+const CANDY = ['#ff5fa2', '#ffb627', '#4cc9f0', '#7bd389', '#b388ff', '#ff6b6b'];
+function lollipop(rnd) {
+  const g = new THREE.Group();
+  const h = 0.8 + rnd * 0.4;
+  g.add(mesh(new THREE.CylinderGeometry(0.03, 0.03, h, 6), M.white(), 0, h / 2, 0));
+  const c = CANDY[Math.floor(rnd * CANDY.length)];
+  const disc = mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.1, 18), mat(c), 0, h + 0.25, 0);
+  disc.rotation.x = Math.PI / 2;
+  g.add(disc);
+  for (const r of [0.22, 0.12]) {
+    const ring = mesh(new THREE.TorusGeometry(r, 0.03, 5, 18), M.white(), 0, h + 0.25, 0.05);
+    g.add(ring);
+  }
+  g.userData.sway = 0.5 + rnd;
+  return g;
+}
+
+function candyCane(rnd) {
+  const g = new THREE.Group();
+  const red = mat('#e63946'), white = M.white();
+  const n = 7;
+  for (let i = 0; i < n; i++) g.add(mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.14, 8), i % 2 ? white : red, 0, 0.07 + i * 0.14, 0));
+  const hook = mesh(new THREE.TorusGeometry(0.16, 0.06, 6, 12, Math.PI), red, 0.16, n * 0.14, 0);
+  g.add(hook);
+  g.rotation.y = rnd * 6;
+  return g;
+}
+
+function cupcake(rnd) {
+  const g = new THREE.Group();
+  g.add(mesh(new THREE.CylinderGeometry(0.3, 0.22, 0.3, 10), mat('#ffb3c7'), 0, 0.15, 0));
+  const ice = mesh(ico(0.32, 1), mat(['#fff7fb', '#ffd1e8', '#d6f5e8'][Math.floor(rnd * 3)]), 0, 0.38, 0);
+  ice.scale.y = 0.7;
+  g.add(ice);
+  g.add(mesh(new THREE.SphereGeometry(0.08, 8, 6), mat('#e63946'), 0, 0.62, 0));
+  return g;
+}
+
+function gumdrop(rnd) {
+  const g = new THREE.Group();
+  for (let i = 0; i < 3; i++) {
+    const c = CANDY[(Math.floor(rnd * 6) + i) % CANDY.length];
+    const d = mesh(new THREE.SphereGeometry(0.17 - i * 0.02, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), mat(c, { roughness: 0.4 }), Math.cos(i * 2.1 + rnd) * 0.22, 0, Math.sin(i * 2.1 + rnd) * 0.22);
+    d.scale.y = 1.3;
+    g.add(d);
+  }
+  return g;
+}
+
+/** A hill over one hidden tile. Neighbouring hills touch, so a tunnel looks like one ridge. */
+export function tunnelHill(theme, [side, top], snowcap, rnd) {
+  const g = new THREE.Group();
+  const hgt = 1.45 + rnd() * 0.35;
+  const W = CELL * 1.02;
+  g.add(mesh(new RoundedBoxGeometry(W, hgt, W, 2, 0.3), mat(side), 0, hgt / 2 - 0.02, 0));
+  g.add(mesh(new RoundedBoxGeometry(W * 0.94, 0.2, W * 0.94, 2, 0.09), mat(top), 0, hgt, 0));
+  const r = rnd();
+  let deco = null;
+  if (snowcap) {
+    // a rocky peak with snow on top
+    const ph = 0.9 + rnd() * 0.7;
+    g.add(mesh(new THREE.ConeGeometry(0.72, ph, 6), mat(side), (rnd() - 0.5) * 0.4, hgt + ph / 2, (rnd() - 0.5) * 0.4));
+    const top2 = g.children[g.children.length - 1];
+    g.add(mesh(new THREE.ConeGeometry(0.34, ph * 0.45, 6), mat('#f6f9ff'), top2.position.x, hgt + ph * 0.78, top2.position.z));
+  } else if (theme === 'candy') {
+    for (let i = 0; i < 9; i++) {
+      const sp = mesh(new THREE.BoxGeometry(0.16, 0.05, 0.05), mat(CANDY[i % CANDY.length]), (rnd() - 0.5) * 1.4, hgt + 0.12, (rnd() - 0.5) * 1.4);
+      sp.rotation.y = rnd() * 3;
+      g.add(sp);
+    }
+    if (r < 0.5) deco = lollipop(rnd());
+  } else if (r < 0.7) deco = theme === 'city' ? tree(FOLIAGE.meadow[0], rnd()) : pine(!!snowcap, rnd());
+  if (deco) { deco.position.set((rnd() - 0.5) * 0.8, hgt + 0.08, (rnd() - 0.5) * 0.8); deco.scale.setScalar(0.9); g.add(deco); }
+  return g;
+}
+
+/** A tunnel mouth facing +z, standing on the edge of a tile. */
+export function tunnelPortal(stone) {
+  const g = new THREE.Group();
+  const hole = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.08, 18, 1, false, Math.PI / 2, Math.PI).rotateX(Math.PI / 2), mat('#16141c', { roughness: 1 }));
+  hole.position.z = 0.05;
+  const arch = mesh(new THREE.TorusGeometry(0.66, 0.12, 6, 18, Math.PI), mat(new THREE.Color(stone).multiplyScalar(0.75).getStyle()), 0, 0, 0.07);
+  g.add(hole, arch);
+  g.scale.set(1, 1.4, 1);
+  return g;
+}
+
 const FOLIAGE = {
   meadow: [['#5fb34a', '#79c95b', '#4c9f3d'], ['#6abf4b', '#86d36a', '#56a840']],
   autumn: [['#e8892c', '#f2b236', '#d0532a'], ['#d9442e', '#ef7c35', '#f2c14e'], ['#f2b236', '#e8892c', '#c9a227']],
@@ -386,6 +510,9 @@ const FOLIAGE = {
   desert: [['#8fb046', '#a8c45a', '#7b9a3a']],
   quarry: [['#6f9a4a', '#87ad5c', '#5d8a3e']],
   volcano: [['#7a6a3a', '#8c7a45', '#5e5230']],
+  city: [['#5fb34a', '#79c95b', '#4c9f3d'], ['#3f9a5a', '#5cbf6e', '#2f8a4d']],
+  mountain: [['#4f9a4a', '#68b25a', '#3f8a3e']],
+  candy: [['#ff8fc8', '#ffc2e2', '#ff5fa2'], ['#9be7c4', '#c8f5df', '#6fd3a7']],
 };
 
 export function makeScenery(kind, theme, rnd) {
@@ -394,7 +521,7 @@ export function makeScenery(kind, theme, rnd) {
     case 'tree': return tree(fol[Math.floor(rnd * fol.length)], rnd);
     case 'autumnTree': return tree(FOLIAGE.autumn[Math.floor(rnd * 3)], rnd);
     case 'pine': return pine(theme === 'snow', rnd);
-    case 'bush': return bush(theme === 'snow' ? ['#e9f2fb', '#ffffff'] : theme === 'autumn' ? ['#c9742c', '#9c4d27'] : theme === 'desert' ? ['#9aa84a', '#7f8c3c'] : ['#4c9f3d', '#5fb34a']);
+    case 'bush': return bush(theme === 'snow' ? ['#e9f2fb', '#ffffff'] : theme === 'autumn' ? ['#c9742c', '#9c4d27'] : theme === 'desert' ? ['#9aa84a', '#7f8c3c'] : theme === 'candy' ? ['#ff8fc8', '#ffc2e2'] : ['#4c9f3d', '#5fb34a']);
     case 'flowers': return flowers(rnd);
     case 'house': return house(theme, rnd);
     case 'rock': return rock(theme, rnd);
@@ -408,6 +535,13 @@ export function makeScenery(kind, theme, rnd) {
     case 'cactus': return cactus(rnd);
     case 'palm': return palm(rnd);
     case 'tent': return tent(rnd);
+    case 'tower': return tower(rnd);
+    case 'lamp': return lamp();
+    case 'peak': return peak(rnd);
+    case 'lollipop': return lollipop(rnd);
+    case 'candyCane': return candyCane(rnd);
+    case 'cupcake': return cupcake(rnd);
+    case 'gumdrop': return gumdrop(rnd);
     default: return tree(fol[0], rnd);
   }
 }
@@ -500,7 +634,7 @@ function flag(style) {
 // ---------- train ----------
 // ---------- train skins ----------
 // A skin is { color, pattern }. Patterns are painted onto a small canvas used as the paint texture.
-export const PATTERNS = ['plain', 'stripes', 'dots', 'checker', 'stars', 'hearts', 'flames', 'rainbow', 'galaxy', 'gold'];
+export const PATTERNS = ['plain', 'stripes', 'dots', 'checker', 'stars', 'hearts', 'flames', 'rainbow', 'galaxy', 'candy', 'gold'];
 const patternCache = new Map();
 export function patternTexture(pattern, color) {
   const key = pattern + color;
@@ -533,6 +667,10 @@ export function patternTexture(pattern, color) {
       for (let x = 0; x <= 128; x += 16) ctx.lineTo(x + 8, 128 - h - ((x / 16) % 2 ? 18 : 0)), ctx.lineTo(x + 16, 128 - h * 0.6);
       ctx.lineTo(128, 128); ctx.fill();
     }
+  } else if (pattern === 'candy') {
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, 128, 128);
+    ctx.fillStyle = '#ff4f9a';
+    for (let k = -128; k < 256; k += 32) { ctx.beginPath(); ctx.moveTo(k, 0); ctx.lineTo(k + 16, 0); ctx.lineTo(k + 144, 128); ctx.lineTo(k + 128, 128); ctx.fill(); }
   } else if (pattern === 'rainbow') { ['#ff4d4d', '#ff9f1a', '#ffe14d', '#4cd964', '#3fa9f5', '#9b59ff'].forEach((col, i) => { ctx.fillStyle = col; ctx.fillRect(0, (i * 128) / 6, 128, 128 / 6 + 1); }); }
   else if (pattern === 'galaxy') {
     const g = ctx.createLinearGradient(0, 0, 128, 128); g.addColorStop(0, '#1b1446'); g.addColorStop(0.5, '#4b2a8a'); g.addColorStop(1, '#13204d');

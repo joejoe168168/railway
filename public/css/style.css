@@ -62,7 +62,7 @@ button { cursor: pointer; border: 0; }
 
 /* levels */
 .total-stars { font-weight: 800; color: #d89a00; font-size: 20px; }
-.worlds { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin: 10px 0 16px; }
+.worlds { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin: 10px 0 16px; }
 .world { border-radius: 16px; padding: 10px 8px; background: #fff; text-align: center; box-shadow: 0 4px 0 var(--line); border: 3px solid transparent; }
 .world b { display: block; font-size: 16px; line-height: 1.1; }
 .world i { font-style: normal; font-size: 30px; display: block; }
@@ -90,6 +90,9 @@ button { cursor: pointer; border: 0; }
 .d-expert { background: linear-gradient(135deg, #f0739a, #b1428a); }
 .d-tricky { background: linear-gradient(135deg, #9aa5b1, #5f6b78); }
 .d-master { background: linear-gradient(135deg, #ff7a45, #b3261e); }
+.d-junction { background: linear-gradient(135deg, #5b8cff, #2f4fb8); }
+.d-tunnel { background: linear-gradient(135deg, #6fb07a, #3f6e4a); }
+.d-ultimate { background: linear-gradient(135deg, #ff8cc6, #d63384); }
 
 /* forms */
 .seg { display: inline-flex; background: #ece8f7; border-radius: 14px; padding: 4px; gap: 4px; margin-bottom: 12px; }
@@ -138,6 +141,7 @@ kbd { display: inline-block; min-width: 24px; padding: 0 6px; border-radius: 6px
 .badge { font-size: 13px; padding: 2px 10px; border-radius: 999px; color: #fff; background: var(--green); }
 .badge.moderate { background: var(--orange); } .badge.hard { background: var(--blue); } .badge.expert { background: #c2408a; }
 .badge.tricky { background: #6f7b88; } .badge.master { background: #c8361f; }
+.badge.junction { background: #3a6fd8; } .badge.tunnel { background: #4f8a5b; } .badge.ultimate { background: #ff4f9a; }
 .tb-right { margin-left: auto; display: flex; gap: 8px; align-items: center; }
 .tb-timer.late { color: var(--orange); } .tb-timer.later { color: var(--red); }
 .tb-timer, .tb-round, .tb-chip { background: var(--card); backdrop-filter: blur(10px); border-radius: 15px; padding: 8px 14px; font-weight: 800; font-size: 18px; box-shadow: 0 4px 0 var(--line); font-variant-numeric: tabular-nums; }
