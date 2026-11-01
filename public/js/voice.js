@@ -53,7 +53,7 @@ export const VOICE_LANGS = [
 
 // Words to bias the recogniser towards, where the browser supports it (Chrome's contextual biasing).
 const PHRASES = {
-  en: ['straight', 'go straight', 'turn left', 'turn right', 'left', 'right', 'start', 'undo', 'clear'],
+  en: ['straight', 'go straight', 'turn left', 'turn right', 'left', 'right', 'start', 'undo', 'clear', 'retry', 'try again'],
   zh: ['直行', '左轉', '右轉', '開車', '左转', '右转', '开车', '取消'],
 };
 

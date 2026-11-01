@@ -253,6 +253,7 @@ function buildPanel(p, { solo, compact }) {
       ${solo && game.mode === 'single' ? '<button class="pbtn sm" data-a="HINT" title="Hint (H)">💡<small>Hint</small></button>' : ''}
       <button class="pbtn go" data-a="GO" title="Go!">🚂<small>GO!</small></button>
     </div>
+    <button class="retry-banner" data-a="RETRY" hidden>↺ Retry</button>
     <div class="keys">${keys}</div>`;
   const micBtn = el.querySelector('[data-a="MIC"]');
   if (micBtn) bindMicButton(micBtn);
@@ -280,12 +281,18 @@ function renderPanel(p) {
   }
   for (let i = used; i < p.choices.length; i++) chips.push(`<div class="chip extra" title="Not used — the train never reaches another gap">${CHOICE_ICONS[p.choices[i]]}</div>`);
   p.panel.querySelector('.chips').innerHTML = chips.join('');
-  const status = { build: '', running: '🚂 Choo choo!', crashed: '💥 Oops!', won: '🏁 Arrived!', done: '' }[p.state] || '';
+  const status = { build: '', running: '🚂 Choo choo!', crashed: '💥 Crash!', failed: '💥 Crashed', won: '🏁 Arrived!', done: '' }[p.state] || '';
   p.panel.querySelector('.status').textContent = status;
   p.panel.querySelector('.score').textContent = game.mode === 'single' ? '' : '★ ' + p.score;
   p.panel.classList.toggle('won', p.state === 'won');
+  p.panel.classList.toggle('failed', p.state === 'failed' || p.state === 'crashed');
   const locked = p.state !== 'build' || game.locked;
   p.panel.querySelectorAll('.pbtn:not(.mic)').forEach((b) => { b.disabled = locked; });
+  const retry = p.panel.querySelector('.retry-banner');
+  if (retry) {
+    retry.hidden = p.state !== 'failed';
+    retry.disabled = p.state !== 'failed';
+  }
   const mic = p.panel.querySelector('.pbtn.mic');
   if (mic) mic.classList.toggle('on', voice.active);
 }
@@ -399,6 +406,10 @@ function countdown(after) {
 // ---------------- actions ----------------
 function action(p, a) {
   if (!game || !p || game.locked || game.roundOver) return;
+  if (p.state === 'failed' || p.state === 'crashed') {
+    if (a === 'GO' || a === 'RETRY') retryPlayer(p);
+    return;
+  }
   if (a === 'GO') { flashButton(p, a); return launch(p); }
   if (p.state !== 'build') return;
   const total = game.level.gapCount;
@@ -482,22 +493,74 @@ function launch(p) {
       renderPanel(p);
       sendProgress(p);
       const [t, s] = CRASH_TEXT[reason] || CRASH_TEXT.offtrack;
-      toastFor(p, t, s, 'bad', 2);
+      toastFor(p, t, s, 'bad', 2.4);
+      if (reason !== 'gap') flashCrash();
     },
     onArrive: () => { if (game === g) arrived(p); },
-    onDone: (outcome) => {
+    onDone: (outcome, reason) => {
       if (game !== g) return;
       if (outcome === 'crash') {
-        p.board.stopRuns();
-        p.board.setChoices(p.choices);
-        if (p.state === 'crashed') p.state = 'build';
-        renderPanel(p);
-        sendProgress(p);
+        if (reason === 'gap') {
+          // Unfinished, not a wrong solution: back to the station with the pieces kept.
+          p.board.stopPlayerRun();
+          p.board.setChoices(p.choices);
+          p.state = 'build';
+          renderPanel(p);
+          sendProgress(p);
+          return;
+        }
+        // Leave the wreck where it failed, then ask to try the same puzzle again.
+        if (!game.roundOver && p.state === 'crashed') offerRetry(p, reason);
       } else if (game.mode === 'single') {
         singleResult(p);
       }
     },
   });
+}
+
+let swallowVoice = false;
+
+function flashCrash() {
+  const el = $('#crash-flash');
+  el.hidden = false;
+  el.classList.remove('go');
+  void el.offsetWidth;
+  el.classList.add('go');
+}
+
+/** Clear this player's pieces and put the train back at START. Same puzzle. */
+function retryPlayer(p) {
+  if (!game || !p || game.roundOver) return;
+  if (p.state !== 'failed' && p.state !== 'crashed') return;
+  swallowVoice = true;
+  queueMicrotask(() => { swallowVoice = false; });
+  clearTimeout(p.autoTimer);
+  if (modalButtons.some((b) => /retry/i.test(b.label))) hideModal();
+  p.choices = [];
+  p.state = 'build';
+  p.board.stopPlayerRun();
+  p.board.setChoices([]);
+  renderPanel(p);
+  sendProgress(p);
+  sfx.undo();
+}
+
+function offerRetry(p, reason) {
+  if (!game || game.roundOver || p.state === 'won') return;
+  p.state = 'failed';
+  renderPanel(p);
+  sendProgress(p);
+  // Split screen: a shared dialog would freeze the other players. Their banner is the prompt.
+  if (game.players.length > 1) return;
+  if (modalOpen() && modalButtons.some((b) => /Resume/.test(b.label))) return;
+  const [title, sub] = CRASH_TEXT[reason] || CRASH_TEXT.offtrack;
+  const quit = game.mode === 'online'
+    ? { label: 'Leave', cls: 'c-red', onClick: leaveOnline }
+    : { label: '🏠 Menu', cls: 'c-blue', onClick: () => goMenu(game.campaign ? 'levels' : 'title') };
+  showModal(`<h2>${title}</h2><p>${esc(sub)}</p><p>Press <b>Retry</b>, or say “retry”, to try this puzzle again.</p>`, [
+    { label: '↺ Retry', cls: 'c-orange', onClick: () => retryPlayer(p) },
+    quit,
+  ]);
 }
 
 function arrived(p) {
@@ -580,7 +643,7 @@ function renderOpponents() {
   const box = $('#opponents');
   if (!online || !game || game.mode !== 'online') { box.hidden = true; return; }
   box.hidden = false;
-  const icon = { build: '🛠️', running: '🚂', crashed: '💥', won: '🏁', done: '⌛' };
+  const icon = { build: '🛠️', running: '🚂', crashed: '💥', failed: '💥', won: '🏁', done: '⌛' };
   box.innerHTML = online.players.filter((p) => p.id !== net.id).map((p) => {
     const o = online.opp[p.id] || {};
     return `<div class="opp" style="--pc:${p.color}"><span class="nm">${esc(p.name)}</span><span class="pr">${icon[o.status] || '🛠️'} ${o.filled ?? 0}/${o.total ?? game.level.gapCount}</span><span class="sc">★${p.score}</span></div>`;
@@ -958,14 +1021,24 @@ function onVoiceDirection(c) {
   $('#vb-text').insertAdjacentHTML('beforeend', span);
 }
 function onVoiceControl(c) {
+  if (swallowVoice) return;
   navigator.vibrate?.([20, 40, 20]);
   if (modalOpen()) {
-    if (['NEXT', 'GO', 'RETRY'].includes(c) && modalButtons[0]) modalButtons[0].onClick();
+    if (c === 'RETRY') {
+      const retryBtn = modalButtons.find((b) => /retry/i.test(b.label));
+      (retryBtn || modalButtons[0])?.onClick();
+      return;
+    }
+    if (['NEXT', 'GO'].includes(c) && modalButtons[0]) modalButtons[0].onClick();
     return;
   }
   const p = voicePlayer();
   if (!p) return;
-  if (c === 'NEXT' || c === 'RETRY') return;
+  if (c === 'RETRY') {
+    if (p.state === 'failed' || p.state === 'crashed') retryPlayer(p);
+    return;
+  }
+  if (c === 'NEXT') return;
   action(p, c);
 }
 for (const e of Object.values(engines)) {

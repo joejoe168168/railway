@@ -44,7 +44,7 @@ Extra keys: `H` hint (solo), `C` clear, `M` microphone, `Esc` pause.
 
 **Tap** 🎤 to keep listening, or **press and hold** it while you talk (the mic turns off when you let go). If the mic was on, it turns back on by itself in the next game.
 
-- English: *straight / forward*, *left*, *right*, *start / let's go*, *undo*, *clear*, *hint*, *next*
+- English: *straight / forward*, *left*, *right*, *start / let's go*, *undo*, *clear*, *hint*, *retry / again*, *next*
 - 廣東話 / 普通话: *直行*, *左轉*, *右轉*, *開車 / 出發*, *取消*, *清除*, *提示*, *下一關*
 
 Pick the voice language and engine in **Settings**. By default the train leaves on its own about 1.5 s after the last piece is placed. You can turn this off in Settings. On phones that support it, each word you say gives a short buzz.
