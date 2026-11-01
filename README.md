@@ -72,7 +72,7 @@ Pick the voice language and engine in **Settings**. By default the train leaves 
 |---|---|---|
 | **Auto** (default) | Uses the browser's voice. If that fails because there's no internet, switches to Offline (English). | Most people |
 | **Browser voice** | Chrome / Edge send speech to Google, Safari to Apple. In Chrome 139+ it runs on the device when the language pack is installed (the game asks Chrome to fetch it). | Cantonese and Mandarin |
-| **Offline on this device** | A small [Vosk](https://alphacephei.com/vosk/) model that only listens for the game's words. Downloads 28 MB once, then works without internet. | Fast English on phones, no internet, Firefox |
+| **Offline on this device** | A small [Vosk](https://alphacephei.com/vosk/) model that only listens for the game's words. On Wi-Fi or a computer it downloads 28 MB in the background and stays cached; on mobile data it waits until you turn the mic on. | Fast English on phones, no internet, Firefox |
 
 The microphone needs `localhost` or `https://`. Browsers block it on plain `http://192.168…` addresses.
 

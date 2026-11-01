@@ -49,18 +49,21 @@ const server = http.createServer(async (req, res) => {
     const file = normalize(join(PUBLIC, path));
     if (!file.startsWith(PUBLIC)) { res.writeHead(403).end(); return; }
     // Voice models are stored as <25 MB parts (Cloudflare's file limit) and joined here.
+    // Long immutable cache matches worker.js. Clients put ?v= on the URL to bust it.
+    const model = path.startsWith('/models/');
+    const cache = model ? 'public, max-age=31536000, immutable' : 'no-cache';
     if (file.endsWith('.tar.gz')) {
       const parts = [];
       for (let i = 0; ; i++) { try { parts.push(await readFile(`${file}.part${i}`)); } catch { break; } }
       if (parts.length) {
         const data = Buffer.concat(parts);
-        res.writeHead(200, { 'Content-Type': 'application/gzip', 'Content-Length': data.length });
+        res.writeHead(200, { 'Content-Type': 'application/gzip', 'Content-Length': data.length, 'Cache-Control': cache });
         res.end(data);
         return;
       }
     }
     const data = await readFile(file);
-    res.writeHead(200, { 'Content-Type': MIME[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+    res.writeHead(200, { 'Content-Type': MIME[extname(file)] || 'application/octet-stream', 'Cache-Control': cache });
     res.end(data);
   } catch {
     res.writeHead(404, { 'Content-Type': 'text/plain' }).end('Not found');

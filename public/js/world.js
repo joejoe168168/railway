@@ -381,8 +381,12 @@ export class Board {
     } else {
       const c = sim.crash;
       const s1 = s;
-      addTile(c.x, c.y, opp(c.heading), c.heading, 0.5);
-      endS = s1 + (sim.reason === 'buffer' ? 0.2 : sim.reason === 'rock' ? 0.05 : 0.75);
+      const reason = sim.reason;
+      // A stone or buffer is a hard stop. A wrong piece runs off the rails so the miss is obvious.
+      const reach = { buffer: 0.92, gap: 0.42, rock: 0.28, offtrack: 2.35, derail: 1.9, loop: 1.55 };
+      const hard = reason === 'buffer' || reason === 'gap' || reason === 'rock';
+      addTile(c.x, c.y, opp(c.heading), c.heading, hard ? 0.55 : 1);
+      endS = s1 + (reach[reason] ?? 1.8);
       outcome = 'crash';
     }
     return { segs, startS: 1.0, endS, outcome, reason: sim.reason, crash: sim.crash };
@@ -434,6 +438,8 @@ export class Board {
       train = makeTrain(opts.color || '#888', { ghost: true });
       this.root.add(train.group);
     } else {
+      // A new departure replaces this board's train. Ghost trains of other players stay.
+      this.runs = this.runs.filter((r) => r.ghost);
       this.resetTrain();
     }
     const run = { train, route, s: route.startS, v: 0, state: 'moving', t: 0, ghost: !!opts.ghost, opts, sim, chuff: 0 };
@@ -447,31 +453,40 @@ export class Board {
     this.resetTrain();
   }
 
+  /** Put this board's train back at the station without removing other players' ghosts. */
+  stopPlayerRun() {
+    this.runs = this.runs.filter((r) => r.ghost);
+    this.resetTrain();
+  }
+
   updateRun(run, dt) {
     const k0 = run.opts.speed || 1; // Turbo engine add-on
     const VMAX = 3.2 * k0, ACC = 2.6 * k0, DEC = 3.0 * k0;
     run.t += dt;
     if (run.state === 'moving') {
       run.v = Math.min(VMAX, run.v + ACC * dt);
-      if (run.route.outcome === 'win') run.v = Math.min(run.v, Math.sqrt(2 * DEC * Math.max(0, run.route.endS - run.s)) + 0.05);
+      if (run.route.outcome === 'win' || run.route.reason === 'buffer' || run.route.reason === 'gap' || run.route.reason === 'rock') {
+        run.v = Math.min(run.v, Math.sqrt(2 * DEC * Math.max(0, run.route.endS - run.s)) + 0.05);
+      }
       run.s += run.v * dt;
+      let justStopped = null;
       if (run.s >= run.route.endS) {
         run.s = run.route.endS;
         run.state = run.route.outcome;
         run.t = 0;
-        if (run.state === 'crash') {
-          if (!run.ghost) this.shake = 0.8;
-          const p = run.train.parts[0].position;
-          for (let i = 0; i < 14; i++) this.puff(p.x, 0.8, p.z, 1.4, '#c9c9c9', true);
-          for (let i = 0; i < 10; i++) this.puff(p.x, 0.6, p.z, 0.5, i % 2 ? '#ffb347' : '#ff6a2a', true); // sparks
-          run.opts.onCrash?.(run.route.reason);
-        } else {
-          const p = run.train.parts[0].position;
-          if (!run.ghost) this.burstConfetti(p.x, p.z);
-          run.opts.onArrive?.();
-        }
+        justStopped = run.state;
       }
       this.placeTrain(run.train, run.route, run.s);
+      if (justStopped === 'crash') {
+        if (!run.ghost) this.shake = run.route.reason === 'gap' ? 0.15 : 0.85;
+        const p = run.train.parts[0].position;
+        this.impact(p.x, p.z, run.route.reason);
+        run.opts.onCrash?.(run.route.reason);
+      } else if (justStopped === 'win') {
+        const p = run.train.parts[0].position;
+        if (!run.ghost) this.burstConfetti(p.x, p.z);
+        run.opts.onArrive?.();
+      }
       // wheels and smoke
       for (const w of run.train.wheels) w.mesh.rotation.y -= (run.v * dt) / w.r;
       run.chuff += run.v * dt;
@@ -483,24 +498,9 @@ export class Board {
         run.opts.onChuff?.();
       }
     } else if (run.state === 'crash') {
-      // the engine flips onto its side, the coaches jack-knife, and it keeps smoking
-      const k = Math.min(1, run.t / 0.6);
-      const e = 1 - Math.pow(1 - k, 3);
-      const [loco, c1, c2] = run.train.parts;
-      loco.userData.body.rotation.x = e * 1.45;
-      loco.userData.body.rotation.y = e * 0.25;
-      loco.userData.body.position.y = Math.sin(k * Math.PI) * 0.6;
-      c1.userData.body.rotation.y = e * 0.55;
-      c1.userData.body.rotation.x = e * 0.7;
-      c2.userData.body.rotation.y = -e * 0.45;
-      c2.userData.body.rotation.x = -e * 0.3;
-      run.smoke = (run.smoke || 0) + dt;
-      if (run.smoke > 0.12 && run.t < 2) {
-        run.smoke = 0;
-        const p = loco.position;
-        this.puff(p.x, 0.7, p.z, 0.8, run.ghost ? '#cccccc' : '#5d5d66');
-      }
-      if (run.t > 2.0 && !run.done) { run.done = true; run.opts.onDone?.('crash', run.route.reason); }
+      this.poseCrash(run);
+      const hold = run.route.reason === 'gap' ? 0.65 : 1.15;
+      if (run.t > hold && !run.done) { run.done = true; run.opts.onDone?.('crash', run.route.reason); }
     } else if (run.state === 'win') {
       if (run.t > 1.4 && !run.done) { run.done = true; run.opts.onDone?.('win'); }
     }
@@ -509,6 +509,55 @@ export class Board {
       run.train.group.traverse((o) => { if (o.material) o.material.opacity = Math.max(0, 0.4 * run.fade); });
       if (run.fade <= 0) { this.root.remove(run.train.group); run.dead = true; }
     }
+  }
+
+  /** Hold a wreck pose until the run is cleared. Local +x is the train's forward. */
+  poseCrash(run) {
+    const reason = run.route.reason;
+    const k = Math.min(1, run.t / 0.62);
+    const e = 1 - (1 - k) ** 3;
+    const [loco, c1, c2] = run.train.parts;
+    const lb = loco.userData.body, b1 = c1.userData.body, b2 = c2.userData.body;
+    if (reason === 'gap') {
+      lb.rotation.x = e * 0.22;
+      return;
+    }
+    if (reason === 'buffer' || reason === 'rock') {
+      const bounce = Math.sin(Math.min(1, run.t / 0.28) * Math.PI);
+      const back = -bounce * (reason === 'rock' ? 0.62 : 0.48);
+      lb.position.x = back;
+      b1.position.x = back * 0.7;
+      b2.position.x = back * 0.4;
+      lb.rotation.x = bounce * (reason === 'rock' ? 0.85 : 0.5);
+      b1.rotation.x = bounce * 0.25;
+      return;
+    }
+    const side = reason === 'loop' ? Math.sin(Math.min(run.t, 0.62) * 7) : 1;
+    lb.rotation.z = e * 1.6 * side;
+    lb.rotation.x = e * (reason === 'offtrack' ? 1.05 : 0.5);
+    lb.position.y = Math.sin(Math.min(1, k) * Math.PI) * 0.7;
+    lb.position.x = e * 0.62;
+    lb.position.z = e * 0.42 * side;
+    b1.rotation.y = e * 1.15 * side;
+    b1.rotation.z = e * 0.95 * side;
+    b1.position.y = Math.sin(k * Math.PI) * 0.32;
+    b1.position.z = e * 0.28 * side;
+    b2.rotation.y = -e * 1.3 * side;
+    b2.rotation.z = -e * 0.75 * side;
+    b2.position.y = Math.sin(Math.max(0, k - 0.12) * Math.PI) * 0.22;
+  }
+
+  impact(x, z, reason) {
+    const palette = {
+      buffer: ['#ffffff', '#ffd0d0', '#e8453c', '#ffd23f'],
+      rock: ['#8d8a86', '#5c5854', '#ffb020', '#ffffff'],
+      offtrack: ['#c4a574', '#8d6b4a', '#efe6d6', '#9ccc6a'],
+      derail: ['#ffb020', '#ff5a1f', '#ffe08a', '#ffffff'],
+      loop: ['#d0d0d0', '#ffd23f', '#ffffff'],
+      gap: ['#ffffff', '#d9d4ea'],
+    }[reason] || ['#ffb020', '#ffffff'];
+    const n = reason === 'gap' ? 8 : 28;
+    for (let i = 0; i < n; i++) this.puff(x, 0.4 + Math.random() * 0.5, z, 0.4 + Math.random() * 0.8, palette[i % palette.length], true);
   }
 
   // ---------- particles ----------

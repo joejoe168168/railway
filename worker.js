@@ -15,10 +15,28 @@ export default {
     }
     // Leaderboards live in their own Durable Object, stored in its built-in storage.
     if (url.pathname.startsWith('/api/')) return env.SCORES.get(env.SCORES.idFromName('scores')).fetch(request);
-    if (/^\/models\/[\w-]+\.tar\.gz$/.test(url.pathname)) return joinParts(env, url);
+    if (url.pathname.startsWith('/models/')) return serveModel(env, url);
     return env.ASSETS.fetch(request);
   },
 };
+
+const MODEL_CACHE = 'public, max-age=31536000, immutable';
+
+// /models/* is immutable. The client busts it with ?v= when the bytes change;
+// the query is ignored here so the same part files are served.
+async function serveModel(env, url) {
+  if (/^\/models\/[\w-]+\.tar\.gz$/.test(url.pathname)) return joinParts(env, url);
+  const assetUrl = new URL(url.pathname, url.origin);
+  const res = await env.ASSETS.fetch(new Request(assetUrl, { method: 'GET' }));
+  return withModelCache(res);
+}
+
+function withModelCache(res) {
+  if (!res.ok) return res;
+  const headers = new Headers(res.headers);
+  headers.set('Cache-Control', MODEL_CACHE);
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+}
 
 // Voice models are stored as <25 MB parts (the static file limit) and streamed back as one file.
 async function joinParts(env, url) {
@@ -30,12 +48,15 @@ async function joinParts(env, url) {
   }
   if (!parts.length) return new Response('Not found', { status: 404 });
   const total = parts.reduce((n, r) => n + Number(r.headers.get('Content-Length')), 0);
-  const { readable, writable } = Number.isFinite(total) && total > 0 ? new FixedLengthStream(total) : new TransformStream();
+  const known = Number.isFinite(total) && total > 0;
+  const { readable, writable } = known ? new FixedLengthStream(total) : new TransformStream();
   (async () => {
     for (const r of parts) await r.body.pipeTo(writable, { preventClose: true });
     await writable.close();
   })();
-  return new Response(readable, { headers: { 'Content-Type': 'application/gzip', 'Cache-Control': 'public, max-age=86400' } });
+  const headers = { 'Content-Type': 'application/gzip', 'Cache-Control': MODEL_CACHE };
+  if (known) headers['Content-Length'] = String(total);
+  return new Response(readable, { headers });
 }
 
 export class Lobby extends DurableObject {
