@@ -6,7 +6,7 @@ import { parsePhrase } from './voice.js';
 const MODEL_URL = '/models/en-cmd.tar.gz'; // joined from .part files by server.js / worker.js
 // Words outside this list are heard as [unk], which keeps recognition fast and stops false matches.
 const WORDS = ['straight', 'forward', 'ahead', 'left', 'right', 'turn', 'then', 'and', 'go', 'start', 'run',
-  'undo', 'back', 'oops', 'clear', 'reset', 'hint', 'help', 'next', 'again', 'retry', '[unk]'];
+  'undo', 'back', 'oops', 'clear', 'reset', 'hint', 'help', 'next', 'again', 'retry', 'try', '[unk]'];
 
 let modelPromise = null;
 
