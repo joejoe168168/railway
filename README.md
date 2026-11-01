@@ -19,12 +19,31 @@ Requires Node 18 or newer. `npm install` also copies three.js and the offline vo
 
 | Mode | What it is |
 |---|---|
-| **Adventure** | 40 levels in 4 worlds: 🌳 Green Valley (1 missing piece), 🍁 Maple Hills (2), ❄️ Snowy Peaks (3), 🌵 Sunny Canyon (4–5). You earn up to 3 stars per level. |
-| **Quick Play** | A random puzzle at Easy, Moderate, Hard or Expert. |
+| **Adventure** | 60 levels in 6 worlds: 🌳 Green Valley (1 missing piece), 🍁 Maple Hills (2), ❄️ Snowy Peaks (3), 🌵 Sunny Canyon (4–5), 🪨 Stone Quarry (3–4, stone traps), 🌋 Lava Ridge (5–6, long lures). |
+| **Quick Play** | A random puzzle at Easy, Moderate, Hard, Expert, Tricky or Master. |
+| **Daily Challenge** | The same puzzle for everyone today, with its own ranking. It gets harder towards the weekend. |
 | **Same Computer** | 2–3 players race on split screen. Everyone gets the same puzzle, and the first train home wins the round. |
 | **Online** | Create a room, share the 4-letter code or link, and race with up to 4 players. Other players' trains appear as see-through “ghost trains” on your board. |
 
-Harder levels add bigger maps, missing pieces next to each other, and dead-end sidings that catch wrong turns.
+Harder levels add bigger maps, missing pieces next to each other, dead-end sidings that catch wrong turns, and **lures**: sidings that look like the real line for a few tiles and then end at a stone on the rails.
+
+A wrong piece is not shown in advance: the train runs, crashes, and you are asked to try again (the pieces are cleared so you think the route through). In races, a crash wipes that player's pieces and they start again. The old ✖ preview is still in Settings as an easier option.
+
+### 🌙 Super mode
+
+Turn it on in Adventure, Quick Play, Same Computer or an online room. The map is shown for 5 or 3 seconds, then goes dark: place the pieces from memory. The map comes back while the train runs, and after a crash you get another look.
+
+### Stars, coins and the garage
+
+- **Stars:** every level has a par time shown at the top (`★★★ ≤ 16s`). Finish within it for 3 stars, within 1.6× for 2 stars. Each crash or hint also costs a star. Par = thinking time per missing piece + the time the train needs to drive the route.
+- **🪙 Coins** for winning (more for new stars), the Daily Challenge, and the **daily check-in** (10 → 80 coins over a 7-day streak).
+- **🎨 Garage:** 10 paints and 10 patterns for your train. Some are bought; 🌈 Rainbow (7-day streak), 🌌 Galaxy (60 stars) and 🥇 Gold (finish all 60 levels) are earned. Try anything on before buying.
+- **Add-ons** (single player only, so races stay fair): ⚡ Turbo engine (3 levels, faster train), 🛡️ Strong frame (8 crashes before a repair), 🧲 Bumper (one crash costs nothing), 🔦 Hint lamp (3 free hints).
+- **🔧 Repairs:** each crash damages your train (5 crashes, or 8 with the Strong frame). When it's broken, do a free **repair job** (an easy track) or pay 25 coins. A perfect 3-star run fixes one point of damage.
+
+### 🏆 Rankings
+
+Fastest times per Adventure level, for today's Daily Challenge, and for the whole game (total stars, then total time). Scores are stored by the server (`data/scores.json` with Node, a Durable Object on Cloudflare). Your progress, coins and garage stay on your device.
 
 ## Controls
 
@@ -70,7 +89,7 @@ Open the game's https address and tap **📲 Add to Home Screen** on the title s
 
 Full step-by-step guide and troubleshooting: **[CLOUDFLARE.md](CLOUDFLARE.md)**.
 
-The game is static files plus one WebSocket endpoint for online rooms. On Cloudflare, `worker.js` serves `public/`, and a Durable Object (`Lobby`) runs the rooms using the same `rooms.js` as the Node server. Everything fits in the Workers free plan.
+The game is static files plus one WebSocket endpoint for online rooms and a small leaderboard API. On Cloudflare, `worker.js` serves `public/`, a Durable Object (`Lobby`) runs the rooms using the same `rooms.js` as the Node server, and a second one (`Scores`) keeps the rankings using `scores.js`. Everything fits in the Workers free plan.
 
 **From GitHub (recommended):** Cloudflare dashboard → Workers & Pages → Create → *Import a repository* → pick this repo. Set:
 
@@ -93,9 +112,10 @@ To test the Cloudflare version locally, run `npm run dev:cf`.
 ## Project layout
 
 ```
-server.js            Node: static file server + WebSocket rooms (/ws)
-worker.js            Cloudflare: static assets + Lobby Durable Object (/ws)
+server.js            Node: static file server + WebSocket rooms (/ws) + rankings (/api, saved in data/)
+worker.js            Cloudflare: static assets + Lobby (/ws) and Scores (/api) Durable Objects
 rooms.js             room logic shared by server.js and worker.js
+scores.js            leaderboard logic shared by server.js and worker.js
 wrangler.jsonc       Cloudflare config
 public/index.html    menus and HUD
 public/css/style.css
@@ -108,6 +128,7 @@ public/models/       offline English voice model, split into <25 MB parts (joine
 public/sw.js         service worker (offline play); manifest.webmanifest + icons/ for Add to Home Screen
 public/js/audio.js   synthesised sound effects (no audio files)
 public/js/net.js     WebSocket client
+public/js/progress.js  par times and stars, coins, check-in, garage items, add-ons, repairs
 public/js/main.js    game modes, input, UI
 ```
 

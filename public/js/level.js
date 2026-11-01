@@ -6,6 +6,9 @@
 // tile through the side opposite its heading.
 // Missing pieces ("gaps") are filled with a choice relative to the train:
 // 'S' straight, 'L' turn left, 'R' turn right.
+// Missing piece k always sits on gap k (in order along the real route), so a wrong
+// piece sends the train off the route and it crashes instead of giving the answer away.
+// Tricks: decoy sidings off the gaps, some long ones ending at a stone on the rails.
 
 export const N = 0, E = 1, S = 2, W = 3;
 export const DX = [0, 1, 0, -1];
@@ -26,11 +29,14 @@ export function mulberry32(a) {
   };
 }
 
+// rocks: chance a decoy siding is a long "lure" ending at a stone. lure: its longest length.
 export const DIFFICULTY = {
-  easy:     { label: 'Easy',     w: 6, h: 6, gaps: [1, 1], minLen: 7,  maxLen: 16, decoy: 0.0,  consec: 0.0, theme: 'meadow' },
-  moderate: { label: 'Moderate', w: 7, h: 7, gaps: [2, 2], minLen: 10, maxLen: 22, decoy: 0.35, consec: 0.2, theme: 'autumn' },
-  hard:     { label: 'Hard',     w: 8, h: 8, gaps: [3, 3], minLen: 13, maxLen: 28, decoy: 0.6,  consec: 0.5, theme: 'snow' },
-  expert:   { label: 'Expert',   w: 9, h: 9, gaps: [4, 5], minLen: 16, maxLen: 36, decoy: 0.85, consec: 0.8, theme: 'desert' },
+  easy:     { label: 'Easy',     w: 6, h: 6, gaps: [1, 1], minLen: 7,  maxLen: 16, decoy: 0.0,  consec: 0.0, rocks: 0,    lure: 3, theme: 'meadow' },
+  moderate: { label: 'Moderate', w: 7, h: 7, gaps: [2, 2], minLen: 10, maxLen: 22, decoy: 0.35, consec: 0.2, rocks: 0.15, lure: 3, theme: 'autumn' },
+  hard:     { label: 'Hard',     w: 8, h: 8, gaps: [3, 3], minLen: 13, maxLen: 28, decoy: 0.6,  consec: 0.5, rocks: 0.3,  lure: 4, theme: 'snow' },
+  expert:   { label: 'Expert',   w: 9, h: 9, gaps: [4, 5], minLen: 16, maxLen: 36, decoy: 0.85, consec: 0.8, rocks: 0.4,  lure: 4, theme: 'desert' },
+  tricky:   { label: 'Tricky',   w: 8, h: 8, gaps: [3, 4], minLen: 14, maxLen: 30, decoy: 0.95, consec: 0.5, rocks: 0.75, lure: 5, theme: 'quarry' },
+  master:   { label: 'Master',   w: 9, h: 9, gaps: [5, 6], minLen: 20, maxLen: 44, decoy: 1.0,  consec: 0.8, rocks: 0.6,  lure: 5, theme: 'volcano' },
 };
 
 export const WORLDS = [
@@ -38,6 +44,8 @@ export const WORLDS = [
   { theme: 'autumn', name: 'Maple Hills', difficulty: 'moderate', icon: '🍁', blurb: '2 missing pieces' },
   { theme: 'snow', name: 'Snowy Peaks', difficulty: 'hard', icon: '❄️', blurb: '3 missing pieces' },
   { theme: 'desert', name: 'Sunny Canyon', difficulty: 'expert', icon: '🌵', blurb: '4–5 missing pieces' },
+  { theme: 'quarry', name: 'Stone Quarry', difficulty: 'tricky', icon: '🪨', blurb: '3–4 pieces · stone traps' },
+  { theme: 'volcano', name: 'Lava Ridge', difficulty: 'master', icon: '🌋', blurb: '5–6 pieces · long lures' },
 ];
 export const LEVELS_PER_WORLD = 10;
 export const TOTAL_LEVELS = WORLDS.length * LEVELS_PER_WORLD;
@@ -57,8 +65,12 @@ export function campaignParams(n) {
     gaps: base.gaps[0] === base.gaps[1] ? base.gaps[0] : (i < 5 ? base.gaps[0] : base.gaps[1]),
     minLen: base.minLen + Math.floor(i * 0.8),
     maxLen: base.maxLen + i,
-    decoy: wi === 0 ? (i < 4 ? 0 : 0.3) : Math.min(1, base.decoy + i * 0.03),
+    decoy: wi === 0 ? (i < 4 ? 0 : i < 8 ? 0.3 : 0.6) : Math.min(1, base.decoy + i * 0.03),
     consec: base.consec,
+    // Stones appear at the end of Green Valley, then more and more often.
+    rocks: wi === 0 ? (i < 8 ? 0 : 0.6) : wi === 1 ? (i < 5 ? 0 : 0.3) : Math.min(0.9, base.rocks + i * 0.02),
+    lure: base.lure,
+    needRock: (wi === 0 && i >= 8) || (wi === 1 && i === 5), // the levels that introduce stones
     theme: world.theme,
     difficulty: world.difficulty,
   };
@@ -83,6 +95,8 @@ export function randomParams(difficulty, seed) {
     maxLen: base.maxLen,
     decoy: base.decoy,
     consec: base.consec,
+    rocks: base.rocks,
+    lure: base.lure,
     theme: base.theme,
   };
 }
@@ -92,6 +106,8 @@ const SCENERY = {
   autumn: [['autumnTree', 34], ['bush', 10], ['pumpkin', 11], ['house', 11], ['hay', 9], ['rock', 8], ['pond', 5], ['windmill', 4]],
   snow:   [['pine', 40], ['rock', 12], ['snowman', 9], ['house', 11], ['pond', 6], ['igloo', 5], ['bush', 6]],
   desert: [['cactus', 34], ['rock', 18], ['palm', 9], ['tent', 8], ['pond', 4], ['house', 8], ['bush', 8]],
+  quarry: [['rock', 30], ['pine', 18], ['tree', 10], ['bush', 10], ['hay', 6], ['house', 8], ['tent', 5], ['pond', 4]],
+  volcano: [['rock', 34], ['pine', 14], ['bush', 8], ['cactus', 6], ['pond', 6], ['tent', 6], ['house', 5]],
 };
 
 function pickWeighted(rng, list) {
@@ -213,19 +229,23 @@ function tryGenerate(rng, p, dropForced) {
         let hd = turn(c.hin, wrong);
         let x = c.x + DX[hd], y = c.y + DY[hd];
         if (!inGrid(x, y) || tiles[y][x]) continue;
-        const len = 1 + Math.floor(rng() * 3);
+        // A lure looks like the real line for a few tiles, then a stone blocks the rails.
+        const rocky = rng() < (p.rocks || 0);
+        const len = rocky ? 2 + Math.floor(rng() * Math.max(1, (p.lure || 3) - 1)) : 1 + Math.floor(rng() * 3);
         for (let k = 0; k < len; k++) {
           let nh = hd;
           if (k < len - 1 && rng() < 0.35) nh = turn(hd, rng() < 0.5 ? 'L' : 'R');
           const nx = x + DX[nh], ny = y + DY[nh];
           const last = k === len - 1 || !inGrid(nx, ny) || tiles[ny][nx];
-          if (last) { tiles[y][x] = { type: 'buffer', a: opp(hd) }; break; }
+          if (last) { tiles[y][x] = rocky ? { type: 'rock', a: opp(hd), b: hd } : { type: 'buffer', a: opp(hd) }; break; }
           tiles[y][x] = { type: 'track', a: opp(hd), b: nh };
           hd = nh; x = nx; y = ny;
         }
       }
     }
   }
+
+  if (p.needRock && !tiles.some((row) => row.some((t) => t?.type === 'rock'))) return null;
 
   const first = path[0], last = path[L - 1];
   const level = {
@@ -237,7 +257,7 @@ function tryGenerate(rng, p, dropForced) {
     tiles,
     path: path.map(({ x, y }) => ({ x, y })),
     gapCount: gapIdx.length,
-    gaps: gapIdx.map((i) => ({ x: path[i].x, y: path[i].y })),
+    gaps: gapIdx.map((i) => ({ x: path[i].x, y: path[i].y, heading: path[i].hin })),
     solution: gapIdx.map((i) => path[i].rel),
     start: { x: first.x, y: first.y, heading: h0, side, ox: first.x - DX[h0], oy: first.y - DY[h0] },
     dest: { x: last.x, y: last.y, heading: exitHeading, side: exitHeading, ox: last.x + DX[exitHeading], oy: last.y + DY[exitHeading] },
@@ -277,7 +297,7 @@ function tryGenerate(rng, p, dropForced) {
 }
 
 /**
- * Run the train through the level with the given choices.
+ * Run the train through the level with the given choices (choices[k] fills gap k).
  * Returns { steps, result: 'win' | 'crash' | 'incomplete', reason, crash, next, used }.
  * steps: [{x, y, a, b, gap?, choice?}] in travel order (a = entry side, b = exit side).
  */
@@ -300,10 +320,13 @@ export function simulate(level, choices) {
       hd = out;
     } else if (t && t.type === 'buffer') {
       return { steps, result: 'crash', reason: 'buffer', crash: { x, y, heading: hd }, used: ci };
+    } else if (t && t.type === 'rock') {
+      return { steps, result: 'crash', reason: 'rock', crash: { x, y, heading: hd }, used: ci };
     } else if (t && t.type === 'gap') {
-      if (ci >= choices.length) return { steps, result: 'incomplete', reason: 'gap', next: { x, y, heading: hd, gap: t.idx }, crash: { x, y, heading: hd }, used: ci };
-      const out = turn(hd, choices[ci]);
-      steps.push({ x, y, a: entry, b: out, gap: t.idx, choice: ci });
+      const choice = choices[t.idx];
+      if (!choice) return { steps, result: 'incomplete', reason: 'gap', next: { x, y, heading: hd, gap: t.idx }, crash: { x, y, heading: hd }, used: ci };
+      const out = turn(hd, choice);
+      steps.push({ x, y, a: entry, b: out, gap: t.idx, choice: t.idx });
       ci++;
       hd = out;
     } else {

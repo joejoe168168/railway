@@ -7,12 +7,15 @@ This guide takes you from this GitHub repo to a live game at `https://railway.<y
 ```
 Browser ──https──▶ Cloudflare Worker "railway" (worker.js)
                      ├─ every normal page / file ──▶ static files from public/
-                     └─ /ws (online rooms) ────────▶ Durable Object "Lobby"
-                                                      └─ rooms.js (same code as the Node server)
+                     ├─ /ws (online rooms) ────────▶ Durable Object "Lobby"
+                     │                                └─ rooms.js (same code as the Node server)
+                     └─ /api (rankings) ───────────▶ Durable Object "Scores"
+                                                      └─ scores.js (same code as the Node server)
 ```
 
 - **Static files** (`public/`): the game itself. Single-player and same-computer modes only need these.
 - **Durable Object `Lobby`**: one small always-consistent server that holds all online rooms and their WebSocket connections. It only runs while someone is connected.
+- **Durable Object `Scores`**: keeps the rankings (best times per level, per daily challenge, and the whole-game table) in its built-in storage. Added in migration `v2`; Cloudflare creates it automatically on the next deploy.
 - **Offline voice model** (`public/models/en-cmd.tar.gz.part0`, `.part1`): Cloudflare allows at most 25 MiB per static file, so the 28 MB model is stored in two parts. `worker.js` joins them when a phone asks for `/models/en-cmd.tar.gz`. This happens once per phone; after that the model lives on the phone.
 - **`wrangler.jsonc`**: the Cloudflare settings (Worker name, static folder, Durable Object). You normally don't need to change it.
 
@@ -52,8 +55,9 @@ That's it. From now on, every push to `main` builds and deploys automatically. P
 2. Play one Adventure level.
 3. **Online rooms:** on the computer choose **Online → Create room**. On a phone, open the same URL, choose **Online**, and type the 4-letter code. Start a round. Both screens should show the race.
 4. **Voice:** press 🎤 on the phone. The browser should ask for the microphone (this only works because workers.dev is `https`).
-5. **Offline voice:** Settings → Voice engine → *Offline on this device*. You should see *Offline voice ready ✅* after the 28 MB download. Then turn on airplane mode and play a level by voice.
-6. **Add to Home Screen:** the 📲 button on the title screen (Android Chrome), or Share → *Add to Home Screen* (iPhone).
+5. **Rankings:** finish a level, then open 🏆 Rankings on the title screen: your name and time should be listed. (Or open `https://<your-url>/api/top?board=game`: it should show JSON.)
+6. **Offline voice:** Settings → Voice engine → *Offline on this device*. You should see *Offline voice ready ✅* after the 28 MB download. Then turn on airplane mode and play a level by voice.
+7. **Add to Home Screen:** the 📲 button on the title screen (Android Chrome), or Share → *Add to Home Screen* (iPhone).
 
 ## Option B: deploy from your own computer
 
@@ -92,13 +96,14 @@ Workers & Pages → **railway** → **Settings → Domains & Routes → Add → 
 | Deploy error mentioning Durable Objects / free plan | Old-style Durable Objects need a paid plan | Keep `"new_sqlite_classes"` in `wrangler.jsonc` (already set) |
 | Offline voice: "Could not load the voice model" | `/models/en-cmd.tar.gz` isn't being joined | Open `https://<your-url>/models/en-cmd.tar.gz` in a browser: it should download a 28 MB file. If not, check that `wrangler.jsonc` has `"/models/*"` in `run_worker_first` |
 | Changes don't show on a phone that added the game to its Home Screen | The app's offline copy | Close and reopen the app (game code always checks for updates first; libraries are cached) |
+| Rankings say "need the internet" | `/api` isn't reaching the Scores Durable Object | Check `wrangler.jsonc` has `"/api/*"` in `run_worker_first` and the `SCORES` binding, then look at Logs |
 | Microphone blocked | Page isn't on `https` or permission was denied | Use the workers.dev or custom-domain URL; allow the mic in the browser's site settings |
 
 ## Free plan limits (roughly)
 
 - Static files (the game itself): free and unlimited.
 - The offline voice model goes through the Worker (2 requests per phone, once).
-- Worker requests: 100,000 per day (only `/ws` connections use these).
+- Worker requests: 100,000 per day (only `/ws` connections and rankings `/api` calls use these).
 - Durable Objects: a daily free allowance of requests and running time; the lobby only runs while players are connected, which is plenty for classes, families and events.
 
 Current numbers: https://developers.cloudflare.com/workers/platform/pricing/
@@ -108,8 +113,9 @@ Current numbers: https://developers.cloudflare.com/workers/platform/pricing/
 | File | What it does |
 |---|---|
 | `wrangler.jsonc` | Cloudflare settings |
-| `worker.js` | Sends `/ws` to the Lobby Durable Object, everything else to static files |
+| `worker.js` | Sends `/ws` to the Lobby Durable Object, `/api` to the Scores Durable Object, everything else to static files |
 | `rooms.js` | Room logic (create / join / rounds / winner), shared with `server.js` |
+| `scores.js` | Leaderboard logic, shared with `server.js` |
 | `server.js` | The same game for `npm start` on your own computer (Node.js) |
 | `scripts/vendor.js` | Build step: copies three.js and the offline voice engine into `public/vendor/` |
 | `public/models/` | Offline English voice model in two parts |

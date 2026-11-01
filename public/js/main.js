@@ -7,6 +7,8 @@ import { sfx, setSound, unlockAudio } from './audio.js';
 import { Voice, VOICE_LANGS } from './voice.js';
 import { OfflineVoice, prepareOfflineModel } from './voice-offline.js';
 import { Net } from './net.js';
+import { makeTrain, patternTexture, trackGeoms, M } from './models.js';
+import { PAINTS, PATTERN_SHOP, ADDONS, CHECKIN_REWARDS, REPAIR_PRICE, upgradeSave, maxCondition, turboSpeed, skinOf, hasPattern, parTimes, starsFor, checkIn, checkInDue, dailyChallenge, totalStars, today } from './progress.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -18,11 +20,13 @@ const STORE_KEY = 'railquest.v1';
 const save = (() => {
   let d = {};
   try { d = JSON.parse(localStorage.getItem(STORE_KEY) || '{}'); } catch { /* private mode */ }
-  return {
+  // The old ✖ helper ("cross") was on by default; its replacement ("preview") starts off so wrong tracks crash.
+  const { cross, ...settings } = d.settings || {};
+  return upgradeSave({
     stars: d.stars || {},
     name: d.name || '',
-    settings: { lang: 'en-US', engine: 'auto', micOn: false, autoGo: true, cross: true, sound: true, unlock: false, ...(d.settings || {}) },
-  };
+    settings: { lang: 'en-US', engine: 'auto', micOn: false, autoGo: true, preview: false, superSec: 0, sound: true, unlock: false, ...settings },
+  }, d);
 })();
 function persist() {
   try { localStorage.setItem(STORE_KEY, JSON.stringify(save)); } catch { /* ignore */ }
@@ -66,6 +70,7 @@ const CRASH_TEXT = {
   offtrack: ['Off the rails! 🌾', 'There’s no track that way.'],
   gap: ['Missing piece! ❓', 'Fill every ? before you go.'],
   loop: ['Going in circles! 🔄', 'Try another way.'],
+  rock: ['Hit a stone! 🪨', 'That siding was a trick: a stone blocks the rails.'],
 };
 
 let views = [];   // [{ board, rect, player?, controls?, onFrame? }]
@@ -79,9 +84,13 @@ const net = new Net();
 let online = null; // { code, hostId, players, difficulty, rounds, state, opp: {} }
 
 // ---------------- screens ----------------
-const SCREENS = ['title', 'levels', 'quick', 'local', 'online', 'lobby', 'settings', 'help'];
+const SCREENS = ['title', 'levels', 'quick', 'local', 'online', 'lobby', 'settings', 'help', 'garage', 'ranks'];
 function show(name) {
   for (const s of SCREENS) $('#scr-' + s).hidden = s !== name;
+  if (name === 'title') renderWallet();
+  if (name === 'garage') renderGarage();
+  if (name === 'ranks') renderRanks();
+  if (name === 'levels' || name === 'quick' || name === 'local') renderSuper();
   if (name === 'levels') renderLevels();
   if (name === 'settings') renderSettings();
   if (name === 'local') renderLocalSetup();
@@ -155,6 +164,8 @@ function layout() {
   const colW = Math.floor(W / n);
   views.forEach((v, i) => {
     v.rect = { x: i * colW + (i ? 2 : 0), y: 0, w: colW - (i ? 2 : 0) - (i < n - 1 ? 2 : 0), h: H };
+    const dim = v.player?.dimEl;
+    if (dim) Object.assign(dim.style, { left: v.rect.x + 'px', top: v.rect.y + 'px', width: v.rect.w + 'px', height: v.rect.h + 'px' });
     const panel = v.player?.panel;
     let bottom = 0, top = 0;
     if (panel) {
@@ -270,15 +281,13 @@ function buildPanel(p, { solo, compact }) {
 function renderPanel(p) {
   if (!p.panel || !game) return;
   const total = game.level.gapCount;
-  const sim = p.board.sim;
-  const used = sim.used ?? 0;
+  const n = p.choices.length;
   const chips = [];
   for (let i = 0; i < total; i++) {
-    if (i < used) chips.push(`<div class="chip filled" title="${CHOICE_NAMES[p.choices[i]]}">${CHOICE_ICONS[p.choices[i]]}<small>${i + 1}</small></div>`);
-    else if (i === used && sim.result === 'incomplete') chips.push(`<div class="chip next">?<small>${i + 1}</small></div>`);
+    if (i < n) chips.push(`<div class="chip filled" title="${CHOICE_NAMES[p.choices[i]]}">${CHOICE_ICONS[p.choices[i]]}<small>${i + 1}</small></div>`);
+    else if (i === n) chips.push(`<div class="chip next">?<small>${i + 1}</small></div>`);
     else chips.push(`<div class="chip">?<small>${i + 1}</small></div>`);
   }
-  for (let i = used; i < p.choices.length; i++) chips.push(`<div class="chip extra" title="Not used — the train never reaches another gap">${CHOICE_ICONS[p.choices[i]]}</div>`);
   p.panel.querySelector('.chips').innerHTML = chips.join('');
   const status = { build: '', running: '🚂 Choo choo!', crashed: '💥 Oops!', won: '🏁 Arrived!', done: '' }[p.state] || '';
   p.panel.querySelector('.status').textContent = status;
@@ -300,29 +309,39 @@ function flashButton(p, a) {
 // ---------------- game lifecycle ----------------
 function endGame() {
   if (game) {
-    for (const p of game.players) clearTimeout(p.autoTimer);
+    for (const p of game.players) { clearTimeout(p.autoTimer); clearInterval(p.peekTimer); }
     clearTimeout(game.countdownTimer);
   }
   game = null;
   $('#panels').innerHTML = '';
+  $('#dimmers').innerHTML = '';
+  $('#tb-par').hidden = $('#tb-cond').hidden = true;
+  $('#tb-timer').classList.remove('late', 'later');
   $('#topbar').hidden = true;
   $('#opponents').hidden = true;
   $('#voice-bubble').hidden = !voice.active;
 }
 
-function beginMatch({ mode, level, players, title, roundLabel, campaign = null, difficulty }) {
+function beginMatch({ mode, level, players, title, roundLabel, campaign = null, difficulty, superSec = 0 }) {
   demoToken++;
   endGame();
   hideScreens();
   hideModal();
   disposeViews();
-  game = { mode, level, players, campaign, difficulty, locked: false, roundOver: false, startTime: performance.now(), round: 1, rounds: 1 };
+  game = { mode, level, players, campaign, difficulty, superSec, locked: false, roundOver: false, startTime: performance.now(), round: 1, rounds: 1 };
   const solo = players.length === 1;
   for (const p of players) {
-    p.board = new Board(level, { color: p.color });
-    p.board.showCross = save.settings.cross;
+    p.board = new Board(level, { color: p.color, skin: p.skin });
+    p.board.showCross = save.settings.preview;
     p.board.setChoices([]);
     buildPanel(p, { solo, compact: !solo });
+    if (superSec) {
+      const el = document.createElement('div');
+      el.className = 'dimmer';
+      el.innerHTML = '<div class="dim-msg"><b>🌙</b>Remember the track!</div><div class="peek"></div>';
+      $('#dimmers').appendChild(el);
+      p.dimEl = el;
+    }
     const view = { board: p.board, player: p, rect: null };
     if (solo) {
       view.controls = new OrbitControls(p.board.camera, canvas);
@@ -346,15 +365,34 @@ function beginMatch({ mode, level, players, title, roundLabel, campaign = null, 
   requestAnimationFrame(layout); // panels have their final size after the first paint
 }
 
-function startSingle({ campaign = null, difficulty = 'easy', seed = randSeed() }) {
-  const params = campaign ? campaignParams(campaign) : randomParams(difficulty, seed);
+// opts: { campaign } Adventure level, { difficulty } Quick Play, { daily } Daily Challenge,
+// { repair, after } the free repair job (an easy track), then `after` to carry on.
+function startSingle(opts = {}) {
+  const { campaign = null, difficulty = 'easy', daily = null, repair = false } = opts;
+  if (!repair && save.condition <= 0) { repairPrompt(() => startSingle(opts)); return; }
+  const params = campaign ? campaignParams(campaign) : daily ? randomParams(daily.difficulty, daily.seed) : randomParams(difficulty, opts.seed ?? randSeed());
   const level = generateLevel(params);
-  const me = makePlayer(0, save.name || 'You', PLAYER_COLORS[0], 'solo');
-  beginMatch({
-    mode: 'single', level, players: [me], campaign, difficulty: params.difficulty,
-    title: campaign ? `Level ${campaign} · ${params.name}` : params.name,
-  });
-  toast(campaign ? `Level ${campaign}` : DIFFICULTY[params.difficulty].label, `${level.gapCount} missing piece${level.gapCount > 1 ? 's' : ''} — steer the train to 🏁`, 'good', { life: 2.2 });
+  const me = makePlayer(0, save.name || 'You', PLAYER_COLORS[0], 'solo', { skin: skinOf(save) });
+  const title = repair ? '🔧 Repair job' : daily ? `📅 Daily · ${daily.date}` : campaign ? `Level ${campaign} · ${params.name}` : params.name;
+  beginMatch({ mode: 'single', level, players: [me], campaign, difficulty: params.difficulty, title, superSec: repair ? 0 : save.settings.superSec });
+  game.daily = daily;
+  game.repair = repair;
+  game.after = opts.after;
+  game.restart = { campaign, difficulty: params.difficulty, daily };
+  game.par = parTimes(level);
+  $('#tb-par').hidden = false;
+  renderCondition();
+  const pieces = `${level.gapCount} missing piece${level.gapCount > 1 ? 's' : ''}`;
+  if (repair) toast('🔧 Repair job', 'Finish this easy track to fix your train for free', 'good', { life: 2.6 });
+  else toast(campaign ? `Level ${campaign}` : daily ? '📅 Daily Challenge' : DIFFICULTY[params.difficulty].label, `${pieces} · ★★★ within ${game.par.par3}s`, 'good', { life: 2.4 });
+  peekAll();
+}
+
+function renderCondition() {
+  const el = $('#tb-cond');
+  el.hidden = game?.mode !== 'single';
+  el.textContent = `🔧 ${save.condition}/${maxCondition(save)}`;
+  el.classList.toggle('bad', save.condition <= 1);
 }
 
 // ---- local multiplayer ----
@@ -366,10 +404,10 @@ function startLocalRound(prevPlayers) {
   const level = generateLevel(randomParams(cfg.difficulty, randSeed()));
   const keys = LOCAL_KEYS[cfg.n];
   const players = Array.from({ length: cfg.n }, (_, i) => makePlayer(i, cfg.names[i] || `Player ${i + 1}`, PLAYER_COLORS[i], keys[i], { score: prevPlayers ? prevPlayers[i].score : 0 }));
-  beginMatch({ mode: 'local', level, players, title: 'Race', roundLabel: `Round ${round}/${cfg.rounds}`, difficulty: cfg.difficulty });
+  beginMatch({ mode: 'local', level, players, title: 'Race', roundLabel: `Round ${round}/${cfg.rounds}`, difficulty: cfg.difficulty, superSec: save.settings.superSec });
   game.round = round;
   game.rounds = cfg.rounds;
-  countdown();
+  countdown(peekAll);
 }
 
 function countdown(after) {
@@ -425,13 +463,14 @@ function action(p, a) {
 }
 
 function applyChoices(p) {
-  const sim = p.board.setChoices(p.choices);
+  p.board.setChoices(p.choices);
   renderPanel(p);
   sendProgress(p);
   clearTimeout(p.autoTimer);
   const go = p.panel?.querySelector('.pbtn.go');
   go?.classList.remove('counting');
-  if (save.settings.autoGo && p.choices.length && sim.result !== 'incomplete') {
+  // Start only when every piece is placed, so a wrong piece shows up as a crash.
+  if (save.settings.autoGo && p.choices.length === game.level.gapCount) {
     if (go) { void go.offsetWidth; go.classList.add('counting'); }
     p.autoTimer = setTimeout(() => launch(p), AUTO_MS);
   }
@@ -450,7 +489,9 @@ function hint(p) {
   const sol = game.level.solution;
   let i = 0;
   while (i < p.choices.length && p.choices[i] === sol[i]) i++;
-  p.hints++;
+  // The hint lamp add-on gives hints that cost no star.
+  if (save.addons.lamp > 0) { save.addons.lamp--; persist(); toast('🔦 Free hint', `${save.addons.lamp} left`, '', { life: 1.2 }); }
+  else p.hints++;
   if (i < p.choices.length) {
     p.choices = p.choices.slice(0, i);
     applyChoices(p);
@@ -469,36 +510,132 @@ function launch(p) {
   p.panel?.querySelector('.pbtn.go')?.classList.remove('counting');
   p.state = 'running';
   sfx.whistle();
+  reveal(p);
   renderPanel(p);
   if (game.mode === 'online') { net.send({ t: 'run', choices: p.choices }); sendProgress(p); }
   const g = game;
+  const single = g.mode === 'single';
   p.board.run(p.choices, {
+    speed: single ? turboSpeed(save) : 1, // add-ons only in single player
     onChuff: () => sfx.chuff(),
     onCrash: (reason) => {
       if (game !== g) return;
       sfx.crash();
-      p.crashes++;
       p.state = 'crashed';
+      if (single) p.lastHit = damage(p);
+      else {
+        p.crashes++;
+        toastFor(p, (CRASH_TEXT[reason] || CRASH_TEXT.offtrack)[0], 'All pieces removed: try again!', 'bad', 2);
+      }
       renderPanel(p);
       sendProgress(p);
-      const [t, s] = CRASH_TEXT[reason] || CRASH_TEXT.offtrack;
-      toastFor(p, t, s, 'bad', 2);
     },
     onArrive: () => { if (game === g) arrived(p); },
-    onDone: (outcome) => {
+    onDone: (outcome, reason) => {
       if (game !== g) return;
       if (outcome === 'crash') {
-        p.board.stopRuns();
-        p.board.setChoices(p.choices);
-        if (p.state === 'crashed') p.state = 'build';
-        renderPanel(p);
-        sendProgress(p);
-      } else if (game.mode === 'single') {
+        if (single) crashPrompt(p, reason);
+        else retryRace(p);
+      } else if (single) {
         singleResult(p);
       }
     },
   });
 }
+
+// Single player: a crash costs a star and damages the train, unless a bumper takes the hit.
+function damage(p) {
+  if (save.addons.shield > 0) { save.addons.shield--; persist(); return 'shield'; }
+  p.crashes++;
+  if (!game.repair) save.condition = Math.max(0, save.condition - 1);
+  persist();
+  renderCondition();
+  return 'hit';
+}
+
+function crashPrompt(p, reason) {
+  const [t, s] = CRASH_TEXT[reason] || CRASH_TEXT.offtrack;
+  const g = game;
+  const again = (keep) => {
+    hideModal();
+    if (game !== g) return;
+    p.board.stopRuns();
+    if (!keep) p.choices = [];
+    p.state = 'build';
+    p.board.setChoices(p.choices);
+    renderPanel(p);
+    peek(p);
+  };
+  if (save.condition <= 0 && !g.repair) {
+    repairPrompt(() => startSingle(g.restart), `<h2>💥 ${esc(t)}</h2><p>${esc(s)}</p>`);
+    return;
+  }
+  const max = maxCondition(save);
+  const note = p.lastHit === 'shield' ? '<p>🧲 Your bumper took the hit: no star lost, no damage.</p>'
+    : g.repair ? '' : save.condition <= 1 ? `<p class="bad">⚠️ Your train is badly damaged (🔧 ${save.condition}/${max}). One more crash and it needs a repair!</p>`
+    : `<p class="muted">🔧 Train condition ${save.condition}/${max}</p>`;
+  showModal(`<h2>💥 ${esc(t)}</h2><p>${esc(s)}</p>${note}<p class="muted">Try again: the pieces are cleared so you think the route through from the start.</p>`, [
+    { label: '↺ Try again', onClick: () => again(false) },
+    { label: '✏️ Keep my pieces', cls: 'c-blue', onClick: () => again(true) },
+  ]);
+}
+
+// Races: a crash wipes that player's pieces and they start the puzzle again.
+function retryRace(p) {
+  p.board.stopRuns();
+  if (!game || game.roundOver) return;
+  p.choices = [];
+  if (p.state === 'crashed') p.state = 'build';
+  applyChoices(p);
+  peek(p);
+}
+
+function repairPrompt(resume, head = '') {
+  const body = `${head}<h2>🔧 Your train needs a repair</h2><p>It has crashed too many times. Do a quick repair job (an easy track) for free, or pay 🪙 ${REPAIR_PRICE}.</p><p class="muted">You have 🪙 ${save.coins}</p>`;
+  showModal(body, [
+    { label: '🔧 Repair job (free)', onClick: () => { hideModal(); startSingle({ difficulty: 'easy', repair: true, after: resume }); } },
+    { label: `🪙 Pay ${REPAIR_PRICE}`, cls: 'c-orange', onClick: () => {
+      if (save.coins < REPAIR_PRICE) { sfx.error(); toast('Not enough coins 🪙', 'Do the free repair job instead', 'bad'); return; }
+      save.coins -= REPAIR_PRICE;
+      fullRepair();
+      hideModal();
+      resume();
+    } },
+    { label: '🏠 Menu', cls: 'c-blue', onClick: () => goMenu() },
+  ]);
+}
+function fullRepair() {
+  save.condition = maxCondition(save);
+  persist();
+  renderCondition();
+}
+
+// ---------------- super mode ----------------
+// The map is shown for a few seconds, then covered. It comes back while the train runs.
+function peek(p) {
+  if (!game?.superSec || !p.dimEl) return;
+  const g = game;
+  clearInterval(p.peekTimer);
+  p.dimEl.classList.remove('on');
+  const label = p.dimEl.querySelector('.peek');
+  let left = g.superSec;
+  label.textContent = `👀 ${left}`;
+  p.peekTimer = setInterval(() => {
+    if (game !== g) { clearInterval(p.peekTimer); return; }
+    left--;
+    if (left > 0) { label.textContent = `👀 ${left}`; return; }
+    clearInterval(p.peekTimer);
+    label.textContent = '';
+    if (p.state === 'build') { p.dimEl.classList.add('on'); sfx.tick(); }
+  }, 1000);
+}
+function reveal(p) {
+  clearInterval(p.peekTimer);
+  if (!p.dimEl) return;
+  p.dimEl.querySelector('.peek').textContent = '';
+  p.dimEl.classList.remove('on');
+}
+const peekAll = () => game?.players.forEach(peek);
 
 function arrived(p) {
   const time = (performance.now() - game.startTime) / 1000;
@@ -520,16 +657,54 @@ function arrived(p) {
 }
 
 function singleResult(p) {
-  const stars = Math.max(1, 3 - p.crashes - p.hints);
-  const n = game.campaign;
-  if (n) {
-    save.stars[n] = Math.max(save.stars[n] || 0, stars);
-    persist();
+  const g = game;
+  if (g.repair) {
+    fullRepair();
+    const btns = [];
+    if (g.after) btns.push({ label: '▶ Carry on', onClick: g.after });
+    btns.push({ label: '🏠 Menu', cls: 'c-blue', onClick: () => goMenu() });
+    showModal(`<h2>🔧 Train repaired!</h2><p>Good as new: 🔧 ${save.condition}/${maxCondition(save)}</p>`, btns);
+    return;
   }
+  const { stars, byMistakes, byTime } = starsFor(p, g.par);
+  const n = g.campaign;
+  const time = Math.round(p.time * 10) / 10;
+  let coins = 0, best = null;
+  if (n) {
+    const before = save.stars[n] || 0;
+    coins = stars * 5 + Math.max(0, stars - before) * 10; // extra for each new star
+    save.stars[n] = Math.max(before, stars);
+    best = save.best[n];
+    if (!best || time < best) save.best[n] = time;
+  } else if (g.daily) {
+    best = save.daily.done[g.daily.date];
+    coins = best ? 5 : 30;
+    if (!best || time < best) save.daily.done[g.daily.date] = time;
+  } else {
+    coins = 3 + g.level.gapCount * 2;
+  }
+  if (stars === 3 && save.condition < maxCondition(save)) save.condition++; // a perfect run fixes a little damage
+  save.coins += coins;
+  persist();
   const starHtml = `<div class="stars">${[0, 1, 2].map((i) => `<span class="${i < stars ? 'on' : ''}">★</span>`).join('')}</div>`;
   const msg = ['', 'You made it!', 'Great driving!', 'Perfect run!'][stars];
-  const body = `<h2>🎉 ${msg}</h2>${starHtml}<p>⏱ ${p.time.toFixed(1)}s · 💥 ${p.crashes} crash${p.crashes === 1 ? '' : 'es'} · 💡 ${p.hints} hint${p.hints === 1 ? '' : 's'}</p>`;
-  if (n) {
+  const why = byTime < byMistakes ? `<p>⏱ Finish within <b>${byTime === 2 ? g.par.par3 : g.par.par2}s</b> for ${'★'.repeat(byTime + 1)}</p>` : '';
+  const record = best && time < best ? ' · 🎯 new best!' : best ? ` · best ${best}s` : '';
+  const board = n ? 'L' + n : g.daily ? 'D' + g.daily.date : null;
+  const body = `<h2>🎉 ${msg}</h2>${starHtml}<p>⏱ ${time.toFixed(1)}s${record} · 💥 ${p.crashes} · 💡 ${p.hints}</p>${why}`
+    + `<p class="coins-won">+🪙 ${coins}</p>${board ? '<p class="muted" id="rank-line">Checking the rankings…</p>' : ''}`;
+  if (board) {
+    submitScore(board, time, stars).then((r) => {
+      const el = $('#rank-line');
+      if (el && r.me) el.textContent = `🏆 You're #${r.me.rank} of ${r.count} ${g.daily ? 'today' : 'on this level'}`;
+    }).catch(() => { const el = $('#rank-line'); if (el) el.textContent = 'Rankings need the internet'; });
+  }
+  if (g.daily) {
+    showModal(body, [
+      { label: '🏆 Rankings', onClick: () => { rankTab = 'daily'; goMenu('ranks'); } },
+      { label: '🏠 Menu', cls: 'c-blue', onClick: () => goMenu() },
+    ]);
+  } else if (n) {
     const btns = [];
     if (n < TOTAL_LEVELS) btns.push({ label: 'Next level ▶', onClick: () => startSingle({ campaign: n + 1 }) });
     btns.push({ label: '↺ Replay', cls: 'c-orange', onClick: () => startSingle({ campaign: n }) });
@@ -573,7 +748,7 @@ function localRoundOver(winner) {
 // ---------------- online ----------------
 function sendProgress(p) {
   if (!game || game.mode !== 'online') return;
-  net.send({ t: 'progress', filled: p.board.sim.used || 0, total: game.level.gapCount, status: p.state });
+  net.send({ t: 'progress', filled: p.choices.length, total: game.level.gapCount, status: p.state });
 }
 
 function renderOpponents() {
@@ -596,7 +771,8 @@ function renderLobby() {
   const host = online.hostId === net.id;
   $('#lobby-diff').value = online.difficulty;
   $('#lobby-rounds').value = String(online.rounds);
-  $('#lobby-diff').disabled = $('#lobby-rounds').disabled = !host;
+  $('#lobby-super').value = String(online.superSec || 0);
+  $('#lobby-diff').disabled = $('#lobby-rounds').disabled = $('#lobby-super').disabled = !host;
   $('#lobby-start').hidden = !host;
   $('#lobby-wait').hidden = host;
   $('#lobby-start').textContent = online.players.length < 2 ? '🚂 Start (solo practice)' : `🚂 Start game (${online.players.length} players)`;
@@ -635,8 +811,8 @@ $('#lobby-copy').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText($('#lobby-link').textContent); toast('Link copied! 📋', 'Send it to your friends', 'good'); }
   catch { toast('Copy failed', 'Select the link and copy it', 'bad'); }
 });
-$('#lobby-diff').addEventListener('change', () => net.send({ t: 'settings', difficulty: $('#lobby-diff').value, rounds: online.rounds }));
-$('#lobby-rounds').addEventListener('change', () => net.send({ t: 'settings', difficulty: online.difficulty, rounds: Number($('#lobby-rounds').value) }));
+const sendRoomSettings = () => net.send({ t: 'settings', difficulty: $('#lobby-diff').value, rounds: Number($('#lobby-rounds').value), superSec: Number($('#lobby-super').value) });
+for (const id of ['#lobby-diff', '#lobby-rounds', '#lobby-super']) $(id).addEventListener('change', sendRoomSettings);
 $('#lobby-start').addEventListener('click', () => { sfx.click(); net.send({ t: 'start' }); });
 
 function leaveOnline() {
@@ -648,7 +824,7 @@ function leaveOnline() {
 
 net.on('room', (m) => {
   const prevState = online?.state;
-  online = { ...(online || { opp: {} }), code: m.code, hostId: m.hostId, players: m.players, difficulty: m.difficulty, rounds: m.rounds, state: m.state, round: m.round };
+  online = { ...(online || { opp: {} }), code: m.code, hostId: m.hostId, players: m.players, difficulty: m.difficulty, rounds: m.rounds, superSec: m.superSec, state: m.state, round: m.round };
   if (m.state === 'lobby') {
     if (game?.mode === 'online' || prevState !== 'lobby' || $('#scr-lobby').hidden) {
       if (game) { endGame(); hideModal(); startDemo(); }
@@ -672,12 +848,14 @@ net.on('round', (m) => {
   online.players = m.players;
   const level = generateLevel(randomParams(m.difficulty, m.seed));
   const meInfo = m.players.find((p) => p.id === net.id) || { name: save.name, color: PLAYER_COLORS[0], score: 0 };
-  const me = makePlayer(0, meInfo.name + ' (you)', meInfo.color, 'net', { score: meInfo.score, id: net.id });
-  beginMatch({ mode: 'online', level, players: [me], title: 'Online race', roundLabel: `Round ${m.round}/${m.rounds}`, difficulty: m.difficulty });
+  // your pattern on your room colour (gold would hide the colour, so it shows as plain here)
+  const skin = { color: meInfo.color, pattern: save.skin.pattern === 'gold' ? 'plain' : save.skin.pattern };
+  const me = makePlayer(0, meInfo.name + ' (you)', meInfo.color, 'net', { score: meInfo.score, id: net.id, skin });
+  beginMatch({ mode: 'online', level, players: [me], title: 'Online race', roundLabel: `Round ${m.round}/${m.rounds}`, difficulty: m.difficulty, superSec: m.superSec || 0 });
   game.round = m.round;
   game.rounds = m.rounds;
   renderOpponents();
-  countdown(() => sendProgress(me));
+  countdown(() => { sendProgress(me); peekAll(); });
 });
 net.on('roundOver', (m) => {
   if (!online) return;
@@ -728,7 +906,7 @@ function unlocked(n) {
 function renderLevels() {
   const total = Object.values(save.stars).reduce((a, b) => a + b, 0);
   $('#total-stars').textContent = `★ ${total} / ${TOTAL_LEVELS * 3}`;
-  const wc = ['#2fb36b', '#ff8a2a', '#2f7fe0', '#c2408a'];
+  const wc = ['#2fb36b', '#ff8a2a', '#2f7fe0', '#c2408a', '#6f7b88', '#c8361f'];
   $('#worlds').innerHTML = WORLDS.map((w, i) => {
     const got = Array.from({ length: LEVELS_PER_WORLD }, (_, k) => save.stars[i * LEVELS_PER_WORLD + k + 1] || 0).reduce((a, b) => a + b, 0);
     return `<button class="world ${i === worldTab ? 'on' : ''}" data-w="${i}" style="--wc:${wc[i]}"><i>${w.icon}</i><b>${w.name}</b><small>${w.blurb} · ★${got}</small></button>`;
@@ -787,7 +965,7 @@ function renderSettings() {
   $('#set-engine').value = s.engine;
   renderEngineNote();
   $('#set-autogo').checked = s.autoGo;
-  $('#set-cross').checked = s.cross;
+  $('#set-cross').checked = s.preview;
   $('#set-sound').checked = s.sound;
   $('#set-unlock').checked = s.unlock;
 }
@@ -820,7 +998,7 @@ function renderEngineNote() {
   $('#set-engine-note').textContent = t;
 }
 $('#set-autogo').addEventListener('change', (e) => { save.settings.autoGo = e.target.checked; persist(); });
-$('#set-cross').addEventListener('change', (e) => { save.settings.cross = e.target.checked; persist(); });
+$('#set-cross').addEventListener('change', (e) => { save.settings.preview = e.target.checked; persist(); });
 $('#set-sound').addEventListener('change', (e) => { save.settings.sound = e.target.checked; setSound(e.target.checked); persist(); syncSoundBtn(); });
 $('#set-unlock').addEventListener('change', (e) => { save.settings.unlock = e.target.checked; persist(); });
 $('#set-reset').addEventListener('click', () => {
@@ -841,7 +1019,7 @@ function pauseMenu() {
   if (!game) return;
   const g = game;
   const btns = [{ label: '▶ Resume', onClick: hideModal }];
-  if (g.mode === 'single') btns.push({ label: '↺ Restart', cls: 'c-orange', onClick: () => (g.campaign ? startSingle({ campaign: g.campaign }) : startSingle({ difficulty: g.difficulty })) });
+  if (g.mode === 'single' && !g.repair) btns.push({ label: '↺ Restart', cls: 'c-orange', onClick: () => startSingle(g.restart) });
   if (g.mode === 'online') btns.push({ label: 'Leave room', cls: 'c-red', onClick: leaveOnline });
   else btns.push({ label: '🏠 Menu', cls: 'c-blue', onClick: () => goMenu(g.campaign ? 'levels' : 'title') });
   showModal(`<h2>⏸ Paused</h2><p>${esc($('#tb-level').textContent)}</p>`, btns);
@@ -1049,16 +1227,16 @@ canvas.addEventListener('pointerup', (e) => {
   if (!c) return;
   const p = v.player;
   if (p.state !== 'build' || game.locked || game.roundOver) return;
-  const sim = p.board.sim;
-  const step = sim.steps.find((s) => s.gap !== undefined && s.x === c.x && s.y === c.y);
-  if (step) {
+  const gi = game.level.gaps.findIndex((g) => g.x === c.x && g.y === c.y);
+  if (gi < 0) return;
+  if (gi < p.choices.length) {
     const order = ['S', 'L', 'R'];
-    p.choices[step.choice] = order[(order.indexOf(p.choices[step.choice]) + 1) % 3];
+    p.choices[gi] = order[(order.indexOf(p.choices[gi]) + 1) % 3];
     sfx.place();
     applyChoices(p);
-  } else if (sim.next && sim.next.x === c.x && sim.next.y === c.y) {
+  } else if (gi === p.choices.length) {
     action(p, 'S');
-  } else if (game.level.gaps.some((g) => g.x === c.x && g.y === c.y)) {
+  } else {
     toastFor(p, 'Not yet!', 'Fill the glowing piece first', '', 1.2);
   }
 });
@@ -1099,15 +1277,214 @@ function frame(now) {
   }
   if (game && !game.locked && !game.roundOver && game.mode !== 'menu') {
     const p = game.players[0];
-    if (p.state !== 'won') $('#tb-timer').textContent = '⏱ ' + ((now - game.startTime) / 1000).toFixed(1);
+    if (p.state !== 'won') {
+      const t = (now - game.startTime) / 1000;
+      const el = $('#tb-timer');
+      el.textContent = '⏱ ' + t.toFixed(1);
+      if (game.par) {
+        const { par3, par2 } = game.par;
+        el.classList.toggle('late', t > par3 && t <= par2);
+        el.classList.toggle('later', t > par2);
+        const par = t <= par3 ? `★★★ ≤ ${par3}s` : t <= par2 ? `★★ ≤ ${par2}s` : '★';
+        if ($('#tb-par').textContent !== par) $('#tb-par').textContent = par;
+      }
+    }
   }
 }
+
+// ---------------- wallet, super mode, daily ----------------
+function renderWallet() {
+  const max = maxCondition(save);
+  $('#wallet').innerHTML = `<span>🪙 ${save.coins}</span><span>⭐ ${totalStars(save)}</span>`
+    + (save.daily.streak ? `<span>🔥 ${save.daily.streak}-day streak</span>` : '')
+    + `<span class="${save.condition <= 0 ? 'broken' : ''}">🔧 ${save.condition <= 0 ? 'Needs repair' : `${save.condition}/${max}`}</span>`;
+  const dc = dailyChallenge();
+  const done = save.daily.done[dc.date];
+  $('#daily-sub').textContent = done ? `✅ Done · best ${done}s` : `Today: ${DIFFICULTY[dc.difficulty].label}`;
+}
+function renderSuper() {
+  $$('.super-seg button').forEach((b) => b.classList.toggle('on', Number(b.dataset.sec) === save.settings.superSec));
+}
+$$('.super-seg button').forEach((b) => b.addEventListener('click', () => { sfx.click(); save.settings.superSec = Number(b.dataset.sec); persist(); renderSuper(); }));
+$('#btn-daily').addEventListener('click', () => { sfx.click(); unlockAudio(); startSingle({ daily: dailyChallenge() }); });
+
+function checkInModal() {
+  const r = checkIn(save);
+  if (!r) return;
+  persist();
+  const day = Math.min(r.day, 7);
+  const boxes = CHECKIN_REWARDS.map((c, i) => `<div class="${i + 1 < day ? 'got' : i + 1 === day ? 'today' : ''}">Day ${i + 1}<b>🪙${c}</b></div>`).join('');
+  const extra = r.day === 7 ? '<p><b>🌈 Rainbow pattern unlocked in the Garage!</b></p>' : '<p class="muted">Come back tomorrow for more. 7 days in a row unlocks the 🌈 Rainbow pattern.</p>';
+  showModal(`<h2>📅 Daily check-in</h2><p>Day ${r.day} in a row! <span class="coins-won">+🪙 ${r.reward}</span></p><div class="checkin">${boxes}</div>${extra}`,
+    [{ label: 'Collect ▶', onClick: () => { hideModal(); renderWallet(); } }]);
+  sfx.ding();
+}
+
+// ---------------- garage ----------------
+let garage = null;
+let garagePreview = null; // an item being tried on before buying: { kind, id }
+function garageScene() {
+  if (garage) return garage;
+  const cv = $('#garage-canvas');
+  const r = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: true });
+  r.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  r.outputColorSpace = THREE.SRGBColorSpace;
+  const scene = new THREE.Scene();
+  scene.add(new THREE.HemisphereLight('#ffffff', '#7a9a6a', 1.5));
+  const sun = new THREE.DirectionalLight('#fff4e0', 2.4);
+  sun.position.set(3, 6, 4);
+  scene.add(sun);
+  const turntable = new THREE.Group();
+  scene.add(turntable);
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(3.3, 3.5, 0.3, 40), new THREE.MeshStandardMaterial({ color: '#86d462', flatShading: true }));
+  disc.position.y = -0.15;
+  turntable.add(disc);
+  for (const x of [-2, 0, 2]) {
+    const g = trackGeoms(1, 3);
+    for (const [geo, m] of [[g.ballast, M.ballast()], [g.sleepers, M.sleeper()], [g.rails, M.rail()]]) {
+      const mesh = new THREE.Mesh(geo, m);
+      mesh.position.x = x;
+      turntable.add(mesh);
+    }
+  }
+  const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 100);
+  camera.position.set(5.5, 4.2, 6.5);
+  camera.lookAt(0, 0.3, 0);
+  garage = { r, scene, camera, turntable, train: null, raf: 0 };
+  const loop = () => {
+    if ($('#scr-garage').hidden) { garage.raf = 0; return; }
+    garage.raf = requestAnimationFrame(loop);
+    const w = cv.clientWidth, h = cv.clientHeight;
+    if (w && cv.width !== Math.floor(w * r.getPixelRatio())) { r.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+    turntable.rotation.y += 0.008;
+    r.render(scene, camera);
+  };
+  garage.start = () => { if (!garage.raf) loop(); };
+  return garage;
+}
+function garageTrain(skin) {
+  const g = garageScene();
+  if (g.train) g.turntable.remove(g.train.group);
+  g.train = makeTrain(skin.color, { skin });
+  g.train.parts.forEach((part, i) => part.position.set(1.3 - g.train.offsets[i], 0.12, 0));
+  g.turntable.add(g.train.group);
+}
+function previewSkin() {
+  const skin = skinOf(save);
+  if (garagePreview?.kind === 'paint') skin.color = PAINTS.find((p) => p.id === garagePreview.id).color;
+  if (garagePreview?.kind === 'pattern') skin.pattern = garagePreview.id;
+  return skin;
+}
+function renderGarage() {
+  const coins = save.coins;
+  $('#garage-coins').textContent = `🪙 ${coins}`;
+  const skin = previewSkin();
+  $('#g-paints').innerHTML = PAINTS.map((p) => {
+    const owned = save.owned.paints.includes(p.id);
+    const on = skin.color === p.color && (garagePreview?.kind === 'paint' ? garagePreview.id === p.id : save.skin.paint === p.id);
+    return `<button class="swatch ${on ? 'on' : ''} ${owned ? '' : 'locked'}" style="--sw:${p.color}" data-paint="${p.id}" title="${owned ? 'Use' : '🪙 ' + p.price}">${owned ? '' : p.price}</button>`;
+  }).join('');
+  const base = skinOf(save).color;
+  $('#g-patterns').innerHTML = PATTERN_SHOP.map((p) => {
+    const owned = hasPattern(save, p.id);
+    const on = skin.pattern === p.id;
+    const img = p.id === 'plain' ? '' : p.id === 'gold' ? 'background:linear-gradient(135deg,#f7d774,#c9962c)' : `background-image:url(${patternTexture(p.id, base).image.toDataURL()})`;
+    const sub = owned ? (save.skin.pattern === p.id ? 'In use' : 'Owned') : p.earn ? `🏅 ${p.earn}` : `🪙 ${p.price}`;
+    return `<button class="pat ${on ? 'on' : ''} ${owned ? '' : 'locked'}" data-pattern="${p.id}"><i style="${img || 'background:' + base}"></i>${p.name}<small>${sub}</small></button>`;
+  }).join('');
+  $('#g-addons').innerHTML = ADDONS.map((a) => {
+    const have = save.addons[a.id] || 0;
+    let price, label, status;
+    if (a.consumable) { price = a.price; label = `Buy 🪙${price}`; status = `You have ${have}`; }
+    else if (have >= a.levels.length) { price = null; label = 'Max'; status = a.levels.length > 1 ? `Level ${have}/${a.levels.length}` : 'Owned'; }
+    else { price = a.levels[have]; label = `${have ? 'Upgrade' : 'Buy'} 🪙${price}`; status = a.levels.length > 1 ? `Level ${have}/${a.levels.length}` : ''; }
+    return `<div class="addon"><i>${a.icon}</i><div><b>${a.name}</b><small>${a.desc}${status ? ` · <b>${status}</b>` : ''}</small></div><button data-addon="${a.id}" ${price === null || coins < price ? 'disabled' : ''}>${label}</button></div>`;
+  }).join('');
+  const max = maxCondition(save);
+  $('#garage-cond').innerHTML = `<span>🔧 Condition ${'■'.repeat(save.condition)}${'□'.repeat(max - save.condition)} ${save.condition}/${max}</span><button id="g-repair" ${save.condition >= max || coins < REPAIR_PRICE ? 'disabled' : ''}>Repair 🪙${REPAIR_PRICE}</button>`;
+  garageTrain(skin);
+  garageScene().start();
+}
+function buy(price) {
+  if (save.coins < price) { sfx.error(); toast('Not enough coins 🪙', 'Win levels and check in daily to earn more', 'bad'); return false; }
+  save.coins -= price;
+  sfx.ding();
+  return true;
+}
+$('#scr-garage').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.paint) {
+    const p = PAINTS.find((x) => x.id === b.dataset.paint);
+    if (save.owned.paints.includes(p.id)) { save.skin.paint = p.id; garagePreview = null; sfx.click(); }
+    else if (garagePreview?.kind === 'paint' && garagePreview.id === p.id) {
+      if (buy(p.price)) { save.owned.paints.push(p.id); save.skin.paint = p.id; garagePreview = null; toast('New paint! 🎨', '', 'good'); }
+    } else { garagePreview = { kind: 'paint', id: p.id }; sfx.click(); toast('Trying it on 👀', `Tap again to buy for 🪙 ${p.price}`, '', { life: 1.6 }); }
+  } else if (b.dataset.pattern) {
+    const p = PATTERN_SHOP.find((x) => x.id === b.dataset.pattern);
+    if (hasPattern(save, p.id)) { save.skin.pattern = p.id; garagePreview = null; sfx.click(); }
+    else if (p.earn) { garagePreview = { kind: 'pattern', id: p.id }; sfx.click(); toast(`🏅 ${p.name}`, `Earn it: ${p.earn}`, '', { life: 2.2 }); }
+    else if (garagePreview?.kind === 'pattern' && garagePreview.id === p.id) {
+      if (buy(p.price)) { save.owned.patterns.push(p.id); save.skin.pattern = p.id; garagePreview = null; toast('New pattern! ✨', '', 'good'); }
+    } else { garagePreview = { kind: 'pattern', id: p.id }; sfx.click(); toast('Trying it on 👀', `Tap again to buy for 🪙 ${p.price}`, '', { life: 1.6 }); }
+  } else if (b.dataset.addon) {
+    const a = ADDONS.find((x) => x.id === b.dataset.addon);
+    const have = save.addons[a.id] || 0;
+    const price = a.consumable ? a.price : a.levels[have];
+    if (price !== undefined && buy(price)) {
+      save.addons[a.id] = have + (a.amount || 1);
+      if (a.id === 'frame') save.condition += maxCondition(save) - 5;
+      toast(`${a.icon} ${a.name}`, a.consumable ? `You have ${save.addons[a.id]}` : 'Installed!', 'good');
+    }
+  } else if (b.id === 'g-repair') {
+    if (buy(REPAIR_PRICE)) { fullRepair(); toast('Repaired! 🔧', '', 'good'); }
+  } else return;
+  persist();
+  renderGarage();
+});
+
+// ---------------- rankings ----------------
+async function api(path, body) {
+  const r = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+const submitScore = (board, time, stars) => api('/api/score', { board, player: save.player, name: save.name || 'Engineer', time, stars });
+let rankTab = 'game';
+let rankLevel = 1;
+async function renderRanks() {
+  $('#rank-name').value = save.name;
+  $$('#rank-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.b === rankTab));
+  $('#rank-level-row').hidden = rankTab !== 'level';
+  const sel = $('#rank-level');
+  if (!sel.options.length) sel.innerHTML = Array.from({ length: TOTAL_LEVELS }, (_, i) => `<option value="${i + 1}">${i + 1} · ${campaignParams(i + 1).name}</option>`).join('');
+  sel.value = String(rankLevel);
+  const board = rankTab === 'game' ? 'game' : rankTab === 'daily' ? 'D' + today() : 'L' + rankLevel;
+  const list = $('#rank-list');
+  const mine = rankTab === 'game' ? `⭐ ${totalStars(save)} stars` : rankTab === 'daily' ? (save.daily.done[today()] ? `${save.daily.done[today()]}s` : 'not played yet') : (save.best[rankLevel] ? `${save.best[rankLevel]}s` : 'not finished yet');
+  list.innerHTML = '<p class="muted">Loading…</p>';
+  try {
+    const r = await api(`/api/top?board=${board}&player=${save.player}`);
+    if (board !== (rankTab === 'game' ? 'game' : rankTab === 'daily' ? 'D' + today() : 'L' + rankLevel)) return; // tab changed meanwhile
+    const val = (e) => (board === 'game' ? `★${e.stars} · ${e.levels} lv · ${e.time}s` : `${'★'.repeat(e.stars)} ${e.time}s`);
+    const rows = r.top.map((e, i) => `<tr class="${r.me && r.me.rank === i + 1 ? 'me' : ''}"><td>${['🥇', '🥈', '🥉'][i] || i + 1}</td><td>${esc(e.name)}</td><td>${val(e)}</td></tr>`);
+    if (r.me && r.me.rank > 10) rows.push(`<tr class="me"><td>${r.me.rank}</td><td>${esc(r.me.name)} (you)</td><td>${val(r.me)}</td></tr>`);
+    const intro = board === 'game' ? 'Total stars across Adventure, then total time.' : board.startsWith('D') ? 'Fastest on today’s Daily Challenge.' : 'Fastest on this level (more stars first).';
+    list.innerHTML = `<p class="muted">${intro} You: ${mine}</p>` + (rows.length ? `<table class="rank-table">${rows.join('')}</table>` : '<p>No one yet. Be the first! 🚂</p>');
+  } catch {
+    list.innerHTML = `<p class="muted">Rankings need the internet. Your record: ${mine}</p>`;
+  }
+}
+$$('#rank-tabs button').forEach((b) => b.addEventListener('click', () => { sfx.click(); rankTab = b.dataset.b; renderRanks(); }));
+$('#rank-level').addEventListener('change', (e) => { rankLevel = Number(e.target.value); renderRanks(); });
+$('#rank-name').addEventListener('change', (e) => { save.name = e.target.value.trim().slice(0, 16); persist(); });
 
 // ---------------- boot ----------------
 startDemo();
 show('title');
 const roomParam = new URLSearchParams(location.search).get('room');
 if (roomParam) { show('online'); $('#online-code').value = roomParam.toUpperCase().slice(0, 4); }
+else if (checkInDue(save)) setTimeout(checkInModal, 700);
 requestAnimationFrame(frame);
 setTimeout(() => $('#loading').classList.add('gone'), 300);
 // Warm up the offline voice model in the background when it will be used, so the first tap is quick.
@@ -1138,4 +1515,4 @@ $('#btn-install').addEventListener('click', async () => {
 });
 window.addEventListener('appinstalled', () => { $('#btn-install').hidden = true; });
 
-window.__rq = { get game() { return game; }, get views() { return views; }, action, startSingle, get voice() { return voice; }, engines };
+window.__rq = { get game() { return game; }, get views() { return views; }, action, startSingle, get voice() { return voice; }, engines, save, persist, show };

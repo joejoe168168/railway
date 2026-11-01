@@ -1,10 +1,10 @@
 // Service worker: lets Rail Quest open and play without internet once it has been visited.
 // Game code is network-first (updates show straight away); libraries and icons are cache-first.
 // The offline voice model is not cached here: the voice engine keeps its own copy in IndexedDB.
-const CACHE = 'railquest-v1';
+const CACHE = 'railquest-v2';
 const CORE = [
   './', 'index.html', 'css/style.css', 'manifest.webmanifest',
-  'js/main.js', 'js/level.js', 'js/models.js', 'js/world.js', 'js/audio.js', 'js/voice.js', 'js/voice-offline.js', 'js/net.js',
+  'js/main.js', 'js/level.js', 'js/models.js', 'js/world.js', 'js/audio.js', 'js/voice.js', 'js/voice-offline.js', 'js/net.js', 'js/progress.js',
   'vendor/three/build/three.module.js', 'vendor/three/build/three.core.js',
   'vendor/three/addons/controls/OrbitControls.js', 'vendor/three/addons/geometries/RoundedBoxGeometry.js', 'vendor/three/addons/utils/BufferGeometryUtils.js',
   'icons/icon-192.png',
@@ -26,7 +26,7 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   const fonts = /fonts\.(googleapis|gstatic)\.com$/.test(url.hostname);
   if (url.origin !== location.origin && !fonts) return;
-  if (url.pathname.endsWith('/ws') || url.pathname.includes('/models/')) return;
+  if (url.pathname.endsWith('/ws') || url.pathname.includes('/models/') || url.pathname.startsWith('/api/')) return;
   const cacheFirst = fonts || url.pathname.includes('/vendor/') || url.pathname.includes('/icons/');
   e.respondWith(cacheFirst ? fromCache(req) : fromNetwork(req));
 });

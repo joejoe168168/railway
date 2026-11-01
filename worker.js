@@ -3,6 +3,7 @@
 //   npx wrangler deploy
 import { DurableObject } from 'cloudflare:workers';
 import { createRooms } from './rooms.js';
+import { createScores } from './scores.js';
 
 export default {
   async fetch(request, env) {
@@ -12,6 +13,8 @@ export default {
       // One lobby object holds every room, so room codes work exactly like the Node server.
       return env.LOBBY.get(env.LOBBY.idFromName('lobby')).fetch(request);
     }
+    // Leaderboards live in their own Durable Object, stored in its built-in storage.
+    if (url.pathname.startsWith('/api/')) return env.SCORES.get(env.SCORES.idFromName('scores')).fetch(request);
     if (/^\/models\/[\w-]+\.tar\.gz$/.test(url.pathname)) return joinParts(env, url);
     return env.ASSETS.fetch(request);
   },
@@ -52,5 +55,19 @@ export class Lobby extends DurableObject {
     serverSide.addEventListener('close', drop);
     serverSide.addEventListener('error', drop);
     return new Response(null, { status: 101, webSocket: clientSide });
+  }
+}
+
+export class Scores extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.scores = createScores({ get: (k) => ctx.storage.get(k), put: (k, v) => ctx.storage.put(k, v) });
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    const body = request.method === 'POST' ? await request.json().catch(() => null) : null;
+    const [status, json] = await this.scores.handle(request.method, url.pathname, url.searchParams, body);
+    return Response.json(json, { status, headers: { 'Cache-Control': 'no-store' } });
   }
 }
