@@ -64,3 +64,4 @@ Screenshots taken with headless Chromium (Playwright) at 390×844, 844×390 and 
 - Round 2: Coral Reef and Star Station tunnel hills are round rocks now (coral lumps under the sea, craters on the moon) instead of flat boxes. Phone portrait looks down more steeply (64° instead of 52°) so the board fills more of the tall screen.
 - Round 3: every world's tunnel hills (not the city's) are round domes now: green hills with snowy peaks in Misty Mountains, ice-cream scoops with sprinkles in Candy Land.
 - Round 4: Quick Play buttons on phones keep their labels readable on top of the pictures (they used to be covered); ranking tabs stay on one line.
+- Round 5: on a landscape phone (about 390 px tall) the whole title screen fits without scrolling: tighter buttons, one-line missions, the four small buttons on one row.

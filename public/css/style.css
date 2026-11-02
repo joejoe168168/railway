@@ -489,3 +489,18 @@ body.land-short .tb-right { gap: 6px; }
 .panel.compact.short .pbtn.go small { font-size: 13px; margin: 0; }
 /* phone: keep the ranking tabs on one line each */
 @media (max-width: 480px) { #rank-tabs { display: flex; } #rank-tabs button { flex: 1 1 auto; white-space: nowrap; padding: 8px 6px; font-size: 14px; } }
+/* very short landscape phones (about 390 px tall): fit the whole title screen without scrolling */
+@media (orientation: landscape) and (max-height: 430px) {
+  .title-card { padding: 10px 16px; }
+  .title-card .logo h1, .title-card .logo-train { font-size: 36px; }
+  .title-card .tagline { margin: 2px 0 6px; font-size: 13px; }
+  .title-card .wallet { margin-bottom: 6px; }
+  .title-card .menu-grid { gap: 6px; }
+  .title-card .menu-grid .big-btn { padding: 5px 8px 4px; }
+  .title-card .menu-grid .big-btn span { font-size: 22px; }
+  .title-card .menu-row { margin-top: 6px; flex-wrap: nowrap; gap: 4px; }
+  .title-card .menu-row .pill { padding: 5px 8px; font-size: 12px; white-space: nowrap; }
+  .title-card .missions { padding: 8px 10px; gap: 4px; }
+  .title-card .mission { font-size: 12px; grid-template-columns: 1fr 44px 28px 24px; gap: 6px; }
+  .title-card .mission .mt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
