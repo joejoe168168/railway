@@ -7,6 +7,7 @@ import { DX, DY, opp, turn, simulate } from './level.js';
 import { CELL, M, mat, tileSampler, trackGeoms, trackPiece, bufferStop, makeScenery, station, makeTrain, textSprite, tunnelHill, tunnelPortal } from './models.js';
 import { fxTime, skyDome, waterMaterial, addOutlines, bean, starTexture, miniIsland, puffyCloud } from './fx.js';
 import { quality } from './quality.js';
+import { worldExtras, extraAnimator } from './scenery2.js';
 
 export const RIM = 2;
 
@@ -19,6 +20,8 @@ export const THEMES = {
   volcano: { sky: ['#5a3a6e', '#ff9e6b'], ground: ['#7a6660', '#71605a'], rim: ['#5e4c47', '#574541'], dirt: '#4a3530', rock: '#3d3230', fog: '#c98a7a', sun: '#ffc39a', sunI: 2.6, hemi: ['#ffd0b5', '#4a2a2a'], hemiI: 1.0, cloud: '#e8d6d6' },
   city:   { sky: ['#5fa8f0', '#e3f1ff'], ground: ['#b4dc8c', '#a9d282'], rim: ['#b9b4ae', '#afaaa4'], dirt: '#7d7068', rock: '#6c6a70', fog: '#dcecfb', sun: '#fff3dc', sunI: 2.6, hemi: ['#e2f0ff', '#5f7050'], hemiI: 1.1, cloud: '#ffffff', hill: ['#6fae55', '#8a8378'] },
   mountain: { sky: ['#7aa9d8', '#eef5fb'], ground: ['#9acb72', '#90c169'], rim: ['#7fae5c', '#77a655'], dirt: '#6e5b4c', rock: '#6a6f74', fog: '#e4edf5', sun: '#fff6e6', sunI: 2.4, hemi: ['#e6f0fb', '#56704a'], hemiI: 1.15, cloud: '#ffffff', hill: ['#7f8a78', '#6a9a50'], snowcap: true },
+  reef:   { sky: ['#0f6fae', '#8ee6ee'], skyLow: '#0a3f73', ground: ['#f2dfb0', '#ecd6a2'], rim: ['#e3cb93', '#dbc28a'], dirt: '#a8865a', rock: '#5d7380', fog: '#6cc8dc', sun: '#d8fbff', sunI: 2.1, hemi: ['#c4f6ff', '#2a6a7a'], hemiI: 1.3, cloud: '#ffffff', hill: ['#6f8fa0', '#f0dca8'], water: 'goo', noClouds: true, noIslands: true, extras: 'reef' },
+  space:  { sky: ['#2a1f66', '#5b4aa8'], skyLow: '#0d0b2e', ground: ['#d6d0e6', '#ccc5de'], rim: ['#ada3c8', '#a59bc0'], dirt: '#5b4f80', rock: '#4a4068', fog: '#2b2266', sun: '#fff4e8', sunI: 2.5, hemi: ['#d4ccff', '#3a2a5a'], hemiI: 1.05, cloud: '#ffffff', stars: 1, hill: ['#8a7fb0', '#dcd5ee'], water: 'goo', noClouds: true, noIslands: true, extras: 'space' },
   candy:  { sky: ['#ff9fd0', '#fff2fa'], ground: ['#ffe4f1', '#ffd9ec'], rim: ['#ffc2df', '#ffb9da'], dirt: '#8a4b33', rock: '#6b3a28', fog: '#ffe6f3', sun: '#fff0f6', sunI: 2.5, hemi: ['#fff0fa', '#b0688a'], hemiI: 1.15, cloud: '#ffffff', hill: ['#a8653f', '#fff7fb'] },
 };
 
@@ -263,13 +266,16 @@ export class Board {
       this.root.add(obj);
       if (obj.userData.sway) { const k = obj.userData.sway; this.animators.push((t) => { obj.rotation.z = Math.sin(t * 1.3 * k + s.x) * 0.03; }); }
       if (obj.userData.spin) { const hub = obj.userData.spin; this.animators.push((t, dt) => { hub.rotation.z -= dt * 1.4; }); }
+      const extra = extraAnimator(obj, s.x * 3.1 + s.y);
+      if (extra) this.animators.push(extra);
       if (obj.userData.bob) { const k = obj.userData.bob; this.animators.push((t) => { obj.position.y = Math.abs(Math.sin(t * 2.2 * k + s.y)) * 0.05; obj.rotation.y = s.rot + Math.sin(t * 0.4 * k) * 0.6; }); }
     }
 
     // ---- sky scenery: clouds and little islands, kept off the board ----
     // High clouds only on the far side, low ones well below the island, so none ever covers the track.
     const R0 = Math.max(sx, sz) * 0.5;
-    const nClouds = Q.clouds;
+    const nClouds = T.noClouds ? 0 : Q.clouds;
+    if (T.extras) this.animators.push(...worldExtras(T.extras, this.scene, this.root, rnd, R0, Q));
     for (let i = 0; i < nClouds; i++) {
       const c = puffyCloud(T.cloud, rnd, Q.name === 'low' ? 1 : 2);
       const low = i % 2 === 0;

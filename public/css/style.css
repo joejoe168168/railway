@@ -93,6 +93,9 @@ button { cursor: pointer; border: 0; }
 .d-junction { background: linear-gradient(135deg, #5b8cff, #2f4fb8); }
 .d-tunnel { background: linear-gradient(135deg, #6fb07a, #3f6e4a); }
 .d-ultimate { background: linear-gradient(135deg, #ff8cc6, #d63384); }
+.d-reef { background: linear-gradient(135deg, #4fd1e8, #0f6fae); }
+.d-space { background: linear-gradient(135deg, #8a7fe0, #2a1f66); }
+.badge.reef { background: #0f8fb8; } .badge.space { background: #5b4aa8; }
 
 /* forms */
 .seg { display: inline-flex; background: #ece8f7; border-radius: 14px; padding: 4px; gap: 4px; margin-bottom: 12px; }

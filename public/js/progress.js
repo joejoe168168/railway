@@ -27,7 +27,8 @@ export const PATTERN_SHOP = [
   { id: 'rainbow', name: 'Rainbow', earn: '7-day check-in streak', check: (s) => (s.daily.best || 0) >= 7 },
   { id: 'galaxy', name: 'Galaxy', earn: 'Collect 60 stars', check: (s) => totalStars(s) >= 60 },
   { id: 'candy', name: 'Candy', earn: 'Collect 150 stars', check: (s) => totalStars(s) >= 150 },
-  { id: 'gold', name: 'Gold', earn: `Finish all ${TOTAL_LEVELS} levels`, check: (s) => Object.keys(s.stars).length >= TOTAL_LEVELS },
+  // 90 = the first nine worlds, so adding worlds never takes Gold away from anyone
+  { id: 'gold', name: 'Gold', earn: 'Finish 90 levels', check: (s) => Object.keys(s.stars).length >= 90 },
 ];
 
 // Add-ons only work in single-player games, so races stay fair.

@@ -1,0 +1,428 @@
+// Scenery for the Coral Reef and Star Station worlds, plus their background extras
+// (fish, bubbles, sunbeams and caustics under the sea; planets, a moon and shooting stars in space).
+import * as THREE from 'three';
+import { bean, fxTime } from './fx.js';
+
+const cache = new Map();
+const mat = (color, o = {}) => {
+  const k = color + JSON.stringify(o);
+  if (!cache.has(k)) cache.set(k, new THREE.MeshStandardMaterial({ color, roughness: 0.8, flatShading: true, ...o }));
+  return cache.get(k);
+};
+function mesh(geo, m, x = 0, y = 0, z = 0) {
+  const o = new THREE.Mesh(geo, m);
+  o.position.set(x, y, z);
+  o.castShadow = true;
+  o.receiveShadow = true;
+  return o;
+}
+const CORAL = ['#ff6f91', '#ff9671', '#ffc75f', '#c780fa', '#f9f871', '#ff5e78', '#7ae7c7'];
+
+// ---------------------------------------------------------------- reef
+function seaweed(rnd) {
+  const g = new THREE.Group();
+  const n = 2 + Math.floor(rnd * 3);
+  for (let i = 0; i < n; i++) {
+    const h = 0.6 + ((rnd * 7 + i * 0.37) % 1) * 0.7;
+    const blade = new THREE.Group();
+    const segs = 5;
+    let prev = blade;
+    for (let k = 0; k < segs; k++) {
+      const s = new THREE.Group();
+      s.position.y = k ? h / segs : 0;
+      s.add(mesh(new THREE.CapsuleGeometry(0.05 - k * 0.006, h / segs, 3, 6), mat(i % 2 ? '#3fae5a' : '#2f9a6a'), 0, h / segs / 2, 0));
+      prev.add(s);
+      prev = s;
+    }
+    blade.position.set((i - n / 2) * 0.12, 0, ((i * 0.53) % 1 - 0.5) * 0.2);
+    g.add(blade);
+  }
+  g.userData.kelp = true;
+  return g;
+}
+
+function coral(rnd) {
+  const g = new THREE.Group();
+  const c = mat(CORAL[Math.floor(rnd * CORAL.length)], { roughness: 0.6 });
+  const kind = Math.floor(rnd * 3);
+  if (kind === 0) {
+    // branching
+    const branch = (x, y, z, len, ang, depth) => {
+      const b = mesh(new THREE.CylinderGeometry(0.035 * (depth + 1), 0.05 * (depth + 1), len, 6), c, 0, len / 2, 0);
+      const pivot = new THREE.Group();
+      pivot.position.set(x, y, z);
+      pivot.rotation.set(ang[0], ang[1], ang[2]);
+      pivot.add(b);
+      b.add(mesh(new THREE.SphereGeometry(0.05 * (depth + 1), 6, 5), c, 0, len / 2, 0));
+      if (depth > 0) for (const s of [-1, 1]) {
+        const sub = branch(0, len * 0.75, 0, len * 0.7, [s * 0.5, s * 1.2, s * 0.4], depth - 1);
+        pivot.add(sub);
+      }
+      return pivot;
+    };
+    g.add(branch(0, 0, 0, 0.4, [0, 0, 0], 2));
+  } else if (kind === 1) {
+    // brain coral
+    const b = mesh(new THREE.IcosahedronGeometry(0.3, 2), c, 0, 0.18, 0);
+    b.scale.y = 0.7;
+    g.add(b);
+  } else {
+    // tube coral
+    for (let i = 0; i < 5; i++) {
+      const h = 0.25 + ((rnd * 13 + i * 0.3) % 1) * 0.35;
+      const t = mesh(new THREE.CylinderGeometry(0.07, 0.06, h, 8, 1, true), c, Math.cos(i * 1.3) * 0.13, h / 2, Math.sin(i * 1.3) * 0.13);
+      t.material = mat(CORAL[(Math.floor(rnd * 7) + i) % CORAL.length], { roughness: 0.6, side: THREE.DoubleSide });
+      g.add(t);
+    }
+  }
+  return g;
+}
+
+function shell(rnd) {
+  const g = new THREE.Group();
+  const s = mesh(new THREE.SphereGeometry(0.2, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), mat(['#ffd1dc', '#fff0d6', '#ffe0b3'][Math.floor(rnd * 3)], { roughness: 0.4 }), 0, 0, 0);
+  s.scale.set(1, 0.5, 1.2);
+  g.add(s);
+  for (let i = -2; i <= 2; i++) g.add(mesh(new THREE.BoxGeometry(0.02, 0.1, 0.44), mat('#f2a7b8'), i * 0.07, 0.05, 0));
+  const pearl = mesh(new THREE.SphereGeometry(0.05, 8, 6), mat('#ffffff', { roughness: 0.15, metalness: 0.2 }), 0.25, 0.05, 0);
+  g.add(pearl);
+  return g;
+}
+
+function starfish(rnd) {
+  const g = new THREE.Group();
+  const c = mat(['#ff7a59', '#ffb347', '#ff6fa1'][Math.floor(rnd * 3)]);
+  for (let i = 0; i < 5; i++) {
+    const arm = mesh(new THREE.ConeGeometry(0.07, 0.3, 5), c, 0, 0.04, 0);
+    arm.rotation.z = Math.PI / 2;
+    arm.position.set(Math.cos((i / 5) * Math.PI * 2) * 0.13, 0.04, Math.sin((i / 5) * Math.PI * 2) * 0.13);
+    arm.rotation.y = -(i / 5) * Math.PI * 2 + Math.PI;
+    g.add(arm);
+  }
+  g.add(mesh(new THREE.SphereGeometry(0.08, 8, 6), c, 0, 0.04, 0));
+  return g;
+}
+
+function chest() {
+  const g = new THREE.Group();
+  const wood = mat('#8b5a2b'), gold = mat('#f2c14e', { metalness: 0.6, roughness: 0.3 });
+  g.add(mesh(new THREE.BoxGeometry(0.6, 0.32, 0.4), wood, 0, 0.16, 0));
+  const lid = mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.6, 10, 1, false, 0, Math.PI), wood, 0, 0.32, 0);
+  lid.rotation.z = Math.PI / 2;
+  lid.rotation.y = Math.PI / 2;
+  g.add(lid);
+  g.add(mesh(new THREE.BoxGeometry(0.62, 0.05, 0.42), gold, 0, 0.3, 0));
+  g.add(mesh(new THREE.BoxGeometry(0.08, 0.1, 0.03), gold, 0, 0.24, 0.21));
+  for (let i = 0; i < 4; i++) g.add(mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.015, 10), gold, -0.15 + i * 0.1, 0.02, 0.3 + (i % 2) * 0.06));
+  return g;
+}
+
+function anchor() {
+  const g = new THREE.Group();
+  const iron = mat('#5f6b78', { metalness: 0.5, roughness: 0.5 });
+  const shaft = mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.8, 6), iron, 0, 0.4, 0);
+  g.add(shaft);
+  g.add(mesh(new THREE.TorusGeometry(0.08, 0.025, 5, 10), iron, 0, 0.86, 0));
+  g.add(mesh(new THREE.BoxGeometry(0.4, 0.05, 0.05), iron, 0, 0.66, 0));
+  const hook = mesh(new THREE.TorusGeometry(0.25, 0.035, 5, 14, Math.PI), iron, 0, 0.22, 0);
+  hook.rotation.z = Math.PI;
+  g.add(hook);
+  g.rotation.z = 0.5;
+  g.position.y = 0.05;
+  return g;
+}
+
+/** A small round fish. Faces +x. */
+export function fish(rnd, scale = 1) {
+  const g = new THREE.Group();
+  const cols = ['#ffb020', '#ff6f91', '#4cc9f0', '#7bd389', '#c780fa', '#ffd23f'];
+  const c = mat(cols[Math.floor(rnd * cols.length)], { roughness: 0.5, flatShading: false });
+  const body = mesh(new THREE.SphereGeometry(0.22, 12, 8), c);
+  body.scale.set(1.25, 0.95, 0.7);
+  g.add(body);
+  const tail = mesh(new THREE.ConeGeometry(0.15, 0.22, 4), c, -0.3, 0, 0);
+  tail.rotation.z = Math.PI / 2;
+  g.add(tail);
+  const fin = mesh(new THREE.ConeGeometry(0.07, 0.16, 4), c, 0, 0.2, 0);
+  g.add(fin);
+  for (const s of [-1, 1]) {
+    g.add(mesh(new THREE.SphereGeometry(0.06, 8, 6), mat('#ffffff', { roughness: 0.3, flatShading: false }), 0.16, 0.05, s * 0.12));
+    g.add(mesh(new THREE.SphereGeometry(0.035, 8, 6), mat('#1d1b2a', { roughness: 0.2, flatShading: false }), 0.19, 0.05, s * 0.15));
+  }
+  g.userData.tail = tail;
+  g.scale.setScalar(scale);
+  return g;
+}
+
+// ---------------------------------------------------------------- space
+function crater(rnd) {
+  const g = new THREE.Group();
+  const r = 0.35 + rnd * 0.25;
+  g.add(mesh(new THREE.TorusGeometry(r, 0.09, 5, 14), mat('#b7aecf'), 0, 0.02, 0).rotateX(Math.PI / 2));
+  const floor = mesh(new THREE.CircleGeometry(r, 14), mat('#9d93b8'), 0, 0.012, 0);
+  floor.rotation.x = -Math.PI / 2;
+  g.add(floor);
+  return g;
+}
+
+function rocket(rnd) {
+  const g = new THREE.Group();
+  const body = mat('#f4f1fb', { roughness: 0.4 }), red = mat(['#e8453c', '#2f7fe0', '#ff8a2a'][Math.floor(rnd * 3)]);
+  g.add(mesh(new THREE.CylinderGeometry(0.2, 0.24, 0.8, 12), body, 0, 0.6, 0));
+  g.add(mesh(new THREE.ConeGeometry(0.2, 0.4, 12), red, 0, 1.2, 0));
+  for (let i = 0; i < 3; i++) {
+    const fin = mesh(new THREE.BoxGeometry(0.04, 0.32, 0.24), red, Math.cos((i / 3) * Math.PI * 2) * 0.24, 0.3, Math.sin((i / 3) * Math.PI * 2) * 0.24);
+    fin.rotation.y = -(i / 3) * Math.PI * 2;
+    g.add(fin);
+  }
+  const win = mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.03, 12), mat('#7fe7ff', { emissive: '#3fc8ff', emissiveIntensity: 0.6 }), 0, 0.75, 0.22);
+  win.rotation.x = Math.PI / 2;
+  g.add(win);
+  const flame = mesh(new THREE.ConeGeometry(0.12, 0.25, 8), new THREE.MeshBasicMaterial({ color: '#ffb020' }), 0, 0.12, 0);
+  flame.rotation.x = Math.PI;
+  flame.castShadow = false;
+  g.add(flame);
+  g.userData.flame = flame;
+  return g;
+}
+
+function dish() {
+  const g = new THREE.Group();
+  const m = mat('#e6e2f2', { roughness: 0.5 });
+  g.add(mesh(new THREE.CylinderGeometry(0.05, 0.08, 0.5, 6), mat('#8a84a3'), 0, 0.25, 0));
+  const head = new THREE.Group();
+  head.position.y = 0.55;
+  const bowl = mesh(new THREE.SphereGeometry(0.35, 14, 6, 0, Math.PI * 2, 0, Math.PI / 3), m, 0, 0, 0);
+  bowl.rotation.x = Math.PI;
+  bowl.material = mat('#e6e2f2', { roughness: 0.5, side: THREE.DoubleSide });
+  head.add(bowl);
+  head.add(mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.3, 4), mat('#8a84a3'), 0, -0.12, 0));
+  head.add(mesh(new THREE.SphereGeometry(0.04, 8, 6), mat('#ff5d5d', { emissive: '#ff2d2d', emissiveIntensity: 0.8 }), 0, -0.28, 0));
+  head.rotation.x = -0.6;
+  g.add(head);
+  g.userData.dish = head;
+  return g;
+}
+
+function crystal(rnd) {
+  const g = new THREE.Group();
+  const cols = ['#7fe7ff', '#c780fa', '#7bf2b0', '#ff9ad5'];
+  const c = cols[Math.floor(rnd * cols.length)];
+  const m = new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.45, roughness: 0.2, metalness: 0.1, flatShading: true, transparent: true, opacity: 0.92 });
+  for (let i = 0; i < 4; i++) {
+    const h = 0.3 + ((rnd * 11 + i * 0.29) % 1) * 0.45;
+    const cr = mesh(new THREE.OctahedronGeometry(0.12, 0), m, Math.cos(i * 1.7) * 0.12, h / 2, Math.sin(i * 1.7) * 0.12);
+    cr.scale.set(0.8, h / 0.24, 0.8);
+    cr.rotation.set(Math.cos(i) * 0.3, i, Math.sin(i) * 0.3);
+    g.add(cr);
+  }
+  g.userData.glow = m;
+  return g;
+}
+
+function alien(rnd) {
+  const b = bean(rnd, { color: ['#8ee36b', '#7fe7ff', '#c9a3ff'][Math.floor(rnd * 3)], hat: 'none', scale: 1.2 });
+  const stalk = mat('#5fbf45');
+  for (const s of [-1, 1]) {
+    const a = mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.18, 4), stalk, s * 0.06, 0.58, 0);
+    a.rotation.z = -s * 0.3;
+    b.children[0].add(a);
+    b.children[0].add(mesh(new THREE.SphereGeometry(0.035, 8, 6), mat('#ffe066', { emissive: '#ffd23f', emissiveIntensity: 0.6 }), s * 0.09, 0.67, 0));
+  }
+  b.userData.alien = true;
+  return b;
+}
+
+function moonRock(rnd) {
+  const g = new THREE.Group();
+  const a = mesh(new THREE.DodecahedronGeometry(0.3, 0), mat('#8f86ab'), 0, 0.18, 0);
+  a.scale.set(1.2, 0.75, 1);
+  a.rotation.set(rnd, rnd * 3, 0);
+  g.add(a);
+  g.add(mesh(new THREE.DodecahedronGeometry(0.15, 0), mat('#a69dc2'), 0.3, 0.08, 0.1));
+  return g;
+}
+
+export const EXTRA_SCENERY = { seaweed, coral, shell, starfish, chest, anchor, crater, rocket, dish, crystal, alien, moonRock, fishy: (r) => { const g = new THREE.Group(); const f = fish(r, 0.9); f.position.y = 0.5; g.add(f); g.userData.hover = f; return g; } };
+
+/** Per-object animation for the new scenery, or null. */
+export function extraAnimator(obj, seed) {
+  if (obj.userData.kelp) {
+    const blades = obj.children;
+    return (t) => {
+      blades.forEach((bl, i) => {
+        let s = bl, k = 0;
+        while (s) { s.rotation.z = Math.sin(t * 1.4 + seed + i + k * 0.6) * 0.18; s.rotation.x = Math.cos(t * 1.1 + seed + i) * 0.08; s = s.children.find((c) => c.isGroup); k++; }
+      });
+    };
+  }
+  if (obj.userData.hover) {
+    const f = obj.userData.hover;
+    return (t) => { f.position.y = 0.5 + Math.sin(t * 1.6 + seed) * 0.12; f.rotation.y = Math.sin(t * 0.4 + seed) * 1.2; f.userData.tail.rotation.y = Math.sin(t * 10 + seed) * 0.5; };
+  }
+  if (obj.userData.flame) {
+    const fl = obj.userData.flame;
+    return (t) => { fl.scale.set(1, 0.8 + Math.sin(t * 25 + seed) * 0.25, 1); };
+  }
+  if (obj.userData.dish) {
+    const d = obj.userData.dish;
+    return (t) => { d.rotation.y = Math.sin(t * 0.5 + seed) * 1.2; };
+  }
+  if (obj.userData.glow) {
+    const m = obj.userData.glow;
+    return (t) => { m.emissiveIntensity = 0.35 + Math.sin(t * 2 + seed) * 0.2; };
+  }
+  if (obj.userData.alien) return (t, dt) => obj.userData.anim(t, dt, 'wave');
+  return null;
+}
+
+// ---------------------------------------------------------------- background extras
+function planetTexture(cols) {
+  const c = document.createElement('canvas');
+  c.width = 64; c.height = 128;
+  const ctx = c.getContext('2d');
+  for (let y = 0; y < 128; y += 8) { ctx.fillStyle = cols[(y / 8 + (y % 24 ? 0 : 1)) % cols.length]; ctx.fillRect(0, y, 64, 8 + (y % 16)); }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** Things that float around the board in the special worlds. Returns animators. */
+export function worldExtras(kind, scene, root, rnd, R0, Q) {
+  const anims = [];
+  if (kind === 'reef') {
+    // a few fish swimming in loops around the island
+    for (let i = 0; i < (Q.name === 'low' ? 3 : 6); i++) {
+      const f = fish(rnd(), 1.4 + rnd());
+      scene.add(f);
+      const r = R0 + 1.5 + rnd() * 5, y = 2.5 + rnd() * 4, sp = (0.12 + rnd() * 0.12) * (i % 2 ? 1 : -1), a0 = rnd() * 6.3;
+      anims.push((t) => {
+        const a = a0 + t * sp;
+        f.position.set(Math.sin(a) * r, y + Math.sin(t * 1.3 + i) * 0.4, Math.cos(a) * r);
+        f.rotation.y = a + (sp > 0 ? 0 : Math.PI);
+        f.userData.tail.rotation.y = Math.sin(t * 12 + i) * 0.5;
+      });
+    }
+    // rising bubbles
+    const n = Math.round(60 * Q.particles);
+    const geo = new THREE.BufferGeometry();
+    const pos = new Float32Array(n * 3), spd = new Float32Array(n);
+    for (let i = 0; i < n; i++) { pos[i * 3] = (rnd() - 0.5) * R0 * 2.4; pos[i * 3 + 1] = rnd() * 14 - 3; pos[i * 3 + 2] = (rnd() - 0.5) * R0 * 2.4; spd[i] = 0.6 + rnd() * 1.2; }
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: '#e8fdff', size: 0.28, transparent: true, opacity: 0.7, depthWrite: false, map: bubbleTexture() }));
+    scene.add(pts);
+    anims.push((t, dt) => {
+      for (let i = 0; i < n; i++) {
+        pos[i * 3 + 1] += spd[i] * dt;
+        pos[i * 3] += Math.sin(t * 2 + i) * dt * 0.1;
+        if (pos[i * 3 + 1] > 12) pos[i * 3 + 1] = -3;
+      }
+      geo.attributes.position.needsUpdate = true;
+    });
+    // light from above: sunbeams and caustics on the sand
+    if (Q.name !== 'low') {
+      const beams = new THREE.Group();
+      const bm = new THREE.MeshBasicMaterial({ color: '#e8fdff', transparent: true, opacity: 0.08, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false });
+      for (let i = 0; i < 5; i++) {
+        const b = new THREE.Mesh(new THREE.PlaneGeometry(1.5 + rnd() * 2, 40), bm);
+        b.position.set((rnd() - 0.5) * R0 * 2.5, 10, (rnd() - 0.6) * R0 * 2.5);
+        b.rotation.set(0.25, rnd() * 3, 0.2);
+        beams.add(b);
+      }
+      scene.add(beams);
+      anims.push((t) => { bm.opacity = 0.06 + Math.sin(t * 0.7) * 0.025; });
+      root.add(caustics(R0));
+    }
+  } else if (kind === 'space') {
+    // a ringed planet and a moon in the distance
+    const planet = new THREE.Mesh(new THREE.SphereGeometry(9, 32, 16), new THREE.MeshStandardMaterial({ map: planetTexture(['#ff9f6b', '#ffd27a', '#f0a868', '#ffe0b0']), roughness: 0.9 }));
+    planet.position.set(-R0 - 30, -18, -R0 - 40);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(12, 17, 48), new THREE.MeshBasicMaterial({ color: '#ffe7c4', transparent: true, opacity: 0.55, side: THREE.DoubleSide, fog: false }));
+    ring.rotation.x = 1.2;
+    planet.add(ring);
+    planet.material.fog = false;
+    scene.add(planet);
+    const moon = new THREE.Mesh(new THREE.IcosahedronGeometry(3.5, 2), new THREE.MeshStandardMaterial({ color: '#d9d4ea', flatShading: true, roughness: 1, fog: false }));
+    moon.position.set(R0 + 26, -8, -R0 - 22);
+    scene.add(moon);
+    anims.push((t) => { planet.rotation.y = t * 0.03; moon.rotation.y = t * 0.08; moon.position.y = -8 + Math.sin(t * 0.3) * 0.8; });
+    // a little UFO wobbling around
+    const ufo = new THREE.Group();
+    ufo.add(mesh(new THREE.SphereGeometry(0.9, 16, 8), mat('#c9d1e6', { metalness: 0.6, roughness: 0.3, flatShading: false })).translateY(0));
+    ufo.children[0].scale.set(1.6, 0.35, 1.6);
+    const dome = mesh(new THREE.SphereGeometry(0.55, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#7fe7ff', transparent: true, opacity: 0.6, roughness: 0.1 }), 0, 0.15, 0);
+    ufo.add(dome);
+    const pilot = bean(0.6, { color: '#8ee36b', hat: 'none', scale: 1.1 });
+    pilot.position.y = -0.05;
+    ufo.add(pilot);
+    const lights = [];
+    for (let i = 0; i < 6; i++) { const l = mesh(new THREE.SphereGeometry(0.1, 6, 4), new THREE.MeshBasicMaterial({ color: '#ffe066' }), Math.cos(i) * 1.25, -0.12, Math.sin(i) * 1.25); ufo.add(l); lights.push(l); }
+    ufo.scale.setScalar(0.7);
+    scene.add(ufo);
+    anims.push((t, dt) => {
+      const a = t * 0.18;
+      ufo.position.set(Math.sin(a) * (R0 + 12), 9 + Math.sin(t * 1.2) * 0.6, Math.cos(a) * (R0 + 12) - 6);
+      ufo.rotation.z = Math.sin(t * 1.7) * 0.12;
+      lights.forEach((l, i) => l.material.color.set((Math.floor(t * 4) + i) % 2 ? '#ffe066' : '#ff6fb5'));
+      pilot.userData.anim(t, dt, 'wave');
+    });
+    // a shooting star every few seconds
+    const trail = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.15, 6, 6), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0, fog: false }));
+    scene.add(trail);
+    let next = 2, tt = -1, from = new THREE.Vector3(), dir = new THREE.Vector3();
+    anims.push((t, dt) => {
+      if (tt < 0 && t > next) { tt = 0; from.set((rnd() - 0.5) * 80, 10 + rnd() * 10, -R0 - 30 - rnd() * 20); dir.set(rnd() < 0.5 ? 1 : -1, -0.35, 0.2).normalize(); trail.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir); }
+      if (tt >= 0) {
+        tt += dt;
+        trail.position.copy(from).addScaledVector(dir, tt * 40);
+        trail.material.opacity = Math.sin(Math.min(1, tt / 0.9) * Math.PI) * 0.9;
+        if (tt > 0.9) { tt = -1; next = t + 3 + rnd() * 5; trail.material.opacity = 0; }
+      }
+    });
+  }
+  return anims;
+}
+
+let bubbleTex = null;
+function bubbleTexture() {
+  if (bubbleTex) return bubbleTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 32;
+  const ctx = c.getContext('2d');
+  ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+  ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(16, 16, 12, 0, 7); ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(11, 11, 3, 0, 7); ctx.fill();
+  bubbleTex = new THREE.CanvasTexture(c);
+  return bubbleTex;
+}
+
+/** Wobbly bright light patterns on the sea floor. */
+function caustics(R0) {
+  const m = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { uTime: fxTime },
+    vertexShader: 'varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: /* glsl */`
+      uniform float uTime; varying vec2 vP;
+      void main() {
+        vec2 p = vP * 0.9;
+        float t = uTime * 0.6;
+        float c = 0.0;
+        for (int i = 0; i < 3; i++) {
+          float fi = float(i);
+          p += vec2(sin(p.y * 1.3 + t + fi), cos(p.x * 1.1 - t * 0.8 + fi * 1.7)) * 0.45;
+          c += abs(sin(p.x + p.y * 0.7 + t));
+        }
+        c = pow(1.0 - c / 3.0, 7.0) * 1.6;
+        gl_FragColor = vec4(vec3(0.75, 0.97, 1.0) * c * 0.16, 1.0);
+      }`,
+  });
+  const plane = new THREE.Mesh(new THREE.PlaneGeometry(R0 * 2, R0 * 2), m);
+  plane.rotation.x = -Math.PI / 2;
+  plane.position.y = 0.012;
+  plane.renderOrder = 2;
+  plane.raycast = () => {};
+  return plane;
+}

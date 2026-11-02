@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { bean } from './fx.js';
+import { EXTRA_SCENERY } from './scenery2.js';
 
 export const CELL = 2;
 const HALF = CELL / 2;
@@ -227,7 +228,7 @@ function house(theme, rnd) {
 
 function rock(theme, rnd) {
   const g = new THREE.Group();
-  const col = { desert: '#c98a5a', snow: '#9aa6b2', quarry: '#a8a196', volcano: '#4a3f3c', mountain: '#8b9096', candy: '#7b4a35' }[theme] || '#9a9a9a';
+  const col = { desert: '#c98a5a', snow: '#9aa6b2', quarry: '#a8a196', volcano: '#4a3f3c', mountain: '#8b9096', candy: '#7b4a35', reef: '#7d8e99', space: '#8f86ab' }[theme] || '#9a9a9a';
   const a = mesh(new THREE.DodecahedronGeometry(0.32, 0), mat(col), 0, 0.2, 0);
   a.scale.set(1.2, 0.8, 1);
   a.rotation.set(rnd, rnd * 3, 0);
@@ -488,7 +489,12 @@ export function tunnelHill(theme, [side, top], snowcap, rnd) {
       g.add(sp);
     }
     if (r < 0.5) deco = lollipop(rnd());
-  } else if (r < 0.7) deco = theme === 'city' ? tree(FOLIAGE.meadow[0], rnd()) : pine(!!snowcap, rnd());
+  } else if (r < 0.7) {
+    deco = theme === 'city' ? tree(FOLIAGE.meadow[0], rnd())
+      : theme === 'reef' ? EXTRA_SCENERY[rnd() < 0.5 ? 'coral' : 'seaweed'](rnd())
+      : theme === 'space' ? EXTRA_SCENERY[rnd() < 0.6 ? 'crystal' : 'dish'](rnd())
+      : pine(!!snowcap, rnd());
+  }
   if (deco) { deco.position.set((rnd() - 0.5) * 0.8, hgt + 0.08, (rnd() - 0.5) * 0.8); deco.scale.setScalar(0.9); g.add(deco); }
   return g;
 }
@@ -514,6 +520,8 @@ const FOLIAGE = {
   city: [['#5fb34a', '#79c95b', '#4c9f3d'], ['#3f9a5a', '#5cbf6e', '#2f8a4d']],
   mountain: [['#4f9a4a', '#68b25a', '#3f8a3e']],
   candy: [['#ff8fc8', '#ffc2e2', '#ff5fa2'], ['#9be7c4', '#c8f5df', '#6fd3a7']],
+  reef: [['#3fae5a', '#5fc47a', '#2f9a6a']],
+  space: [['#8a7fb0', '#a99fc4', '#6f6496']],
 };
 
 export function makeScenery(kind, theme, rnd) {
@@ -543,7 +551,7 @@ export function makeScenery(kind, theme, rnd) {
     case 'candyCane': return candyCane(rnd);
     case 'cupcake': return cupcake(rnd);
     case 'gumdrop': return gumdrop(rnd);
-    default: return tree(fol[0], rnd);
+    default: return EXTRA_SCENERY[kind] ? EXTRA_SCENERY[kind](rnd) : tree(fol[0], rnd);
   }
 }
 

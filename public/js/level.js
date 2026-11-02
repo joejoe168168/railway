@@ -43,6 +43,8 @@ export const DIFFICULTY = {
   master:   { label: 'Master',   w: 9, h: 9, gaps: [5, 6], minLen: 20, maxLen: 44, decoy: 1.0,  consec: 0.8, rocks: 0.6,  lure: 5, theme: 'volcano' },
   junction: { label: 'Junction', w: 8, h: 8, gaps: [3, 4], minLen: 16, maxLen: 36, decoy: 0.7,  consec: 0.3, rocks: 0.35, lure: 4, cross: 2, theme: 'city' },
   tunnel:   { label: 'Tunnels',  w: 9, h: 8, gaps: [4, 4], minLen: 16, maxLen: 36, decoy: 0.85, consec: 0.4, rocks: 0.6,  lure: 4, tunnels: 2, theme: 'mountain' },
+  reef:     { label: 'Reef',     w: 8, h: 8, gaps: [3, 4], minLen: 14, maxLen: 32, decoy: 0.75, consec: 0.4, rocks: 0.45, lure: 4, tunnels: 1, theme: 'reef' },
+  space:    { label: 'Space',    w: 9, h: 9, gaps: [4, 5], minLen: 18, maxLen: 40, decoy: 0.9,  consec: 0.5, rocks: 0.5,  lure: 5, cross: 1, tunnels: 1, theme: 'space' },
   ultimate: { label: 'Ultimate', w: 9, h: 9, gaps: [5, 6], minLen: 20, maxLen: 46, decoy: 1.0,  consec: 0.6, rocks: 0.7,  lure: 5, cross: 2, tunnels: 2, theme: 'candy' },
 };
 
@@ -59,6 +61,10 @@ export const WORLDS = [
     intro: ['⛰️ Tunnels!', 'Track hides inside the hills. A hill with only one opening is a dead end.'] },
   { theme: 'candy', name: 'Candy Land', difficulty: 'ultimate', icon: '🍭', blurb: '5–6 pieces · everything',
     intro: ['🍭 Candy Land', 'Crossings, tunnels and stones all together. Good luck!'] },
+  { theme: 'reef', name: 'Coral Reef', difficulty: 'reef', icon: '🐠', blurb: '3–4 pieces · sea caves',
+    intro: ['🐠 Coral Reef', 'A train under the sea! Rock caves hide some of the track.'] },
+  { theme: 'space', name: 'Star Station', difficulty: 'space', icon: '🚀', blurb: '4–5 pieces · crossings · craters',
+    intro: ['🚀 Star Station', 'Rails on the moon! Watch for crossings and crater caves.'] },
 ];
 export const LEVELS_PER_WORLD = 10;
 export const TOTAL_LEVELS = WORLDS.length * LEVELS_PER_WORLD;
@@ -130,6 +136,8 @@ const SCENERY = {
   volcano: [['rock', 34], ['pine', 14], ['bush', 8], ['cactus', 6], ['pond', 6], ['tent', 6], ['house', 5]],
   city:   [['tower', 22], ['house', 18], ['tree', 20], ['bush', 10], ['flowers', 10], ['pond', 4], ['lamp', 10]],
   mountain: [['pine', 34], ['rock', 16], ['peak', 10], ['sheep', 8], ['house', 7], ['bush', 8], ['pond', 4]],
+  reef:   [['seaweed', 26], ['coral', 30], ['shell', 10], ['starfish', 10], ['rock', 8], ['chest', 3], ['anchor', 3], ['fishy', 8]],
+  space:  [['crater', 22], ['moonRock', 18], ['crystal', 16], ['rocket', 7], ['dish', 7], ['alien', 8]],
   candy:  [['lollipop', 22], ['candyCane', 16], ['cupcake', 12], ['gumdrop', 22], ['pond', 5], ['house', 6]],
 };
 
