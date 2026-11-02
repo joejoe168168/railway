@@ -270,3 +270,49 @@ export function stickerEvent(s, ev, d = {}) {
   }
   return out;
 }
+
+// ---------------------------------------------------------------- adaptive difficulty & Today's Trip
+/** Puzzle kinds from gentle to hard. A player's skill (0-10) is a position on this ladder. */
+export const SKILL_LADDER = ['easy', 'moderate', 'hard', 'reef', 'junction', 'expert', 'tricky', 'tunnel', 'space', 'master', 'ultimate'];
+export const TRIP_THEMES = ['meadow', 'autumn', 'snow', 'desert', 'quarry', 'volcano', 'city', 'mountain', 'candy', 'reef', 'space'];
+export const TRIP_BONUS = 40;
+
+/** Starting skill for a save that has none yet: from how far they got in Adventure. */
+export function skillOf(s) {
+  if (typeof s.skill === 'number') return s.skill;
+  const done = Object.keys(s.stars || {}).length;
+  return Math.min(6, done / 12);
+}
+
+/**
+ * Move the skill after a single-player puzzle. A clean, quick win moves it up; crashes and hints
+ * move it down a little, so the Trip settles where the child wins most of the time.
+ */
+export function skillUpdate(s, { won = true, crashes = 0, hints = 0, stars = 0 } = {}) {
+  let k = skillOf(s);
+  if (won) k += stars === 3 ? 0.45 : stars === 2 ? 0.2 : 0.05;
+  k -= crashes * 0.2 + hints * 0.1;
+  s.skill = Math.round(Math.max(0, Math.min(SKILL_LADDER.length - 1, k)) * 100) / 100;
+  return s.skill;
+}
+
+const ladder = (k) => SKILL_LADDER[Math.max(0, Math.min(SKILL_LADDER.length - 1, Math.floor(k)))];
+
+/**
+ * Today's Trip: three fresh puzzles a day, picked for this player's skill: a warm-up, one at their
+ * level and a slightly harder one. Each stop is in a different world and time of day. The trip is
+ * fixed when first opened that day, so it does not shift while playing.
+ */
+export function todaysTrip(s, now = new Date()) {
+  const t = today(now);
+  if (s.trip?.date === t) return s.trip;
+  const day = Number(t.replace(/-/g, ''));
+  const rnd = mulberry32(day * 31 + 11);
+  const k = skillOf(s);
+  const themes = TRIP_THEMES.slice();
+  for (let i = themes.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [themes[i], themes[j]] = [themes[j], themes[i]]; }
+  const tods = ['day', 'sunset', 'night'];
+  const stops = [k - 1, k, k + 0.7].map((x, i) => ({ difficulty: ladder(x), seed: day * 10 + i + 1 + Math.floor(rnd() * 1e6) * 100, theme: themes[i], tod: tods[i] }));
+  s.trip = { date: t, stops, done: [false, false, false], bonus: false };
+  return s.trip;
+}

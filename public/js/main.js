@@ -10,7 +10,7 @@ import { OfflineVoice, prepareOfflineModel, preloadOfflineModel, connectionIsChe
 import { Net } from './net.js';
 import { makeTrain, patternTexture, trackGeoms, M } from './models.js';
 import { PAINTS, PATTERN_SHOP, ADDONS, CHECKIN_REWARDS, REPAIR_PRICE, upgradeSave, maxCondition, turboSpeed, skinOf, hasPattern, parTimes, starsFor, checkIn, checkInDue, dailyChallenge, totalStars, today,
-  GADGETS, GADGET_PACK, MISSION_COINS, MISSION_BONUS, todaysMissions, missionEvent, swapMission, STICKERS, STICKER_GROUPS, STICKER_COINS, stickerEvent } from './progress.js';
+  GADGETS, GADGET_PACK, todaysTrip, skillUpdate, TRIP_BONUS, MISSION_COINS, MISSION_BONUS, todaysMissions, missionEvent, swapMission, STICKERS, STICKER_GROUPS, STICKER_COINS, stickerEvent } from './progress.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -512,17 +512,21 @@ function beginMatch({ mode, level, players, title, roundLabel, campaign = null, 
 // opts: { campaign } Adventure level, { difficulty } Quick Play, { daily } Daily Challenge,
 // { repair, after } the free repair job (an easy track), then `after` to carry on.
 function startSingle(opts = {}) {
-  const { campaign = null, difficulty = 'easy', daily = null, repair = false } = opts;
+  const { campaign = null, difficulty = 'easy', daily = null, repair = false, trip = null } = opts;
   if (!repair && save.condition <= 0) { repairPrompt(() => startSingle(opts)); return; }
-  const params = campaign ? campaignParams(campaign) : daily ? randomParams(daily.difficulty, daily.seed) : randomParams(difficulty, opts.seed ?? randSeed());
+  const stop = trip !== null ? todaysTrip(save).stops[trip] : null;
+  const params = campaign ? campaignParams(campaign) : daily ? randomParams(daily.difficulty, daily.seed)
+    : stop ? { ...randomParams(stop.difficulty, stop.seed), theme: stop.theme, tod: stop.tod, name: `Stop ${trip + 1} of 3` }
+    : randomParams(difficulty, opts.seed ?? randSeed());
   const level = generateLevel(params);
   const me = makePlayer(0, save.name || 'You', PLAYER_COLORS[0], 'solo', { skin: skinOf(save) });
-  const title = repair ? '🔧 Repair job' : daily ? `📅 Daily · ${daily.date}` : campaign ? `Level ${campaign} · ${params.name}` : params.name;
+  const title = repair ? '🔧 Repair job' : daily ? `📅 Daily · ${daily.date}` : campaign ? `Level ${campaign} · ${params.name}` : stop ? `🧭 Trip · ${params.name}` : params.name;
   beginMatch({ mode: 'single', level, players: [me], campaign, difficulty: params.difficulty, title, superSec: repair ? 0 : save.settings.superSec });
   game.daily = daily;
+  game.trip = trip;
   game.repair = repair;
   game.after = opts.after;
-  game.restart = { campaign, difficulty: params.difficulty, daily };
+  game.restart = { campaign, difficulty: params.difficulty, daily, trip };
   game.par = parTimes(level);
   renderPanel(me);
   $('#tb-par').hidden = false;
@@ -530,7 +534,7 @@ function startSingle(opts = {}) {
   renderCondition();
   const pieces = `${level.gapCount} missing piece${level.gapCount > 1 ? 's' : ''}`;
   if (repair) toast('🔧 Repair job', 'Finish this easy track to fix your train for free', 'good', { life: 2.6 });
-  else toast(campaign ? `Level ${campaign}` : daily ? '📅 Daily Challenge' : DIFFICULTY[params.difficulty].label, `${pieces} · ★★★ within ${game.par.par3}s`, 'good', { life: 2.4 });
+  else toast(campaign ? `Level ${campaign}` : daily ? '📅 Daily Challenge' : stop ? `🧭 Stop ${trip + 1} of 3` : DIFFICULTY[params.difficulty].label, `${pieces} · ★★★ within ${game.par.par3}s`, 'good', { life: 2.4 });
   // first level of a world with a new trick: explain it
   const world = campaign && WORLDS[Math.floor((campaign - 1) / LEVELS_PER_WORLD)];
   if (world?.intro && (campaign - 1) % LEVELS_PER_WORLD === 0) setTimeout(() => game?.level === level && toast(world.intro[0], world.intro[1], '', { life: 4 }), 2300);
@@ -852,9 +856,15 @@ function singleResult(p) {
     best = save.daily.done[g.daily.date];
     coins = best ? 5 : 30;
     if (!best || time < best) save.daily.done[g.daily.date] = time;
+  } else if (g.trip !== null && g.trip !== undefined) {
+    const trip = todaysTrip(save);
+    coins = trip.done[g.trip] ? 3 : 15;
+    trip.done[g.trip] = true;
+    if (!trip.bonus && trip.done.every(Boolean)) { trip.bonus = true; coins += TRIP_BONUS; g.tripFinished = true; }
   } else {
     coins = 3 + g.level.gapCount * 2;
   }
+  skillUpdate(save, { won: true, crashes: p.crashes, hints: p.hints, stars });
   if (stars === 3 && save.condition < maxCondition(save)) save.condition++; // a perfect run fixes a little damage
   save.coins += coins;
   const t = g.traits;
@@ -877,7 +887,15 @@ function singleResult(p) {
       if (el && r.me) el.textContent = `🏆 You're #${r.me.rank} of ${r.count} ${g.daily ? 'today' : 'on this level'}`;
     }).catch(() => { const el = $('#rank-line'); if (el) el.textContent = 'Rankings need the internet'; });
   }
-  if (g.daily) {
+  if (g.trip !== null && g.trip !== undefined) {
+    const trip = todaysTrip(save);
+    const next = trip.done.findIndex((d) => !d);
+    const dots = `<p class="trip-line">${trip.done.map((d) => (d ? '🟠' : '⚪')).join(' ')}</p>`;
+    const extra = g.tripFinished ? `<p class="coins-won">🧭 Trip complete! +🪙 ${TRIP_BONUS} bonus</p><p class="muted">A new trip is ready tomorrow.</p>` : '';
+    const btns = next >= 0 ? [{ label: `Next stop ${next + 1} ▶`, onClick: () => startSingle({ trip: next }) }] : [];
+    btns.push({ label: '🏠 Menu', cls: 'c-blue', onClick: () => goMenu() });
+    showModal(body + dots + extra, btns);
+  } else if (g.daily) {
     showModal(body, [
       { label: '🏆 Rankings', onClick: () => { rankTab = 'daily'; goMenu('ranks'); } },
       { label: '🏠 Menu', cls: 'c-blue', onClick: () => goMenu() },
@@ -1669,7 +1687,19 @@ function renderPlay() {
   const w = WORLDS[Math.floor((n - 1) / LEVELS_PER_WORLD)];
   $('#play-sub').textContent = `${w.icon} Level ${n}`;
   $('#adv-sub').textContent = `${TOTAL_LEVELS} levels`;
+  const trip = todaysTrip(save);
+  persist();
+  const next = trip.done.findIndex((d) => !d);
+  $('#trip-dots').innerHTML = trip.done.map((d, i) => `<i class="${d ? 'on' : i === next ? 'next' : ''}"></i>`).join('');
+  $('#trip-sub').textContent = next < 0 ? 'All done! New trip tomorrow' : next === 0 ? '3 new puzzles for you' : `Stop ${next + 1} of 3`;
+  $('#btn-trip').classList.toggle('done', next < 0);
 }
+$('#btn-trip').addEventListener('click', () => {
+  sfx.click(); unlockAudio();
+  const trip = todaysTrip(save);
+  const next = trip.done.findIndex((d) => !d);
+  startSingle({ trip: next < 0 ? 2 : next });
+});
 $('#btn-play').addEventListener('click', () => { sfx.click(); unlockAudio(); startSingle({ campaign: nextLevel() }); });
 $('#btn-daily').addEventListener('click', () => { sfx.click(); unlockAudio(); startSingle({ daily: dailyChallenge() }); });
 

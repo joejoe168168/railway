@@ -97,6 +97,9 @@ export function campaignParams(n) {
     theme: world.theme,
     difficulty: world.difficulty,
   };
+  // the middle of every world is at sunset and its last level at night
+  if (i === 4) p.tod = 'sunset';
+  if (i === 9) p.tod = 'night';
   // Gentle start: train comes from the south, so "left" really is left.
   if (wi === 0 && i < 4) p.startSide = S;
   if (wi === 0 && i < 3) p.forceChoices = [['S'], ['L'], ['R']][i];
@@ -124,6 +127,8 @@ export function randomParams(difficulty, seed) {
     tunnels: base.tunnels || 0,
     tunnelLures: base.tunnels ? 0.7 : 0,
     theme: base.theme,
+    // most puzzles are in daylight, some at sunset or at night
+    tod: ((r) => (r < 0.15 ? 'night' : r < 0.4 ? 'sunset' : 'day'))(rng()),
   };
 }
 

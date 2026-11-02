@@ -65,3 +65,30 @@ test('an empty save upgrades to a usable save', () => {
   assert.equal(typeof s.coins, 'number');
   assert.ok(s.stars && s.settings);
 });
+
+test("adaptive skill and Today's Trip", async () => {
+  const { skillOf, skillUpdate, todaysTrip, SKILL_LADDER } = await import('../public/js/progress.js');
+  const s = { stars: {} };
+  assert.equal(skillOf(s), 0);
+  for (let i = 0; i < 10; i++) skillUpdate(s, { won: true, stars: 3 });
+  assert.ok(s.skill > 3, 'clean wins raise the skill');
+  const hi = s.skill;
+  skillUpdate(s, { won: false, crashes: 3 });
+  assert.ok(s.skill < hi, 'crashes lower it');
+  for (let i = 0; i < 100; i++) skillUpdate(s, { won: true, stars: 3 });
+  assert.equal(s.skill, SKILL_LADDER.length - 1, 'capped');
+  const day = new Date(2026, 10, 2, 9);
+  const a = todaysTrip({ stars: {} }, day);
+  assert.equal(a.stops.length, 3);
+  assert.deepEqual(a.stops.map((x) => x.tod), ['day', 'sunset', 'night']);
+  assert.equal(new Set(a.stops.map((x) => x.theme)).size, 3, 'three different worlds');
+  const b = todaysTrip({ stars: {} }, new Date(2026, 10, 3, 9));
+  assert.notDeepEqual(a.stops.map((x) => x.seed), b.stops.map((x) => x.seed), 'new puzzles every day');
+  const kept = { stars: {}, trip: a };
+  assert.equal(todaysTrip(kept, new Date(2026, 10, 2, 20)), a, 'fixed for the day');
+  for (const st of a.stops) {
+    const l = generateLevel({ ...randomParams(st.difficulty, st.seed), theme: st.theme, tod: st.tod });
+    assert.equal(simulate(l, l.solution).result, 'win');
+    assert.equal(l.theme, st.theme);
+  }
+});

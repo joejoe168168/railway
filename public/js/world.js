@@ -25,6 +25,13 @@ export const THEMES = {
   candy:  { sky: ['#ff9fd0', '#fff2fa'], ground: ['#ffe4f1', '#ffd9ec'], rim: ['#ffc2df', '#ffb9da'], dirt: '#8a4b33', rock: '#6b3a28', fog: '#ffe6f3', sun: '#fff0f6', sunI: 2.5, hemi: ['#fff0fa', '#b0688a'], hemiI: 1.15, cloud: '#ffffff', hill: ['#a8653f', '#fff7fb'] },
 };
 
+/** Sunset and night versions of any theme. */
+export function timeOfDay(T, tod) {
+  if (tod === 'sunset') return { ...T, tod, sky: ['#ff9566', '#ffd9a8'], skyLow: '#8a5a9a', fog: '#f7c0a0', sun: '#ffb27a', sunI: T.sunI * 0.85, hemi: ['#ffd2b8', '#5a3a50'], hemiI: T.hemiI * 0.9, cloud: '#ffd6c4' };
+  if (tod === 'night') return { ...T, tod, sky: ['#26306a', '#4a5aa0'], skyLow: '#0b1030', fog: '#1d2550', sun: '#b8c8ff', sunI: T.sunI * 0.5, hemi: ['#8094d8', '#1c1830'], hemiI: T.hemiI * 0.75, cloud: '#7d8cc0', stars: 1 };
+  return { ...T, tod: 'day' };
+}
+
 const tmpV = new THREE.Vector3();
 
 let gapTex = null, arrowTex = null;
@@ -64,7 +71,7 @@ export class Board {
     this.color = color;
     this.skin = skin;
     this.pieceColor = pieceColor || color;
-    this.theme = THEMES[level.theme] || THEMES.meadow;
+    this.theme = timeOfDay(THEMES[level.theme] || THEMES.meadow, level.params?.tod);
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(38, 1, 0.1, 500);
     this.root = new THREE.Group();
@@ -340,6 +347,45 @@ export class Board {
     this.resetTrain();
 
     this.trackExtent = { x: sx / 2, z: sz / 2 };
+    if (T.tod === 'night') this.nightLights(rnd, R0);
+  }
+
+  /** Night: windows and lamps glow, fireflies drift about, the train turns its headlight on. */
+  nightLights(rnd, R0) {
+    const lit = new Map();
+    this.root.traverse((o) => {
+      const m = o.material;
+      if (!o.isMesh || !m || Array.isArray(m) || !m.emissive || o.userData.isOutline) return;
+      if (!(m.emissiveIntensity > 0 && m.emissiveIntensity < 1.3) || m.emissive.getHex() === 0) return;
+      if (!lit.has(m)) { const c = m.clone(); c.emissiveIntensity = 1.7; c.emissive.set('#ffd27a'); lit.set(m, c); }
+      o.material = lit.get(m);
+    });
+    if (this.theme.extras !== 'space' && this.theme.extras !== 'reef') {
+      const n = Math.round(40 * this.q.particles);
+      const pos = new Float32Array(n * 3), ph = [];
+      for (let i = 0; i < n; i++) { pos[i * 3] = (rnd() - 0.5) * R0 * 2; pos[i * 3 + 1] = 0.4 + rnd() * 1.6; pos[i * 3 + 2] = (rnd() - 0.5) * R0 * 2; ph.push(rnd() * 6.3); }
+      const base = pos.slice();
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      const pm = new THREE.PointsMaterial({ color: '#fff27a', size: 0.32, map: starTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+      this.root.add(new THREE.Points(geo, pm));
+      this.animators.push((t) => {
+        for (let i = 0; i < n; i++) {
+          pos[i * 3] = base[i * 3] + Math.sin(t * 0.6 + ph[i]) * 0.6;
+          pos[i * 3 + 1] = base[i * 3 + 1] + Math.sin(t * 1.3 + ph[i] * 2) * 0.25;
+          pos[i * 3 + 2] = base[i * 3 + 2] + Math.cos(t * 0.5 + ph[i]) * 0.6;
+        }
+        geo.attributes.position.needsUpdate = true;
+        pm.opacity = 0.7 + Math.sin(t * 3) * 0.3;
+      });
+    }
+    if (this.q.name !== 'low') {
+      const loco = this.train.parts[0];
+      const head = new THREE.SpotLight('#fff1c4', 30, 10, 0.55, 0.7, 1.6);
+      head.position.set(0.8, 0.9, 0);
+      head.target.position.set(4, 0, 0);
+      loco.userData.body.add(head, head.target);
+    }
   }
 
   /**
