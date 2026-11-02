@@ -572,3 +572,18 @@ body.solo.land-short .toast { font-size: 16px; padding: 8px 14px; }
   .panel.side .pbtn small { font-size: 10px; }
   .panel.side .pbtn.go { min-height: 44px; }
 }
+/* landscape: Play and Today's Trip share the row without pushing past the screen edge */
+.hero-row > .big-btn { min-width: 0; }
+@media (orientation: landscape) and (max-height: 560px) { .hero-row > .big-btn { flex: 1 1 0; } }
+@media (orientation: landscape) and (max-height: 400px) and (max-width: 700px) {
+  .title-card .big-btn.hero { font-size: 20px; } .title-card .big-btn.hero span { font-size: 28px; }
+  .title-card .big-btn.trip .hero-txt { font-size: 18px; } .title-card .big-btn.trip small { font-size: 11px; }
+}
+@media (orientation: landscape) and (max-height: 430px) and (max-width: 700px) { .title-card .menu-row { flex-wrap: wrap; } }
+@media (orientation: landscape) and (max-height: 400px) and (max-width: 700px) {
+  .title-card .big-btn.trip > span:first-child { display: none; }
+  .title-card .big-btn.trip { padding: 8px 8px; gap: 4px; }
+  .title-card .big-btn.trip .hero-txt { overflow: hidden; text-overflow: ellipsis; }
+  .title-card .big-btn.trip .hero-txt small { overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+}
+@media (orientation: landscape) and (max-height: 400px) and (max-width: 700px) { .title-card .big-btn.trip .hero-txt { font-size: 15px; } }

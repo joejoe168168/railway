@@ -85,6 +85,8 @@ Screenshots taken with headless Chromium (Playwright) at 390×844, 844×390 and 
 
 - Round 20: on the smallest landscape phone (568×320, iPhone SE) the side control panel was too tall: the piece chips overlapped the buttons and GO was cut off. A tighter panel there fits everything; 320×568 portrait was already fine.
 
+- Round 21: on small landscape phones (568×320, 667×375) the Today's Trip button ran past the screen edge and the small buttons didn't fit; Play and Trip now share the row, the pills wrap, and the trip button is compact there (the title screen scrolls a little at 320 px tall).
+
 ## Notes for Joe (roadmap work kept apart from this branch)
 This branch (`overnight-upgrade`) has Phase 1 of the roadmap (sticker book, Rush; PR #7) plus tonight's work. It does **not** have:
 - **Phase 2** on local branch `phase2` (`b56aa21`, not pushed): switches, rivers, cows + whistle, night levels (levels 91–130), boss levels with two trains, engine shed, player cards, drone view, tilt, rumble, break reminder, ghost race, weekly cup, move to a new phone. Unit-tested after merging; the full browser pass was not finished.
