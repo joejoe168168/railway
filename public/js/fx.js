@@ -367,7 +367,24 @@ export function puffyCloud(color, rnd, detail = 2) {
     g.translate((i - n / 2) * 0.95, rnd() * 0.35 + (r - 0.9) * 0.4, (rnd() - 0.5) * 0.9);
     geos.push(g);
   }
-  const m = new THREE.Mesh(mergeGeometries(geos), new THREE.MeshStandardMaterial({ color, roughness: 1, emissive: color, emissiveIntensity: 0.28 }));
+  // two small puffs on top for a cumulus outline
+  for (let i = 0; i < 2; i++) {
+    const g = new THREE.IcosahedronGeometry(0.7 + rnd() * 0.3, detail);
+    g.translate((i - 0.5) * 1.2 + (rnd() - 0.5) * 0.6, 1.0 + rnd() * 0.2, (rnd() - 0.5) * 0.5);
+    geos.push(g);
+  }
+  const geo = mergeGeometries(geos);
+  // a flat underside, and shading from a bright top to a cooler, darker belly
+  const pos = geo.attributes.position, cols = new Float32Array(pos.count * 3);
+  const top = new THREE.Color(color), belly = top.clone().multiply(new THREE.Color(0.84, 0.88, 0.97)), c = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    let y = pos.getY(i);
+    if (y < -0.3) { y = -0.3 + (y + 0.3) * 0.12; pos.setY(i, y); }
+    c.copy(belly).lerp(top, THREE.MathUtils.smoothstep(y, -0.35, 1.1));
+    cols[i * 3] = c.r; cols[i * 3 + 1] = c.g; cols[i * 3 + 2] = c.b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(cols, 3)); // (keeps the round sphere normals: soft, not faceted)
+  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 1, emissive: color, emissiveIntensity: 0.24 }));
   m.scale.y = 0.62;
   return m;
 }

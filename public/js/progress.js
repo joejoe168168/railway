@@ -31,6 +31,14 @@ export const PATTERN_SHOP = [
   { id: 'gold', name: 'Gold', earn: 'Finish 90 levels', check: (s) => Object.keys(s.stars).length >= 90 },
 ];
 
+// Engine shapes: the steam engine everyone starts with, a tram bought with coins, a bullet train earned.
+export const ENGINES = [
+  { id: 'steam', icon: '🚂', name: 'Steam', price: 0 },
+  { id: 'tram', icon: '🚋', name: 'Tram', price: 150 },
+  { id: 'bullet', icon: '🚄', name: 'Bullet', earn: 'Collect 100 stars', check: (s) => totalStars(s) >= 100 },
+];
+export const hasEngine = (s, id) => (s.owned.engines || []).includes(id) || !!ENGINES.find((e) => e.id === id)?.check?.(s) || id === 'steam';
+
 // Add-ons only work in single-player games, so races stay fair.
 export const ADDONS = [
   { id: 'turbo', icon: '⚡', name: 'Turbo engine', desc: 'The train runs faster, so you beat the clock more easily.', levels: [100, 200, 350], speeds: [1, 1.3, 1.6, 2.0] },
@@ -79,8 +87,8 @@ export const today = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth
 /** Fill in missing fields on an old save. */
 export function upgradeSave(s, d) {
   s.coins = d.coins ?? 0;
-  s.owned = { paints: ['red', 'blue', 'green', 'yellow'], patterns: ['plain'], ...(d.owned || {}) };
-  s.skin = { paint: 'red', pattern: 'plain', ...(d.skin || {}) };
+  s.owned = { paints: ['red', 'blue', 'green', 'yellow'], patterns: ['plain'], engines: ['steam'], ...(d.owned || {}) };
+  s.skin = { paint: 'red', pattern: 'plain', engine: 'steam', ...(d.skin || {}) };
   s.addons = { turbo: 0, frame: 0, shield: 0, lamp: 0, ...(d.addons || {}) };
   // one of each gadget to start with, so players find out what they do
   s.gadgets = d.gadgets || Object.fromEntries(GADGETS.map((g) => [g.id, 1]));
@@ -99,7 +107,7 @@ export const maxCondition = (s) => (s.addons?.frame ? 8 : 5);
 export const turboSpeed = (s) => ADDONS[0].speeds[s.addons.turbo || 0];
 export function skinOf(s) {
   const paint = PAINTS.find((p) => p.id === s.skin.paint) || PAINTS[0];
-  return { color: paint.color, pattern: s.skin.pattern };
+  return { color: paint.color, pattern: s.skin.pattern, engine: hasEngine(s, s.skin.engine) ? s.skin.engine : 'steam' };
 }
 export const hasPattern = (s, id) => s.owned.patterns.includes(id) || !!PATTERN_SHOP.find((p) => p.id === id)?.check?.(s);
 

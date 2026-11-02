@@ -147,26 +147,28 @@ export class Board {
     this.ground = ground;
 
     const sx = W * CELL, sz = H * CELL;
-    const dirt = new THREE.Mesh(new RoundedBoxGeometry(sx + 0.3, 1.2, sz + 0.3, 3, 0.25), mat(T.dirt));
+    const dirt = new THREE.Mesh(new RoundedBoxGeometry(sx + 0.3, 1.2, sz + 0.3, 3, 0.25), mat(T.dirt, { emissive: T.dirt, emissiveIntensity: 0.15 }));
     dirt.position.y = -0.85;
+    dirt.userData.noNight = true;
     dirt.receiveShadow = true;
     this.root.add(dirt);
     const lip = new THREE.Mesh(new RoundedBoxGeometry(sx + 0.5, 0.35, sz + 0.5, 3, 0.15), mat(T.rim[1]));
     lip.position.y = -0.32;
     this.root.add(lip);
-    const rockMat = mat(T.rock);
-    const frustum = new THREE.Mesh(new THREE.CylinderGeometry(Math.SQRT1_2, 0.18, 1, 4, 1), rockMat);
-    frustum.rotation.y = Math.PI / 4;
-    frustum.scale.set(sx * 1.0, 4.5, sz * 1.0);
-    frustum.position.y = -1.45 - 2.25;
-    this.root.add(frustum);
+    // the rocky underside of the floating island: it faces away from the sun, so it glows a little
+    // from within (it was almost black), and it is one mesh instead of fifteen
+    const rockMat = mat(T.rock, { emissive: T.rock, emissiveIntensity: 0.32 });
+    const under = [new THREE.CylinderGeometry(Math.SQRT1_2, 0.18, 1, 4, 1).toNonIndexed().rotateY(Math.PI / 4).scale(sx, 4.5, sz).translate(0, -1.45 - 2.25, 0)];
     for (let i = 0; i < 14; i++) {
-      const r = new THREE.Mesh(new THREE.DodecahedronGeometry(0.8 + rnd() * 1.4, 0), rockMat);
-      const a = rnd() * Math.PI * 2;
-      r.position.set(Math.cos(a) * sx * 0.32, -2.2 - rnd() * 2.4, Math.sin(a) * sz * 0.32);
-      r.rotation.set(rnd() * 3, rnd() * 3, 0);
-      this.root.add(r);
+      const a = rnd() * Math.PI * 2, rx = rnd() * 3, ry = rnd() * 3, y = -2.2 - rnd() * 2.4;
+      const g = new THREE.DodecahedronGeometry(0.8 + rnd() * 1.4, 0);
+      g.rotateX(rx).rotateY(ry).translate(Math.cos(a) * sx * 0.32, y, Math.sin(a) * sz * 0.32);
+      under.push(g);
     }
+    for (const g of under) { g.deleteAttribute('uv'); }
+    const underside = new THREE.Mesh(mergeGeometries(under), rockMat);
+    underside.userData.noNight = true; // not a window: night mode must not light it up
+    this.root.add(underside);
 
     // playable-area border
     const bw = L.w * CELL, bh = L.h * CELL;
@@ -287,6 +289,8 @@ export class Board {
       if (!moves) still.push(obj); // a pond's water is skipped by the merge and stays its own mesh
       // sways or bobs as one piece, or a pond (its water stays its own mesh): merge inside it
       else if (!obj.userData.spin && !extra) mergeStill([obj], obj);
+      // a windmill: the tower is merged, and the turning sails are merged inside their hub
+      else if (obj.userData.spin && !extra && !obj.userData.sway && !obj.userData.bob) { mergeStill([obj], obj, obj.userData.spin); mergeStill([obj.userData.spin], obj.userData.spin); }
       // only one part moves (a rocket's flame, a dish's head, the koi): merge everything else
       else if (extra && !obj.userData.sway && !obj.userData.bob && (obj.userData.flame || obj.userData.dish || obj.userData.koi)) mergeStill([obj], obj, obj.userData.flame || obj.userData.dish || obj.userData.koi);
     }
@@ -371,7 +375,7 @@ export class Board {
     const lit = new Map();
     this.root.traverse((o) => {
       const m = o.material;
-      if (!o.isMesh || !m || Array.isArray(m) || !m.emissive || o.userData.isOutline) return;
+      if (!o.isMesh || !m || Array.isArray(m) || !m.emissive || o.userData.isOutline || o.userData.noNight) return;
       if (!(m.emissiveIntensity > 0 && m.emissiveIntensity < 1.3) || m.emissive.getHex() === 0) return;
       if (!lit.has(m)) { const c = m.clone(); c.emissiveIntensity = 1.7; c.emissive.set('#ffd27a'); lit.set(m, c); }
       o.material = lit.get(m);
@@ -707,8 +711,10 @@ export class Board {
       if (run.chuff > 0.55) {
         run.chuff = 0;
         const loco = run.train.parts[0];
-        const c = loco.localToWorld(loco.userData.chimney.clone());
-        this.puff(c.x, c.y, c.z, 0.5, run.ghost ? '#dddddd' : '#f4f4f4');
+        if (loco.userData.chimney) { // electric engines make no steam
+          const c = loco.localToWorld(loco.userData.chimney.clone());
+          this.puff(c.x, c.y, c.z, 0.5, run.ghost ? '#dddddd' : '#f4f4f4');
+        }
         run.opts.onChuff?.();
       }
     } else if (run.state === 'crash') {
@@ -932,6 +938,14 @@ export class Board {
     const corners = this._corners || (this._corners = []);
     corners.length = 0;
     for (const x of [-ex, ex]) for (const z of [-ez, ez]) for (const y of [0, 1.2]) corners.push(new THREE.Vector3(x, y, z));
+    if (tight) {
+      // the waiting train sits two tiles outside the grid: keep all of it (and the goal) on screen
+      const L = this.level, sh = L.start.heading, dh = L.dest.heading;
+      for (const [cx, cy] of [[L.start.ox - DX[sh] * 1.4, L.start.oy - DY[sh] * 1.4], [L.dest.ox + DX[dh], L.dest.oy + DY[dh]]]) {
+        const p = this.cellPos(cx, cy, new THREE.Vector3());
+        corners.push(p.clone().setY(0), p.clone().setY(1.2));
+      }
+    }
     const el = THREE.MathUtils.degToRad(elevation), az = THREE.MathUtils.degToRad(azimuth);
     const dir = new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
     const freeY = Math.max(0.2, 1 - (top + bottom) / height);

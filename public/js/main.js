@@ -9,7 +9,7 @@ import { Voice, VOICE_LANGS } from './voice.js';
 import { OfflineVoice, prepareOfflineModel, preloadOfflineModel, connectionIsCheap, onModelProgress, getModelProgress, modelSaved } from './voice-offline.js';
 import { Net } from './net.js';
 import { makeTrain, patternTexture, trackGeoms, M } from './models.js';
-import { PAINTS, PATTERN_SHOP, ADDONS, CHECKIN_REWARDS, REPAIR_PRICE, upgradeSave, maxCondition, turboSpeed, skinOf, hasPattern, parTimes, starsFor, checkIn, checkInDue, dailyChallenge, totalStars, today,
+import { PAINTS, PATTERN_SHOP, ENGINES, hasEngine, ADDONS, CHECKIN_REWARDS, REPAIR_PRICE, upgradeSave, maxCondition, turboSpeed, skinOf, hasPattern, parTimes, starsFor, checkIn, checkInDue, dailyChallenge, totalStars, today,
   GADGETS, GADGET_PACK, todaysTrip, skillUpdate, TRIP_BONUS, MISSION_COINS, MISSION_BONUS, todaysMissions, missionEvent, swapMission, STICKERS, STICKER_GROUPS, STICKER_COINS, stickerEvent } from './progress.js';
 
 const $ = (s) => document.querySelector(s);
@@ -1790,6 +1790,7 @@ function previewSkin() {
   const skin = skinOf(save);
   if (garagePreview?.kind === 'paint') skin.color = PAINTS.find((p) => p.id === garagePreview.id).color;
   if (garagePreview?.kind === 'pattern') skin.pattern = garagePreview.id;
+  if (garagePreview?.kind === 'engine') skin.engine = garagePreview.id;
   return skin;
 }
 function renderGarage() {
@@ -1800,6 +1801,11 @@ function renderGarage() {
     const owned = save.owned.paints.includes(p.id);
     const on = skin.color === p.color && (garagePreview?.kind === 'paint' ? garagePreview.id === p.id : save.skin.paint === p.id);
     return `<button class="swatch ${on ? 'on' : ''} ${owned ? '' : 'locked'}" style="--sw:${p.color}" data-paint="${p.id}" title="${owned ? 'Use' : '🪙 ' + p.price}">${owned ? '' : p.price}</button>`;
+  }).join('');
+  $('#g-engines').innerHTML = ENGINES.map((e) => {
+    const owned = hasEngine(save, e.id);
+    const sub = owned ? (skinOf(save).engine === e.id ? 'In use' : 'Owned') : e.earn ? `🏅 ${e.earn}` : `🪙 ${e.price}`;
+    return `<button class="pat eng ${skin.engine === e.id ? 'on' : ''} ${owned ? '' : 'locked'}" data-engine="${e.id}"><i>${e.icon}</i>${e.name}<small>${sub}</small></button>`;
   }).join('');
   const base = skinOf(save).color;
   $('#g-patterns').innerHTML = PATTERN_SHOP.map((p) => {
@@ -1839,6 +1845,13 @@ $('#scr-garage').addEventListener('click', (e) => {
     else if (garagePreview?.kind === 'paint' && garagePreview.id === p.id) {
       if (buy(p.price)) { save.owned.paints.push(p.id); save.skin.paint = p.id; garagePreview = null; toast('New paint! 🎨', '', 'good'); }
     } else { garagePreview = { kind: 'paint', id: p.id }; sfx.click(); toast('Trying it on 👀', `Tap again to buy for 🪙 ${p.price}`, '', { life: 1.6 }); }
+  } else if (b.dataset.engine) {
+    const e = ENGINES.find((x) => x.id === b.dataset.engine);
+    if (hasEngine(save, e.id)) { save.skin.engine = e.id; garagePreview = null; sfx.click(); }
+    else if (e.earn) { garagePreview = { kind: 'engine', id: e.id }; sfx.click(); toast(`🏅 ${e.icon} ${e.name}`, `Earn it: ${e.earn}`, '', { life: 2.2 }); }
+    else if (garagePreview?.kind === 'engine' && garagePreview.id === e.id) {
+      if (buy(e.price)) { save.owned.engines = [...(save.owned.engines || ['steam']), e.id]; save.skin.engine = e.id; garagePreview = null; toast(`New engine! ${e.icon}`, '', 'good'); }
+    } else { garagePreview = { kind: 'engine', id: e.id }; sfx.click(); toast('Trying it on 👀', `Tap again to buy for 🪙 ${e.price}`, '', { life: 1.6 }); }
   } else if (b.dataset.pattern) {
     const p = PATTERN_SHOP.find((x) => x.id === b.dataset.pattern);
     if (hasPattern(save, p.id)) { save.skin.pattern = p.id; garagePreview = null; sfx.click(); }

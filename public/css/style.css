@@ -593,3 +593,13 @@ body.solo.land-short .toast { font-size: 16px; padding: 8px 14px; }
 .panel.side .belt { padding: 6px 6px 0 0; }
 /* the panels are nearly solid, so a cloud behind the blur doesn't show as a smudge */
 .panel { background: rgba(255, 255, 255, 0.96); }
+/* landscape title: Today's Trip shares the row with Play, so its title is smaller (it was cut off by the dots) */
+@media (orientation: landscape) and (max-height: 560px) { .title-card .big-btn.trip .hero-txt { font-size: 22px; } }
+@media (orientation: landscape) and (max-height: 400px) and (max-width: 700px) { .title-card .big-btn.trip .hero-txt { font-size: 15px; } }
+.pat.eng i { background: #f1eefb; font-size: 22px; font-style: normal; line-height: 26px; text-align: center; }
+/* pop-ups are centred with left: 50%, which used to cap them at half the screen width (3-line toasts on phones) */
+#toast { width: max-content; max-width: min(560px, calc(100vw - 24px)); }
+.toast { max-width: 100%; }
+body.solo.land-short #toast { max-width: 316px; }
+@media (max-width: 480px) { .toast { font-size: 19px; padding: 10px 16px; } .toast small { font-size: 14px; } }
+@media (orientation: landscape) and (max-height: 560px) { .title-card .big-btn.trip .hero-txt { overflow: hidden; } .title-card .big-btn.trip .hero-txt small { font-size: 12px; overflow: hidden; text-overflow: ellipsis; } }

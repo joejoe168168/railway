@@ -221,8 +221,30 @@ function house(theme, rnd) {
     g.add(mesh(rg, roof, 0, 0.78, 0));
     g.add(mesh(new THREE.BoxGeometry(0.12, 0.3, 0.12), mat('#8b5a3c'), 0.25, 1.0, -0.1));
   }
+  const trim = mat(theme === 'candy' ? '#ff8fc8' : '#fffdf6'), glass = mat('#9fd8ff', { emissive: '#ffd27a', emissiveIntensity: 0.15 });
+  // door with a frame, a brass knob and a stone step
+  g.add(mesh(new THREE.BoxGeometry(0.24, 0.34, 0.015), trim, 0, 0.17, 0.352));
   g.add(mesh(new THREE.BoxGeometry(0.18, 0.3, 0.02), mat('#7a4a2b'), 0, 0.15, 0.36));
-  for (const s of [-1, 1]) g.add(mesh(new THREE.BoxGeometry(0.16, 0.14, 0.02), mat('#9fd8ff', { emissive: '#ffd27a', emissiveIntensity: 0.15 }), s * 0.27, 0.36, 0.36));
+  g.add(mesh(new THREE.SphereGeometry(0.018, 6, 4), mat('#f2c14e', { metalness: 0.5, roughness: 0.35 }), 0.055, 0.15, 0.375));
+  g.add(mesh(new THREE.BoxGeometry(0.3, 0.04, 0.1), mat('#b9b2a6'), 0, 0.02, 0.4));
+  // framed windows with a cross, and a little flower box (not in snow or sand)
+  const win = (x, y, z, ry) => {
+    const w = new THREE.Group();
+    w.position.set(x, y, z);
+    w.rotation.y = ry;
+    w.add(mesh(new THREE.BoxGeometry(0.2, 0.18, 0.012), trim, 0, 0, -0.004));
+    w.add(mesh(new THREE.BoxGeometry(0.16, 0.14, 0.02), glass, 0, 0, 0));
+    w.add(mesh(new THREE.BoxGeometry(0.018, 0.14, 0.03), trim, 0, 0, 0.002));
+    w.add(mesh(new THREE.BoxGeometry(0.16, 0.018, 0.03), trim, 0, 0, 0.002));
+    if (theme !== 'snow' && theme !== 'desert') {
+      w.add(mesh(new THREE.BoxGeometry(0.2, 0.05, 0.06), mat('#8b5a3c'), 0, -0.11, 0.03));
+      for (let i = 0; i < 3; i++) w.add(mesh(ico(0.028, 0), mat(['#ff6b9a', '#ffd23f', '#ff8c42'][(i + Math.floor(rnd * 3)) % 3]), (i - 1) * 0.06, -0.07, 0.035));
+    }
+    g.add(w);
+  };
+  for (const s of [-1, 1]) win(s * 0.27, 0.36, 0.36, 0);
+  for (const s of [-1, 1]) win(s * 0.455, 0.34, 0, s * Math.PI / 2);
+  if (theme !== 'desert') g.add(mesh(new THREE.BoxGeometry(1.04, 0.06, 0.07), mat(new THREE.Color(roof.color).multiplyScalar(0.7).getStyle()), 0, 1.14, 0)); // ridge along the roof
   return g;
 }
 
@@ -266,12 +288,19 @@ function windmill() {
   const g = new THREE.Group();
   g.add(mesh(new THREE.CylinderGeometry(0.22, 0.36, 1.3, 8), mat('#f2ebe0'), 0, 0.65, 0));
   g.add(mesh(new THREE.ConeGeometry(0.3, 0.35, 8), mat('#b5483a'), 0, 1.47, 0));
+  g.add(mesh(new THREE.CylinderGeometry(0.255, 0.255, 0.05, 8), mat('#8b5a3c'), 0, 1.3, 0)); // cap ring
+  // a door and a little window on the tower
+  g.add(mesh(new THREE.BoxGeometry(0.16, 0.26, 0.04), mat('#7a4a2b'), 0, 0.13, 0.335));
+  g.add(mesh(new THREE.BoxGeometry(0.1, 0.1, 0.04), mat('#9fd8ff', { emissive: '#ffd27a', emissiveIntensity: 0.15 }), 0, 0.82, 0.27));
   const hub = new THREE.Group();
   hub.position.set(0, 1.2, 0.3);
+  const spar = mat('#6b4226'), sail = mat('#fffaf0');
   for (let i = 0; i < 4; i++) {
-    const blade = mesh(new THREE.BoxGeometry(0.12, 0.7, 0.02), mat('#fffaf0'), 0, 0.38, 0);
+    // a wooden spar with a lattice sail on one side of it
     const arm = new THREE.Group();
-    arm.add(blade);
+    arm.add(mesh(new THREE.BoxGeometry(0.035, 0.78, 0.035), spar, 0, 0.39, 0));
+    arm.add(mesh(new THREE.BoxGeometry(0.13, 0.56, 0.015), sail, 0.08, 0.46, 0.01));
+    for (let k = 0; k < 4; k++) arm.add(mesh(new THREE.BoxGeometry(0.15, 0.015, 0.025), spar, 0.08, 0.22 + k * 0.16, 0.015));
     arm.rotation.z = (i * Math.PI) / 2;
     hub.add(arm);
   }
@@ -774,65 +803,127 @@ export function makeTrain(color, { ghost = false, skin = null, driver = false } 
     }
   };
 
+  // the face every engine wears: big shiny eyes (they blink), rosy cheeks and a smile, facing +x
+  const addFace = (parent, x, y, tilt, size = 1) => {
+    const face = new THREE.Group();
+    face.position.set(x, y, 0);
+    face.rotation.z = tilt;
+    face.scale.setScalar(size);
+    parent.add(face);
+    const eyes = new THREE.Group();
+    face.add(eyes);
+    const white = m('#ffffff', { roughness: 0.3, metalness: 0 }), pupilM = m('#1d1b2a', { roughness: 0.2, metalness: 0 });
+    const cheekM = m('#ff7fa3', { roughness: 0.8, metalness: 0 }), mouthM = m('#3a1f2a', { roughness: 0.6, metalness: 0 });
+    for (const z of [-0.105, 0.105]) {
+      const e = part(new THREE.SphereGeometry(0.085, 12, 10), white, 0, 0.05, z, eyes);
+      e.scale.set(0.35, 1.15, 1);
+      const pu = part(new THREE.SphereGeometry(0.05, 10, 8), pupilM, 0.026, 0.035, z * 0.92, eyes);
+      pu.scale.set(0.4, 1.1, 1);
+      part(new THREE.SphereGeometry(0.016, 6, 5), white, 0.045, 0.065, z * 0.92 - 0.015, eyes);
+      const ch = part(new THREE.SphereGeometry(0.042, 8, 6), cheekM, -0.005, -0.075, z * 1.75, face);
+      ch.scale.set(0.3, 0.7, 1);
+    }
+    const smile = part(new THREE.TorusGeometry(0.06, 0.013, 6, 12, Math.PI), mouthM, 0.008, -0.07, 0, face);
+    smile.rotation.set(0, Math.PI / 2, Math.PI);
+    face.traverse((o) => { o.castShadow = false; o.userData.noOutline = true; });
+    return eyes;
+  };
+  const glass = m('#bfe6ff', { emissive: '#ffe9a8', emissiveIntensity: 0.3 });
+  const engine = ghost ? 'steam' : skin?.engine || 'steam';
+
   // locomotive: faces +x
   const loco = new THREE.Group();
   const lb = new THREE.Group(); // body that can tilt on crash
   loco.add(lb);
-  part(new THREE.BoxGeometry(1.5, 0.14, 0.62), dark, 0, 0.3, 0, lb);
-  const boiler = part(new THREE.CylinderGeometry(0.28, 0.28, 0.95, 14), body, 0.18, 0.62, 0, lb);
-  boiler.rotation.z = Math.PI / 2;
-  for (const x of [-0.05, 0.35]) { const band = part(new THREE.CylinderGeometry(0.29, 0.29, 0.05, 14), gold, x, 0.62, 0, lb); band.rotation.z = Math.PI / 2; }
-  const front = part(new THREE.CylinderGeometry(0.29, 0.29, 0.1, 14), dark, 0.68, 0.62, 0, lb);
-  front.rotation.z = Math.PI / 2;
-  part(new THREE.CylinderGeometry(0.13, 0.08, 0.34, 10), dark, 0.52, 1.0, 0, lb);
-  part(new THREE.CylinderGeometry(0.15, 0.15, 0.05, 10), gold, 0.52, 1.17, 0, lb);
-  part(new THREE.SphereGeometry(0.12, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), gold, 0.15, 0.88, 0, lb);
-  part(new THREE.BoxGeometry(0.52, 0.62, 0.66), cab, -0.48, 0.72, 0, lb);
-  part(new THREE.BoxGeometry(0.66, 0.06, 0.78), dark, -0.48, 1.06, 0, lb);
-  for (const z of [-0.335, 0.335]) part(new THREE.BoxGeometry(0.24, 0.2, 0.02), m('#bfe6ff', { emissive: '#ffe9a8', emissiveIntensity: 0.3 }), -0.45, 0.85, z, lb);
-  const lamp = part(new THREE.SphereGeometry(0.08, 8, 6), m('#fff6c2', { emissive: '#ffe680', emissiveIntensity: 1.2 }), 0.74, 0.88, 0, lb);
-  lamp.castShadow = false;
-  // cow-catcher: low, so it doesn't cover the smile
-  const catcher = part(new THREE.ConeGeometry(0.33, 0.3, 4), m('#d63c32'), 0.82, 0.23, 0, lb);
-  catcher.rotation.set(0, 0, -Math.PI / 2);
-  catcher.scale.set(0.55, 1, 0.75);
-  addWheels(lb, [-0.45, 0.0, 0.45], 0.16);
-  // a friendly face on the smokebox: big shiny eyes (they blink), rosy cheeks and a smile
-  const face = new THREE.Group();
-  face.position.set(0.735, 0.64, 0);
-  lb.add(face);
-  const eyes = new THREE.Group();
-  face.add(eyes);
-  const white = m('#ffffff', { roughness: 0.3, metalness: 0 }), pupilM = m('#1d1b2a', { roughness: 0.2, metalness: 0 });
-  const cheekM = m('#ff7fa3', { roughness: 0.8, metalness: 0 }), mouthM = m('#3a1f2a', { roughness: 0.6, metalness: 0 });
-  for (const z of [-0.105, 0.105]) {
-    const e = part(new THREE.SphereGeometry(0.085, 12, 10), white, 0, 0.05, z, eyes);
-    e.scale.set(0.35, 1.15, 1);
-    const pu = part(new THREE.SphereGeometry(0.05, 10, 8), pupilM, 0.026, 0.035, z * 0.92, eyes);
-    pu.scale.set(0.4, 1.1, 1);
-    part(new THREE.SphereGeometry(0.016, 6, 5), white, 0.045, 0.065, z * 0.92 - 0.015, eyes);
-    const ch = part(new THREE.SphereGeometry(0.042, 8, 6), cheekM, -0.005, -0.075, z * 1.75, face);
-    ch.scale.set(0.3, 0.7, 1);
+  if (engine === 'tram') {
+    // a city tram: a tall box with a window band, a pantograph on the roof and a cosy face
+    part(new THREE.BoxGeometry(1.5, 0.14, 0.62), dark, 0, 0.3, 0, lb);
+    part(new RoundedBoxGeometry(1.5, 0.66, 0.7, 2, 0.1), body, 0, 0.7, 0, lb);
+    part(new THREE.BoxGeometry(1.52, 0.08, 0.72), m(light), 0, 0.5, 0, lb); // stripe
+    for (const x of [-0.5, -0.2, 0.1, 0.4]) for (const z of [-0.352, 0.352]) part(new THREE.BoxGeometry(0.22, 0.2, 0.02), glass, x, 0.83, z, lb);
+    part(new THREE.BoxGeometry(0.02, 0.16, 0.5), glass, 0.752, 0.9, 0, lb); // windscreen above the face
+    part(new RoundedBoxGeometry(1.36, 0.08, 0.62, 2, 0.03), m('#e9e6f2'), 0, 1.06, 0, lb);
+    // pantograph: two arms meeting in a diamond, with a bar on top
+    const pm = m('#3a3a46');
+    for (const sd of [-1, 1]) { const arm = part(new THREE.BoxGeometry(0.03, 0.36, 0.03), pm, sd * 0.1, 1.24, 0, lb); arm.rotation.z = sd * 0.55; }
+    part(new THREE.BoxGeometry(0.06, 0.03, 0.5), pm, 0, 1.4, 0, lb);
+    const lamp = part(new THREE.SphereGeometry(0.06, 8, 6), m('#fff6c2', { emissive: '#ffe680', emissiveIntensity: 1.2 }), 0.76, 0.4, 0, lb);
+    lamp.castShadow = false;
+    part(new THREE.BoxGeometry(0.06, 0.08, 0.6), dark, 0.77, 0.3, 0, lb); // bumper
+    addWheels(lb, [-0.45, 0.45], 0.14);
+    loco.userData.eyes = addFace(lb, 0.762, 0.66, 0);
+  } else if (engine === 'bullet') {
+    // a bullet train: long smooth body, white stripe, and a nose that slopes down to the rails
+    part(new THREE.BoxGeometry(1.3, 0.14, 0.6), dark, -0.1, 0.28, 0, lb);
+    part(new RoundedBoxGeometry(1.2, 0.6, 0.68, 3, 0.16), body, -0.15, 0.64, 0, lb);
+    // the nose: half of a long ellipsoid with the same cross-section as the body, sloping to a point
+    const nose = part(new THREE.SphereGeometry(0.34, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), body, 0.44, 0.64, 0, lb);
+    nose.rotation.z = -Math.PI / 2;
+    nose.scale.set(0.88, 1.65, 1);
+    part(new THREE.BoxGeometry(1.22, 0.07, 0.7), m(light), -0.15, 0.5, 0, lb); // stripe
+    for (const x of [-0.55, -0.3, -0.05, 0.2]) for (const z of [-0.342, 0.342]) part(new THREE.BoxGeometry(0.17, 0.14, 0.02), glass, x, 0.76, z, lb);
+    // a dark windscreen lying along the top of the nose
+    const screen = part(new THREE.SphereGeometry(0.2, 14, 8), m('#2b3550', { roughness: 0.2, metalness: 0.3 }), 0.5, 0.925, 0, lb);
+    screen.scale.set(0.85, 0.22, 1.25);
+    screen.rotation.z = -0.22;
+    const lamp = part(new THREE.SphereGeometry(0.045, 8, 6), m('#fff6c2', { emissive: '#ffe680', emissiveIntensity: 1.2 }), 0.99, 0.5, 0, lb);
+    lamp.castShadow = false;
+    part(new THREE.BoxGeometry(1.4, 0.12, 0.64), m('#3a3a46'), -0.05, 0.34, 0, lb); // skirt over the wheels
+    addWheels(lb, [-0.5, 0.0, 0.45], 0.12);
+    // the face sits on the slope of the nose, looking forwards and a little up
+    loco.userData.eyes = addFace(lb, 0.85, 0.83, 1.0, 0.8);
+  } else {
+    part(new THREE.BoxGeometry(1.5, 0.14, 0.62), dark, 0, 0.3, 0, lb);
+    const boiler = part(new THREE.CylinderGeometry(0.28, 0.28, 0.95, 14), body, 0.18, 0.62, 0, lb);
+    boiler.rotation.z = Math.PI / 2;
+    for (const x of [-0.05, 0.35]) { const band = part(new THREE.CylinderGeometry(0.29, 0.29, 0.05, 14), gold, x, 0.62, 0, lb); band.rotation.z = Math.PI / 2; }
+    const front = part(new THREE.CylinderGeometry(0.29, 0.29, 0.1, 14), dark, 0.68, 0.62, 0, lb);
+    front.rotation.z = Math.PI / 2;
+    part(new THREE.CylinderGeometry(0.13, 0.08, 0.34, 10), dark, 0.52, 1.0, 0, lb);
+    part(new THREE.CylinderGeometry(0.15, 0.15, 0.05, 10), gold, 0.52, 1.17, 0, lb);
+    part(new THREE.SphereGeometry(0.12, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), gold, 0.15, 0.88, 0, lb);
+    part(new THREE.BoxGeometry(0.52, 0.62, 0.66), cab, -0.48, 0.72, 0, lb);
+    part(new THREE.BoxGeometry(0.66, 0.06, 0.78), dark, -0.48, 1.06, 0, lb);
+    for (const z of [-0.335, 0.335]) part(new THREE.BoxGeometry(0.24, 0.2, 0.02), m('#bfe6ff', { emissive: '#ffe9a8', emissiveIntensity: 0.3 }), -0.45, 0.85, z, lb);
+    const lamp = part(new THREE.SphereGeometry(0.08, 8, 6), m('#fff6c2', { emissive: '#ffe680', emissiveIntensity: 1.2 }), 0.74, 0.88, 0, lb);
+    lamp.castShadow = false;
+    // cow-catcher: low, so it doesn't cover the smile
+    const catcher = part(new THREE.ConeGeometry(0.33, 0.3, 4), m('#d63c32'), 0.82, 0.23, 0, lb);
+    catcher.rotation.set(0, 0, -Math.PI / 2);
+    catcher.scale.set(0.55, 1, 0.75);
+    addWheels(lb, [-0.45, 0.0, 0.45], 0.16);
+    // a friendly face on the smokebox: big shiny eyes (they blink), rosy cheeks and a smile
+    loco.userData.eyes = addFace(lb, 0.735, 0.64, 0);
   }
-  const smile = part(new THREE.TorusGeometry(0.06, 0.013, 6, 12, Math.PI), mouthM, 0.008, -0.07, 0, face);
-  smile.rotation.set(0, Math.PI / 2, Math.PI);
-  face.traverse((o) => { o.castShadow = false; o.userData.noOutline = true; });
-  loco.userData.eyes = eyes;
-  loco.userData.chimney = new THREE.Vector3(0.52, 1.25, 0);
+  loco.userData.chimney = engine === 'steam' ? new THREE.Vector3(0.52, 1.25, 0) : null; // electric engines make no steam
   loco.userData.body = lb;
   // the driver leans out of the cab window
   let drv = null;
-  if (driver && !ghost) {
+  if (driver && !ghost && engine === 'steam') {
     drv = bean(0.37, { color: '#ffd8b0', hat: 'driver', scale: 0.78 });
     drv.position.set(-0.42, 0.5, 0.27);
     drv.rotation.y = 0.55;
     lb.add(drv);
   }
 
+  // a sleek coach for the bullet train (both cars), the same smooth body and stripe as its engine
+  const sleekCar = () => {
+    const car = new THREE.Group(), cb = new THREE.Group();
+    car.add(cb);
+    part(new THREE.BoxGeometry(1.1, 0.12, 0.58), dark, 0, 0.28, 0, cb);
+    part(new RoundedBoxGeometry(1.14, 0.6, 0.68, 3, 0.16), body, 0, 0.64, 0, cb);
+    part(new THREE.BoxGeometry(1.16, 0.07, 0.7), m(light), 0, 0.5, 0, cb);
+    for (const x of [-0.36, -0.12, 0.12, 0.36]) for (const z of [-0.342, 0.342]) part(new THREE.BoxGeometry(0.17, 0.14, 0.02), glass, x, 0.76, z, cb);
+    part(new THREE.BoxGeometry(1.1, 0.12, 0.64), m('#3a3a46'), 0, 0.34, 0, cb);
+    addWheels(cb, [-0.32, 0.32], 0.12);
+    car.userData.body = cb;
+    return car;
+  };
+
   // passenger coach
-  const car1 = new THREE.Group();
+  const car1 = engine === 'bullet' ? sleekCar() : new THREE.Group();
   const c1b = new THREE.Group();
-  car1.add(c1b);
+  if (engine !== 'bullet') car1.add(c1b);
   part(new THREE.BoxGeometry(1.1, 0.12, 0.6), dark, 0, 0.28, 0, c1b);
   part(new THREE.BoxGeometry(1.02, 0.5, 0.66), paint.map ? body : m(light), 0, 0.6, 0, c1b);
   part(new THREE.BoxGeometry(1.04, 0.1, 0.68), body, 0, 0.42, 0, c1b);
@@ -842,19 +933,17 @@ export function makeTrain(color, { ghost = false, skin = null, driver = false } 
   roof.scale.set(0.42, 1, 1);
   part(new THREE.BoxGeometry(1.12, 0.05, 0.74), dark, 0, 0.85, 0, c1b); // eaves
   for (const x of [-0.3, 0, 0.3]) for (const z of [-0.335, 0.335]) part(new THREE.BoxGeometry(0.18, 0.18, 0.02), m('#bfe6ff', { emissive: '#ffe9a8', emissiveIntensity: 0.3 }), x, 0.66, z, c1b);
-  addWheels(c1b, [-0.32, 0.32], 0.13);
-  car1.userData.body = c1b;
+  if (engine !== 'bullet') { addWheels(c1b, [-0.32, 0.32], 0.13); car1.userData.body = c1b; }
 
   // cargo wagon with colourful boxes
-  const car2 = new THREE.Group();
+  const car2 = engine === 'bullet' ? sleekCar() : new THREE.Group();
   const c2b = new THREE.Group();
-  car2.add(c2b);
+  if (engine !== 'bullet') car2.add(c2b);
   part(new THREE.BoxGeometry(1.1, 0.12, 0.6), dark, 0, 0.28, 0, c2b);
   part(new THREE.BoxGeometry(1.0, 0.28, 0.64), m('#8b5a3c'), 0, 0.48, 0, c2b);
   const cargo = ['#ffd23f', '#3fa9e0', '#ff6b9a', '#6bd36b'];
   cargo.forEach((c, i) => part(new THREE.BoxGeometry(0.26, 0.24, 0.26), m(c), -0.3 + (i % 2) * 0.32 + (i > 1 ? 0.28 : 0), 0.74, (i % 2 ? 0.12 : -0.12), c2b).rotation.y = i * 0.4);
-  addWheels(c2b, [-0.32, 0.32], 0.13);
-  car2.userData.body = c2b;
+  if (engine !== 'bullet') { addWheels(c2b, [-0.32, 0.32], 0.13); car2.userData.body = c2b; }
 
   const group = new THREE.Group();
   group.add(loco, car1, car2);

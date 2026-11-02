@@ -108,3 +108,17 @@ test('old campaign levels never change when worlds are added (levels 1–110 kee
   assert.equal(campaignParams(111).theme, 'garden');
   assert.equal(campaignParams(91).seed, 7919 * 91 + 12345);
 });
+
+test('engines: old saves get the steam engine, locked engines fall back to steam, the bullet train is earned', async () => {
+  const { skinOf, hasEngine } = await import('../public/js/progress.js');
+  const old = upgradeSave({ settings: {}, stars: {} }, { owned: { paints: ['red'], patterns: ['plain'] }, skin: { paint: 'red', pattern: 'plain' } });
+  assert.deepEqual(old.owned.engines, ['steam']);
+  assert.equal(skinOf(old).engine, 'steam');
+  old.skin.engine = 'tram'; // not bought: still steam
+  assert.equal(skinOf(old).engine, 'steam');
+  old.owned.engines.push('tram');
+  assert.equal(skinOf(old).engine, 'tram');
+  assert.equal(hasEngine(old, 'bullet'), false);
+  for (let n = 1; n <= 34; n++) old.stars[n] = 3; // 102 stars
+  assert.equal(hasEngine(old, 'bullet'), true);
+});

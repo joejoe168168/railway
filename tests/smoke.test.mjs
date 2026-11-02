@@ -125,3 +125,16 @@ test('daily check-in pops up on the title screen, but never over a level started
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test("Today's Trip button: title and dots never overlap (portrait and landscape phones)", { timeout: 120000 }, async () => {
+  for (const vp of [{ width: 390, height: 844 }, { width: 844, height: 390 }, { width: 667, height: 375 }]) {
+    const { ctx, page, errors } = await open(vp, true);
+    const r = await page.evaluate(() => {
+      const t = document.querySelector('#btn-trip .hero-txt').getBoundingClientRect(), d = document.querySelector('#trip-dots').getBoundingClientRect(), b = document.querySelector('#btn-trip').getBoundingClientRect();
+      return { txt: t.right, dotsL: d.left, dotsR: d.right, btn: b.right };
+    });
+    assert.ok(r.txt <= r.dotsL + 0.5 && r.dotsR <= r.btn + 0.5, `${vp.width}x${vp.height}: ${JSON.stringify(r)}`);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});
