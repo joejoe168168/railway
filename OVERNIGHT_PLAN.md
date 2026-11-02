@@ -62,3 +62,4 @@ Screenshots taken with headless Chromium (Playwright) at 390×844, 844×390 and 
 ## Progress log
 (updated after each commit)
 - Round 2: Coral Reef and Star Station tunnel hills are round rocks now (coral lumps under the sea, craters on the moon) instead of flat boxes. Phone portrait looks down more steeply (64° instead of 52°) so the board fills more of the tall screen.
+- Round 3: every world's tunnel hills (not the city's) are round domes now: green hills with snowy peaks in Misty Mountains, ice-cream scoops with sprinkles in Candy Land.
