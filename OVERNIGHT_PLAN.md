@@ -75,3 +75,11 @@ Screenshots taken with headless Chromium (Playwright) at 390×844, 844×390 and 
 - Round 13: fewer draw calls. Still scenery is merged into one mesh per material, and swaying/bobbing objects are merged inside themselves. Trees sway on the high tier only. Meshes drawn per board: high 457–990 (was 694–1290), medium 356–709, low 262–597; most phone boards are now under the ~500 budget. Screenshots unchanged.
 - Round 14: on medium/low quality kelp and aliens stand still like trees (merged), and glowing crystals merge but keep glowing. Coral Reef and Star Station on medium went from ~600-700 meshes to 471-564; every board is now ≤564 on medium and ≤475 on low.
 - Round 15 (plan item 10): README and How to play updated for tonight's work: 110 levels / 11 worlds with Coral Reef and Star Station, Today's Trip, swipe-to-draw and the picture coach, phone portrait/landscape layouts, and the Graphics setting (what Medium/Low change).
+- Round 16: re-checked gadgets after the merge work (trap detector flashes the dead ends, X-ray shows inside hills); no new bugs.
+
+## Notes for Joe (roadmap work kept apart from this branch)
+This branch (`overnight-upgrade`) has Phase 1 of the roadmap (sticker book, Rush; PR #7) plus tonight's work. It does **not** have:
+- **Phase 2** on local branch `phase2` (`b56aa21`, not pushed): switches, rivers, cows + whistle, night levels (levels 91–130), boss levels with two trains, engine shed, player cards, drone view, tilt, rumble, break reminder, ghost race, weekly cup, move to a new phone. Unit-tested after merging; the full browser pass was not finished.
+- **Phase 3**, unfinished (stopped at the usage limit), uncommitted in `.claude/worktrees/agent-*` (party mode/team play, track builder, story + portal/passenger worlds, replays/home station, reminder/toy train).
+- **Clash to sort out:** tonight added Coral Reef and Star Station as levels 91–110 and sunsets/nights; Phase 2 also adds worlds from level 91 and night levels. Merging needs one level order (old levels must not change) and one night style.
+- `.claude/worktrees/*` were committed as gitlinks in `7203e4c` by the first overnight step; they should be removed from git and ignored.
