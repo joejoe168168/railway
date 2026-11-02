@@ -261,7 +261,11 @@ function layout() {
       }
     }
     if (v.player) {
-      v.board.frame(v.rect.w / v.rect.h, { ...m, height: v.rect.h, elevation: n === 1 ? 52 : rows ? 42 : 58, tight: v.rect.w - m.left - m.right < 700 });
+      // A tall free area (phone portrait) is limited by its width: look down more steeply so the
+      // near edge widens less and the board can come closer, filling more of the screen.
+      const freeW = v.rect.w - m.left - m.right, freeH = v.rect.h - m.top - m.bottom;
+      const elevation = n === 1 ? (freeH > freeW * 1.15 ? 64 : 52) : rows ? 42 : 58;
+      v.board.frame(v.rect.w / v.rect.h, { ...m, height: v.rect.h, elevation, tight: freeW < 700 });
       if (v.controls) {
         v.controls.target.copy(v.board.camTarget);
         v.controls.minDistance = v.board.camDist * 0.45;
