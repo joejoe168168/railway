@@ -6,9 +6,9 @@
 //  low:    old or slow devices — 1× pixels, 512 shadows, no outlines, few particles
 
 export const TIERS = {
-  high:   { name: 'high',   dpr: 2,   shadow: 2048, outlines: true,  particles: 1,    water: true,  clouds: 9, antialias: true },
-  medium: { name: 'medium', dpr: 1.5, shadow: 1024, outlines: true,  particles: 0.7,  water: true,  clouds: 6, antialias: true },
-  low:    { name: 'low',    dpr: 1,   shadow: 512,  outlines: false, particles: 0.4,  water: false, clouds: 4, antialias: false },
+  high:   { name: 'high',   dpr: 2,   shadow: 2048, outlines: true,  particles: 1,    water: true,  clouds: 9, antialias: true, sway: true },
+  medium: { name: 'medium', dpr: 1.5, shadow: 1024, outlines: true,  particles: 0.7,  water: true,  clouds: 6, antialias: true, sway: false },
+  low:    { name: 'low',    dpr: 1,   shadow: 512,  outlines: false, particles: 0.4,  water: false, clouds: 4, antialias: false, sway: false },
 };
 const ORDER = ['low', 'medium', 'high'];
 

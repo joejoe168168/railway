@@ -261,6 +261,7 @@ export class Board {
     placeStation('goal', L.dest.ox, L.dest.oy, dh);
 
     // ---- scenery ----
+    const still = []; // scenery with nothing animated, merged below
     for (const s of L.scenery) {
       const obj = makeScenery(s.kind, L.theme, s.r);
       const p = this.cellPos(s.x, s.y, tmpV);
@@ -271,12 +272,17 @@ export class Board {
       if (obj.userData.water && Q.water) obj.userData.water.material = waterMaterial(T.water || 'water');
       if (Q.outlines && Q.name === 'high' && s.kind !== 'flowers') addOutlines(obj);
       this.root.add(obj);
+      // trees sway on the high tier only; on phones they are merged as still scenery (fewer draw calls)
+      if (obj.userData.sway && !Q.sway) obj.userData.sway = 0;
       if (obj.userData.sway) { const k = obj.userData.sway; this.animators.push((t) => { obj.rotation.z = Math.sin(t * 1.3 * k + s.x) * 0.03; }); }
       if (obj.userData.spin) { const hub = obj.userData.spin; this.animators.push((t, dt) => { hub.rotation.z -= dt * 1.4; }); }
       const extra = extraAnimator(obj, s.x * 3.1 + s.y);
       if (extra) this.animators.push(extra);
       if (obj.userData.bob) { const k = obj.userData.bob; this.animators.push((t) => { obj.position.y = Math.abs(Math.sin(t * 2.2 * k + s.y)) * 0.05; obj.rotation.y = s.rot + Math.sin(t * 0.4 * k) * 0.6; }); }
+      if (!obj.userData.sway && !obj.userData.spin && !obj.userData.bob && !extra && !obj.userData.water) still.push(obj);
+      else if (!obj.userData.spin && !extra && !obj.userData.water) mergeStill([obj], obj); // sways or bobs as one piece: merge inside it
     }
+    mergeStill(still, this.root);
 
     // ---- sky scenery: clouds and little islands, kept off the board ----
     // High clouds only on the far side, low ones well below the island, so none ever covers the track.
@@ -1014,4 +1020,40 @@ function mulberry(a) {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+/**
+ * Draw calls are what slow phones down: merge the meshes of scenery that never moves into one
+ * mesh per material (or, with parent = the object itself, the parts of something that moves as one). The originals stay in place but on a layer no camera renders, so any
+ * non-mesh children (sprites) keep working. Textured, transparent and shader materials are kept.
+ */
+const HIDDEN_LAYER = 31;
+function mergeStill(objects, parent) {
+  if (!objects.length) return;
+  parent.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(parent.matrixWorld).invert();
+  const local = new THREE.Matrix4();
+  const groups = new Map();
+  for (const obj of objects) {
+    obj.traverse((o) => {
+      const m = o.material;
+      if (!o.isMesh || o.isInstancedMesh || !o.visible || Array.isArray(m) || m.map || m.transparent || m.isShaderMaterial || m.vertexColors) return;
+      const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+      for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
+      if (!g.attributes.normal) g.computeVertexNormals();
+      g.applyMatrix4(local.multiplyMatrices(inv, o.matrixWorld));
+      const key = m.uuid + (o.castShadow ? 'c' : '') + (o.receiveShadow ? 'r' : '');
+      if (!groups.has(key)) groups.set(key, { m, cast: o.castShadow, receive: o.receiveShadow, list: [] });
+      groups.get(key).list.push(g);
+      o.layers.set(HIDDEN_LAYER);
+    });
+  }
+  for (const { m, cast, receive, list } of groups.values()) {
+    const merged = new THREE.Mesh(mergeGeometries(list), m);
+    merged.castShadow = cast;
+    merged.receiveShadow = receive;
+    if (m.side === THREE.BackSide) merged.userData.isOutline = true;
+    parent.add(merged);
+    for (const g of list) g.dispose();
+  }
 }
