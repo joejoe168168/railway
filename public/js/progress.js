@@ -284,8 +284,8 @@ export function stickerEvent(s, ev, d = {}) {
 
 // ---------------------------------------------------------------- adaptive difficulty & Today's Trip
 /** Puzzle kinds from gentle to hard. A player's skill (0-10) is a position on this ladder. */
-export const SKILL_LADDER = ['easy', 'moderate', 'hard', 'reef', 'junction', 'expert', 'tricky', 'tunnel', 'space', 'garden', 'master', 'ultimate'];
-export const TRIP_THEMES = ['meadow', 'autumn', 'snow', 'desert', 'quarry', 'volcano', 'city', 'mountain', 'candy', 'reef', 'space', 'garden'];
+export const SKILL_LADDER = ['easy', 'moderate', 'hard', 'reef', 'junction', 'expert', 'tricky', 'tunnel', 'space', 'garden', 'master', 'toy', 'ultimate'];
+export const TRIP_THEMES = ['meadow', 'autumn', 'snow', 'desert', 'quarry', 'volcano', 'city', 'mountain', 'candy', 'reef', 'space', 'garden', 'toy'];
 export const TRIP_BONUS = 40;
 
 /** Starting skill for a save that has none yet: from how far they got in Adventure. */

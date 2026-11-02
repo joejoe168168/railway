@@ -250,7 +250,7 @@ function house(theme, rnd) {
 
 function rock(theme, rnd) {
   const g = new THREE.Group();
-  const col = { desert: '#c98a5a', snow: '#9aa6b2', quarry: '#a8a196', volcano: '#4a3f3c', mountain: '#8b9096', candy: '#7b4a35', reef: '#7d8e99', space: '#8f86ab', garden: '#9a9086' }[theme] || '#9a9a9a';
+  const col = { desert: '#c98a5a', snow: '#9aa6b2', quarry: '#a8a196', volcano: '#4a3f3c', mountain: '#8b9096', candy: '#7b4a35', reef: '#7d8e99', space: '#8f86ab', garden: '#9a9086', toy: '#b9a3e3' }[theme] || '#9a9a9a';
   const a = mesh(new THREE.DodecahedronGeometry(0.32, 0), mat(col), 0, 0.2, 0);
   a.scale.set(1.2, 0.8, 1);
   a.rotation.set(rnd, rnd * 3, 0);
@@ -543,6 +543,8 @@ export function tunnelHill(theme, [side, top], snowcap, rnd) {
       if (r < 0.5) deco = lollipop(rnd());
     } else if (theme === 'garden') {
       if (r < 0.8) deco = EXTRA_SCENERY.bamboo(rnd()); // bamboo hills
+    } else if (theme === 'toy') {
+      if (r < 0.85) deco = EXTRA_SCENERY.toyBlocks(rnd()); // a block tower on a play-dough hill
     } else if (theme !== 'space') {
       if (r < 0.7) deco = pine(false, rnd());
     } else {
@@ -606,6 +608,7 @@ const FOLIAGE = {
   reef: [['#3fae5a', '#5fc47a', '#2f9a6a']],
   space: [['#8a7fb0', '#a99fc4', '#6f6496']],
   garden: [['#ffb7d5', '#ffc9df', '#ff9cc4']],
+  toy: [['#5cd17a', '#86e39a', '#3fbf63'], ['#ff8fab', '#ffb3c6', '#ff6f91'], ['#7cc6ff', '#a6dbff', '#56b4f5']],
 };
 
 export function makeScenery(kind, theme, rnd) {

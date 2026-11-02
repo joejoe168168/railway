@@ -377,7 +377,97 @@ function koiPond(rnd) {
   return g;
 }
 
-export const EXTRA_SCENERY = { blossomTree, bamboo, lantern, pavilion, koiPond, seaweed, coral, shell, starfish, chest, anchor, crater, rocket, dish, crystal, alien, moonRock, fishy: (r) => { const g = new THREE.Group(); const f = fish(r, 0.9); f.position.y = 0.5; g.add(f); g.userData.hover = f; return g; } };
+// ---------------------------------------------------------------- toy town
+const TOY = ['#ff5a5f', '#ffb400', '#2fb36b', '#3a86ff', '#9b5de5', '#ff7ac6'];
+const toyMat = (c) => mat(c, { roughness: 0.45 }); // shiny painted wood and plastic
+// The board scales scenery itself, so toys are made bigger inside a wrapper (keeping their userData).
+const bigger = (k, make) => (rnd) => { const inner = make(rnd); inner.scale.setScalar(k); const o = new THREE.Group(); o.add(inner); o.userData = inner.userData; return o; };
+function toyBlocks(rnd) {
+  // a little tower of building blocks, each a different colour, a bit wonky
+  const g = new THREE.Group();
+  const n = 2 + Math.floor(rnd * 3);
+  let y = 0;
+  for (let i = 0; i < n; i++) {
+    const s = 0.42 - i * 0.05;
+    const b = mesh(new THREE.BoxGeometry(s, s, s), toyMat(TOY[(Math.floor(rnd * 97) + i) % TOY.length]), (i % 2 ? 0.04 : -0.03), y + s / 2, 0);
+    b.rotation.y = (i * 0.6 + rnd) % 1.2 - 0.6;
+    g.add(b);
+    y += s;
+  }
+  if (rnd > 0.5) g.add(mesh(new THREE.ConeGeometry(0.2, 0.24, 4), toyMat(TOY[(Math.floor(rnd * 13) + 2) % TOY.length]), 0, y + 0.12, 0)); // a roof block on top
+  return g;
+}
+function teddy(rnd) {
+  const g = new THREE.Group();
+  const fur = mat(['#b07a4f', '#c99a6b', '#8d5a3b'][Math.floor(rnd * 3)]), snout = mat('#f0d9b5'), dark = mat('#2a1d18');
+  const body = mesh(new THREE.SphereGeometry(0.26, 12, 9), fur, 0, 0.3, 0); body.scale.set(1, 1.1, 0.9); g.add(body);
+  g.add(mesh(new THREE.SphereGeometry(0.16, 10, 8), snout, 0, 0.3, 0.16)); // tummy
+  g.add(mesh(new THREE.SphereGeometry(0.2, 12, 9), fur, 0, 0.7, 0)); // head
+  for (const s of [-1, 1]) {
+    g.add(mesh(new THREE.SphereGeometry(0.08, 8, 6), fur, s * 0.15, 0.86, 0));             // ears
+    g.add(mesh(new THREE.SphereGeometry(0.035, 6, 5), dark, s * 0.07, 0.74, 0.17));         // eyes
+    const arm = mesh(new THREE.SphereGeometry(0.09, 8, 6), fur, s * 0.27, 0.36, 0.05); arm.scale.set(0.8, 1.5, 0.8); arm.rotation.z = s * 0.5; g.add(arm);
+    g.add(mesh(new THREE.SphereGeometry(0.1, 8, 6), fur, s * 0.14, 0.08, 0.1));             // feet
+  }
+  g.add(mesh(new THREE.SphereGeometry(0.08, 8, 6), snout, 0, 0.66, 0.17));
+  g.add(mesh(new THREE.SphereGeometry(0.03, 6, 5), dark, 0, 0.69, 0.24)); // nose
+  const bow = mesh(new THREE.TorusGeometry(0.06, 0.025, 5, 10), mat('#ff5a7a'), 0, 0.53, 0.15); g.add(bow);
+  g.rotation.y = rnd * 6.3;
+  return g;
+}
+function spinTop(rnd) {
+  // a spinning top that twirls on its point
+  const g = new THREE.Group();
+  const top = new THREE.Group();
+  const c1 = TOY[Math.floor(rnd * TOY.length)], c2 = TOY[(Math.floor(rnd * TOY.length) + 3) % TOY.length];
+  top.add(mesh(new THREE.ConeGeometry(0.26, 0.32, 12), toyMat(c1), 0, 0.17, 0).rotateX(Math.PI));
+  top.add(mesh(new THREE.CylinderGeometry(0.27, 0.27, 0.07, 14), toyMat(c2), 0, 0.35, 0));
+  top.add(mesh(new THREE.ConeGeometry(0.22, 0.14, 12), toyMat(c1), 0, 0.45, 0));
+  top.add(mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.18, 6), mat('#6b4a2f'), 0, 0.58, 0));
+  top.rotation.z = 0.08;
+  g.add(top);
+  g.userData.twirl = top;
+  return g;
+}
+function balloon(rnd) {
+  const g = new THREE.Group();
+  const ball = new THREE.Group();
+  const col = TOY[Math.floor(rnd * TOY.length)];
+  const b = mesh(new THREE.SphereGeometry(0.22, 14, 10), mat(col, { roughness: 0.25 }), 0, 0, 0); b.scale.y = 1.2; ball.add(b);
+  ball.add(mesh(new THREE.ConeGeometry(0.04, 0.07, 6), mat(col), 0, -0.28, 0).rotateX(Math.PI)); // knot
+  ball.add(mesh(new THREE.CylinderGeometry(0.006, 0.006, 1.0, 3), mat('#ffffff'), 0, -0.8, 0));  // string
+  ball.position.y = 1.35;
+  g.add(ball);
+  g.add(mesh(new THREE.BoxGeometry(0.12, 0.06, 0.12), mat('#7a6a5a'), 0, 0.03, 0)); // the little weight it's tied to
+  g.userData.float = ball;
+  return g;
+}
+function duckPond(rnd) {
+  // a paddling pool with a rubber duck going round
+  const g = new THREE.Group();
+  g.add(mesh(new THREE.TorusGeometry(0.72, 0.12, 8, 20), mat('#ff7ac6', { roughness: 0.4 }), 0, 0.1, 0).rotateX(Math.PI / 2));
+  const water = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 0.05, 20), new THREE.MeshStandardMaterial({ color: '#5ec8f2', roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.9 }));
+  water.position.y = 0.08;
+  water.receiveShadow = true;
+  g.add(water);
+  const ring = new THREE.Group();
+  ring.position.y = 0.11;
+  const duck = new THREE.Group();
+  const yel = mat('#ffd23f', { roughness: 0.35 });
+  const body = mesh(new THREE.SphereGeometry(0.11, 10, 8), yel, 0, 0.04, 0); body.scale.set(1.3, 0.8, 1); duck.add(body);
+  duck.add(mesh(new THREE.SphereGeometry(0.07, 8, 6), yel, 0.09, 0.14, 0));
+  duck.add(mesh(new THREE.ConeGeometry(0.03, 0.07, 5), mat('#ff8a2a'), 0.17, 0.13, 0).rotateZ(-Math.PI / 2));
+  duck.add(mesh(new THREE.SphereGeometry(0.015, 5, 4), mat('#2a1d18'), 0.12, 0.17, 0.05));
+  duck.position.set(0, 0, 0.4);
+  ring.add(duck);
+  ring.rotation.y = rnd * 6.3;
+  g.add(ring);
+  g.userData.koi = ring; // goes round like the koi
+  g.userData.water = water;
+  return g;
+}
+
+export const EXTRA_SCENERY = { toyBlocks: bigger(1.35, toyBlocks), teddy: bigger(1.45, teddy), spinTop: bigger(1.4, spinTop), balloon: bigger(1.2, balloon), duckPond, blossomTree, bamboo, lantern, pavilion, koiPond, seaweed, coral, shell, starfish, chest, anchor, crater, rocket, dish, crystal, alien, moonRock, fishy: (r) => { const g = new THREE.Group(); const f = fish(r, 0.9); f.position.y = 0.5; g.add(f); g.userData.hover = f; return g; } };
 
 /** Per-object animation for the new scenery, or null. */
 export function extraAnimator(obj, seed) {
@@ -405,6 +495,14 @@ export function extraAnimator(obj, seed) {
   if (obj.userData.koi) {
     const k = obj.userData.koi;
     return (t) => { k.rotation.y = t * 0.7 + seed; };
+  }
+  if (obj.userData.twirl) {
+    const tp = obj.userData.twirl;
+    return (t) => { tp.rotation.y = t * 5 + seed; tp.rotation.z = 0.06 + Math.sin(t * 1.3 + seed) * 0.04; };
+  }
+  if (obj.userData.float) {
+    const b = obj.userData.float;
+    return (t) => { b.position.y = 1.35 + Math.sin(t * 1.2 + seed) * 0.08; b.rotation.z = Math.sin(t * 0.8 + seed) * 0.1; };
   }
   if (obj.userData.glow) {
     const m = obj.userData.glow;
