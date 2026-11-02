@@ -83,7 +83,16 @@ button { cursor: pointer; border: 0; }
 .diff-btn:active { transform: translateY(4px); }
 .diff-btn b { display: block; font-size: 24px; }
 .diff-btn span { font-size: 15px; opacity: 0.95; }
-.diff-btn i { position: absolute; right: 8px; bottom: -6px; font-size: 52px; font-style: normal; opacity: 0.9; }
+.diff-btn i { position: absolute; right: 8px; bottom: -6px; font-size: 52px; font-style: normal; opacity: 0.9; pointer-events: none; }
+/* the label sits on top of the picture, with a soft shadow so it stays readable */
+.diff-btn b, .diff-btn span { position: relative; z-index: 1; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.35); }
+.diff-btn span { display: block; max-width: 78%; }
+@media (max-width: 480px) {
+  .diff-btn { padding: 12px 12px 14px; min-height: 92px; }
+  .diff-btn b { font-size: 20px; }
+  .diff-btn span { font-size: 13px; max-width: 100%; }
+  .diff-btn i { font-size: 40px; right: 4px; bottom: -4px; opacity: 0.55; }
+}
 .d-easy { background: linear-gradient(135deg, #46c76f, #2a9e57); }
 .d-moderate { background: linear-gradient(135deg, #ff9f43, #e2672a); }
 .d-hard { background: linear-gradient(135deg, #59a7ff, #3366d6); }
@@ -478,3 +487,5 @@ body.land-short .tb-right { gap: 6px; }
 .panel.compact.short .pbtn small { font-size: 10px; }
 .panel.compact.short .pbtn.go { flex-direction: row; gap: 4px; flex: 1.4; }
 .panel.compact.short .pbtn.go small { font-size: 13px; margin: 0; }
+/* phone: keep the ranking tabs on one line each */
+@media (max-width: 480px) { #rank-tabs { display: flex; } #rank-tabs button { flex: 1 1 auto; white-space: nowrap; padding: 8px 6px; font-size: 14px; } }
