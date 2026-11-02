@@ -1,0 +1,63 @@
+# Overnight upgrade plan: Rail Quest
+
+Branch: `overnight-upgrade`. Each step is committed on its own. Tests (`npm test`) must pass before every commit.
+
+## Audit (round 1, start)
+
+Screenshots taken with headless Chromium (Playwright) at 390×844, 844×390 and 1440×900.
+
+**What already works well**
+- Puzzle generator: seeded, solutions are checked, 9 worlds × 10 levels, Quick Play, Rush, Daily Challenge, missions, stickers, garage, gadgets.
+- Voice in Cantonese, English and Mandarin (browser and offline Vosk), keyboard, gamepad, local split screen, online rooms, Cloudflare worker.
+- Low-poly three.js diorama with PCF soft shadows, ACES tone mapping, steam puffs, confetti, swaying trees, windmills, bobbing sheep.
+
+**Problems found**
+| # | Area | Problem |
+|---|---|---|
+| 1 | Mobile landscape | At 844×390 the control panel covers about 60% of the screen height and the board is a small thumbnail. |
+| 2 | Mobile portrait | Clouds float in front of the board; a lot of empty sky above it; the title in the top bar is cut off. |
+| 3 | Mobile | No `viewport-fit=cover` or safe-area insets (notch, home bar). Some touch targets are under 48px. Pinch zoom is not fully blocked. |
+| 4 | Performance | 2048² shadow map and full effects on every device. No quality tiers, no FPS-based fallback. |
+| 5 | Split screen | Always side-by-side columns, so 2–3 players on a portrait phone get very thin slivers. |
+| 6 | Graphics | Flat 4-pixel gradient sky, no sun or horizon glow, still water, no outlines, the train has no character, no camera move at level start, small win effect. |
+| 7 | Touch | Pieces can only be placed with buttons or by tapping (which cycles through the options). No drag/swipe to draw track. |
+| 8 | Pre-readers | Onboarding is text toasts only. |
+| 9 | Tests | No automated tests at all. |
+
+## Plan (ordered by visible impact)
+
+### Round 1
+1. **Test harness**: `npm test` = node unit tests (generator determinism, one solution, simulate, campaign params for every level) + Playwright smoke test (loads, no page errors, a level starts and can be won, portrait/landscape/desktop). `tests/shots.mjs` saves screenshots for visual review.
+2. **Mobile layout**
+   - `viewport-fit=cover`, safe-area padding on the top bar, panels and menus.
+   - Landscape phones: the control panel docks to the side as a column; the board fills the rest.
+   - Split screen: stacked rows in portrait, side by side in landscape.
+   - Block pinch/double-tap zoom and overscroll; all buttons at least 48px.
+   - Orientation change re-lays out without restarting the game.
+3. **Quality tiers**: `high` / `medium` / `low` picked from device (touch, cores, memory, screen) and lowered automatically if FPS drops. Controls DPR cap (2 / 1.5 / 1), shadow map size, outlines, particle counts, antialias.
+4. **Graphics pass**
+   - Shader sky dome: soft gradient, sun glow, horizon haze; themed per world.
+   - Clouds kept behind and below the board so they never cover the track.
+   - Animated water shader (ripples and sparkles) for ponds; lava glows.
+   - Toon outlines (inverted hull) on the train, stations and houses (off on low tier).
+   - A cute train: eyes that blink and look around, little bounce when idle, cheeks.
+   - Passengers on the platforms who bob, wave and jump when the train arrives.
+   - Camera fly-in at the start of a level; gentle zoom on arrival.
+   - Win: sparkles and star burst plus confetti. Better steam that grows and drifts.
+   - Juicier UI: button pop, chip bounce when filled.
+5. **Swipe-to-draw**: drag from the glowing gap towards the next tile to lay that piece (straight / left / right worked out from the drag direction). Tap still works.
+
+### Round 2 (if time)
+6. **New worlds**: 🌊 Coral Reef (underwater: bubbles, seaweed, fish) and 🚀 Star Station (space: planets, stars, craters), each with 10 levels and new scenery.
+7. **Daily variety**: "Today's Trip" = 3 seeded puzzles a day, picked from the player's level (adaptive difficulty from recent wins, crashes and times).
+8. **Picture-only onboarding**: first launch shows an animated hand demo (tap or swipe the glowing tile, press the green train), no reading needed.
+9. **Day/night**: evening and night variants of themes with lit windows and lamps (night on some levels and in Daily).
+10. README and help screen updated.
+
+## Constraints kept
+- Voice (Cantonese / English / Mandarin), keyboard, gamepad, online rooms, Cloudflare `worker.js` deploy unchanged.
+- No large downloads; all new art is code (three.js geometry, canvas and inline SVG).
+- Saved progress format is extended only, never reset.
+
+## Progress log
+(updated after each commit)

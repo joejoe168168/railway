@@ -9,7 +9,10 @@
     "build": "node scripts/vendor.js",
     "postinstall": "node scripts/vendor.js",
     "dev:cf": "wrangler dev",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "test": "node --test --test-concurrency=1 tests/*.test.mjs",
+    "test:unit": "node --test tests/level.test.mjs",
+    "shots": "node tests/shots.mjs"
   },
   "dependencies": {
     "three": "0.180.0",
@@ -17,6 +20,7 @@
     "ws": "^8.18.0"
   },
   "devDependencies": {
+    "playwright-core": "^1.61.1",
     "wrangler": "^4.156.0"
   }
 }
