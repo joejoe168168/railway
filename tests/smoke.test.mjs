@@ -138,3 +138,23 @@ test("Today's Trip button: title and dots never overlap (portrait and landscape 
     await ctx.close();
   }
 });
+
+test('ponds match their world: ice in the snow, lava at the volcano (they were all blue water)', { timeout: 120000 }, async () => {
+  const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
+  const styles = {};
+  for (const n of [22, 52]) {
+    await page.goto(BASE + '/?q=medium', { waitUntil: 'load' });
+    await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+    await page.evaluate((n) => { window.__rq.timeScale = 4; window.__rq.startSingle({ campaign: n }); }, n);
+    await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 0.3, null, { timeout: 60000 });
+    styles[n] = await page.evaluate(() => {
+      const B = window.__rq.views.find((v) => v.player).board, found = new Set();
+      B.root.traverse((o) => { const u = o.material?.uniforms; if (u?.uLava) found.add(u.uLava.value === 1 ? 'lava' : u.uWave.value < 0.5 ? 'ice' : 'water'); });
+      return [...found];
+    });
+  }
+  assert.deepEqual(styles[22], ['ice']);
+  assert.deepEqual(styles[52], ['lava']);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

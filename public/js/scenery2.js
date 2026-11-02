@@ -518,31 +518,74 @@ export function worldExtras(kind, scene, root, rnd, R0, Q) {
       }
     });
   }
-  if (kind === 'garden') {
-    // blossom petals drifting down across the board
-    const n = Math.round(70 * Q.particles);
-    const pos = new Float32Array(n * 3), seed = [];
-    const span = R0 * 2.2;
-    for (let i = 0; i < n; i++) { pos[i * 3] = (rnd() - 0.5) * span; pos[i * 3 + 1] = rnd() * 9; pos[i * 3 + 2] = (rnd() - 0.5) * span; seed.push(rnd() * 6.3, 0.35 + rnd() * 0.4); }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const pm = new THREE.PointsMaterial({ color: '#ffd0e2', size: 0.26, map: petalTexture(), transparent: true, depthWrite: false, alphaTest: 0.05 });
-    const pts = new THREE.Points(geo, pm);
-    pts.frustumCulled = false;
-    root.add(pts);
-    anims.push((t, dt) => {
-      for (let i = 0; i < n; i++) {
-        let y = pos[i * 3 + 1] - dt * seed[i * 2 + 1];
-        if (y < 0.05) y = 8 + rnd();
-        pos[i * 3 + 1] = y;
-        pos[i * 3] += Math.sin(t * 0.9 + seed[i * 2]) * dt * 0.35 + dt * 0.12;
-        pos[i * 3 + 2] += Math.cos(t * 0.7 + seed[i * 2]) * dt * 0.25;
-        if (pos[i * 3] > span / 2) pos[i * 3] -= span;
-      }
-      geo.attributes.position.needsUpdate = true;
-    });
-  }
+  if (kind === 'garden') anims.push(...drift('petals', root, rnd, R0, Q));
   return anims;
+}
+
+// Things that drift through the air over the board, one draw call each (THREE.Points).
+const DRIFT = {
+  petals: { n: 60, color: '#ffd0e2', size: 1.0, fall: [0.35, 0.75], sway: 0.35, wind: 0.12, tex: () => petalTexture() },
+  leaves: { n: 36, color: '#ff9a3c', size: 1.25, fall: [0.45, 0.9], sway: 0.6, wind: 0.2, tex: () => leafTexture() },
+  snow:   { n: 90, color: '#ffffff', size: 0.75, fall: [0.5, 0.9], sway: 0.2, wind: 0.05, tex: () => dotTexture() },
+  embers: { n: 45, color: '#ff5a14', size: 0.6, fall: [-0.9, -0.5], sway: 0.3, wind: 0, tex: () => dotTexture(), glow: true },
+};
+/** Petals, leaves, snowflakes (falling) or embers (rising) drifting about over the board. Returns animators. */
+export function drift(kind, root, rnd, R0, Q) {
+  const D = DRIFT[kind];
+  if (!D) return [];
+  const n = Math.round(D.n * Q.particles);
+  const pos = new Float32Array(n * 3), seed = [];
+  const span = R0 * 2.2, top = 8;
+  for (let i = 0; i < n; i++) {
+    pos[i * 3] = (rnd() - 0.5) * span; pos[i * 3 + 1] = rnd() * top; pos[i * 3 + 2] = (rnd() - 0.5) * span;
+    seed.push(rnd() * 6.3, D.fall[0] + rnd() * (D.fall[1] - D.fall[0]));
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const pm = new THREE.PointsMaterial({ color: D.color, size: D.size, map: D.tex(), transparent: true, depthWrite: false, alphaTest: 0.05, ...(D.glow ? { alphaTest: 0 } : {}) });
+  const pts = new THREE.Points(geo, pm);
+  pts.frustumCulled = false;
+  root.add(pts);
+  return [(t, dt) => {
+    for (let i = 0; i < n; i++) {
+      let y = pos[i * 3 + 1] - dt * seed[i * 2 + 1];
+      if (y < 0.05) y = top + rnd(); // fell to the ground: start again at the top
+      if (y > top + 1) y = 0.1 + rnd() * 0.3; // an ember rose out of sight: start again low down
+      pos[i * 3 + 1] = y;
+      pos[i * 3] += Math.sin(t * 0.9 + seed[i * 2]) * dt * D.sway + dt * D.wind;
+      pos[i * 3 + 2] += Math.cos(t * 0.7 + seed[i * 2]) * dt * D.sway * 0.7;
+      if (pos[i * 3] > span / 2) pos[i * 3] -= span;
+    }
+    geo.attributes.position.needsUpdate = true;
+    if (D.glow) pm.opacity = 0.75 + Math.sin(t * 5) * 0.2;
+  }];
+}
+
+let leafTex = null;
+function leafTexture() {
+  if (leafTex) return leafTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 32;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath(); ctx.ellipse(16, 16, 12, 7, -0.7, 0, 7); ctx.fill();
+  ctx.strokeStyle = 'rgba(150,60,20,0.6)'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(8, 24); ctx.lineTo(24, 8); ctx.stroke();
+  leafTex = new THREE.CanvasTexture(c);
+  leafTex.colorSpace = THREE.SRGBColorSpace;
+  return leafTex;
+}
+let dotTex = null;
+function dotTexture() {
+  if (dotTex) return dotTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 32;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(16, 16, 0, 16, 16, 15);
+  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.55, 'rgba(255,255,255,0.9)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, 32, 32);
+  dotTex = new THREE.CanvasTexture(c);
+  return dotTex;
 }
 
 let petalTex = null;

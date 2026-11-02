@@ -7,17 +7,18 @@ import { DX, DY, opp, turn, simulate } from './level.js';
 import { CELL, M, mat, tileSampler, trackGeoms, trackPiece, bufferStop, makeScenery, station, makeTrain, textSprite, tunnelHill, tunnelPortal } from './models.js';
 import { fxTime, skyDome, waterMaterial, addOutlines, bean, starTexture, miniIsland, puffyCloud } from './fx.js';
 import { quality } from './quality.js';
-import { worldExtras, extraAnimator } from './scenery2.js';
+import { worldExtras, extraAnimator, drift } from './scenery2.js';
 
 export const RIM = 2;
+const POND_STYLE = { snow: 'ice', volcano: 'lava', candy: 'candy' };
 
 export const THEMES = {
   meadow: { sky: ['#6ec3f4', '#dff4ff'], ground: ['#86d462', '#78c856'], rim: ['#69b84b', '#62b046'], dirt: '#9a6a43', rock: '#7c6a5d', fog: '#d4efff', sun: '#fff1d6', sunI: 2.6, hemi: ['#d6f0ff', '#5d7d3c'], hemiI: 1.1, cloud: '#ffffff' },
-  autumn: { sky: ['#f5a26f', '#ffe9cf'], ground: ['#b8c46a', '#adba60'], rim: ['#9caa50', '#94a24a'], dirt: '#8e5a3a', rock: '#6f5a4e', fog: '#ffe3c4', sun: '#ffd9a8', sunI: 2.5, hemi: ['#ffe0c2', '#7a5a2c'], hemiI: 1.05, cloud: '#fff5ea' },
-  snow:   { sky: ['#8cb8e6', '#eef5ff'], ground: ['#f5f8fc', '#e9f0f8'], rim: ['#dce7f3', '#d3e0ee'], dirt: '#7d6e68', rock: '#5f6670', fog: '#e8f1fb', sun: '#f4f8ff', sunI: 2.2, hemi: ['#e6f0ff', '#8090a8'], hemiI: 1.15, cloud: '#ffffff' },
+  autumn: { drift: 'leaves', sky: ['#f5a26f', '#ffe9cf'], ground: ['#b8c46a', '#adba60'], rim: ['#9caa50', '#94a24a'], dirt: '#8e5a3a', rock: '#6f5a4e', fog: '#ffe3c4', sun: '#ffd9a8', sunI: 2.5, hemi: ['#ffe0c2', '#7a5a2c'], hemiI: 1.05, cloud: '#fff5ea' },
+  snow:   { drift: 'snow', sky: ['#8cb8e6', '#eef5ff'], ground: ['#f5f8fc', '#e9f0f8'], rim: ['#dce7f3', '#d3e0ee'], dirt: '#7d6e68', rock: '#5f6670', fog: '#e8f1fb', sun: '#f4f8ff', sunI: 2.2, hemi: ['#e6f0ff', '#8090a8'], hemiI: 1.15, cloud: '#ffffff' },
   desert: { sky: ['#ff9f6b', '#ffe6b5'], ground: ['#f0cd8c', '#e7c27d'], rim: ['#dcae67', '#d4a55f'], dirt: '#b3703d', rock: '#93583a', fog: '#ffe0b5', sun: '#ffe2b0', sunI: 2.8, hemi: ['#ffe8c8', '#9a6a3a'], hemiI: 1.0, cloud: '#fff8ee' },
   quarry: { sky: ['#9fb7c9', '#eef1f2'], ground: ['#c9c2a8', '#bfb89d'], rim: ['#aaa38a', '#a19a82'], dirt: '#857565', rock: '#6f6a64', fog: '#e7eaea', sun: '#fff4e0', sunI: 2.5, hemi: ['#eef2f5', '#6f6a5a'], hemiI: 1.1, cloud: '#ffffff' },
-  volcano: { sky: ['#5a3a6e', '#ff9e6b'], ground: ['#a8907f', '#9f8776'], rim: ['#7f6a60', '#776258'], dirt: '#4a3530', rock: '#3d3230', fog: '#c98a7a', sun: '#ffc39a', sunI: 2.6, hemi: ['#ffd0b5', '#4a2a2a'], hemiI: 1.0, cloud: '#e8d6d6' },
+  volcano: { drift: 'embers', sky: ['#5a3a6e', '#ff9e6b'], ground: ['#a8907f', '#9f8776'], rim: ['#7f6a60', '#776258'], dirt: '#4a3530', rock: '#3d3230', fog: '#c98a7a', sun: '#ffc39a', sunI: 2.6, hemi: ['#ffd0b5', '#4a2a2a'], hemiI: 1.0, cloud: '#e8d6d6' },
   city:   { sky: ['#5fa8f0', '#e3f1ff'], ground: ['#b4dc8c', '#a9d282'], rim: ['#b9b4ae', '#afaaa4'], dirt: '#7d7068', rock: '#6c6a70', fog: '#dcecfb', sun: '#fff3dc', sunI: 2.6, hemi: ['#e2f0ff', '#5f7050'], hemiI: 1.1, cloud: '#ffffff', hill: ['#6fae55', '#8a8378'] },
   mountain: { sky: ['#7aa9d8', '#eef5fb'], ground: ['#9acb72', '#90c169'], rim: ['#7fae5c', '#77a655'], dirt: '#6e5b4c', rock: '#6a6f74', fog: '#e4edf5', sun: '#fff6e6', sunI: 2.4, hemi: ['#e6f0fb', '#56704a'], hemiI: 1.15, cloud: '#ffffff', hill: ['#7f8a78', '#6a9a50'], snowcap: true },
   reef:   { sky: ['#0f6fae', '#8ee6ee'], skyLow: '#0a3f73', ground: ['#f2dfb0', '#ecd6a2'], rim: ['#e3cb93', '#dbc28a'], dirt: '#a8865a', rock: '#5d7380', fog: '#6cc8dc', sun: '#d8fbff', sunI: 2.1, hemi: ['#c4f6ff', '#2a6a7a'], hemiI: 1.3, cloud: '#ffffff', hill: ['#6f8fa0', '#f0dca8'], water: 'goo', noClouds: true, noIslands: true, extras: 'reef' },
@@ -82,7 +83,6 @@ export class Board {
     this.shake = 0;
     this.runs = [];
     this.puffs = [];
-    this.confetti = [];
     this.pieces = new Map();
     this.choices = [];
     this.build();
@@ -273,7 +273,8 @@ export class Board {
       obj.position.set(p.x + (big ? 0 : s.ox * CELL * 0.5), 0, p.z + (big ? 0 : s.oz * CELL * 0.5));
       obj.rotation.y = s.kind === 'house' || s.kind === 'windmill' ? Math.round(s.rot / (Math.PI / 2)) * (Math.PI / 2) * 0.25 : s.rot;
       obj.scale.setScalar((big ? 1.05 : s.scale) * 1.15);
-      if (obj.userData.water && Q.water) obj.userData.water.material = waterMaterial(T.water || 'water');
+      // frozen ponds in the snow, lava pools at the volcano, pink syrup in Candy Land (they were all blue water)
+      if (obj.userData.water && Q.water) obj.userData.water.material = waterMaterial(T.water || POND_STYLE[L.theme] || 'water');
       if (Q.outlines && Q.name === 'high' && s.kind !== 'flowers') addOutlines(obj);
       this.root.add(obj);
       // trees sway on the high tier only; on phones they are merged as still scenery (fewer draw calls)
@@ -301,6 +302,8 @@ export class Board {
     const R0 = Math.max(sx, sz) * 0.5;
     const nClouds = T.noClouds ? 0 : Q.clouds;
     if (T.extras) this.animators.push(...worldExtras(T.extras, this.scene, this.root, rnd, R0, Q));
+    // falling leaves, snow or rising embers in some worlds (not on the low tier)
+    if (T.drift && Q.name !== 'low') this.animators.push(...drift(T.drift, this.root, rnd, R0, Q));
     for (let i = 0; i < nClouds; i++) {
       const c = puffyCloud(T.cloud, rnd, Q.name === 'low' ? 1 : 2);
       const low = i % 2 === 0;
@@ -700,6 +703,10 @@ export class Board {
         if (!run.ghost) {
           this.burstConfetti(p.x, p.z);
           this.burstStars(p.x, 1.2, p.z, 40);
+          // a moment later, a second shower falls from high above the goal (reads on a small phone)
+          let later = this.time + 0.35;
+          const gx = p.x, gz = p.z;
+          this.animators.push((t) => { if (later > 0 && t > later) { this.burstConfetti(gx, gz, 4.5, 70); this.burstStars(gx, 3.5, gz, 24, 1.3); later = -1; } });
           Object.assign(this.mood, { start: 'cheer', goal: 'cheer', driver: 'cheer' });
           for (const b of this.folks.goal) b.userData.jump();
         }
@@ -800,54 +807,89 @@ export class Board {
     p.mesh.visible = true;
   }
 
-  burstConfetti(x, z) {
+  /** Lazily made instanced meshes: all confetti in one draw call, all sparkle stars in another. */
+  fxPools() {
+    if (this.pools) return this.pools;
+    const mk = (geo, mat, n) => {
+      const im = new THREE.InstancedMesh(geo, mat, n);
+      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      im.count = 0;
+      im.frustumCulled = false;
+      im.setColorAt(0, new THREE.Color());
+      this.root.add(im);
+      return im;
+    };
+    const conf = mk(new THREE.PlaneGeometry(0.24, 0.15), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), 220);
+    const star = mk(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: starTexture(), transparent: true, depthWrite: false }), 160);
+    this.pools = { conf, star, confs: [], stars: [] };
+    return this.pools;
+  }
+
+  burstConfetti(x, z, y = 1, n = 90) {
+    const P = this.fxPools();
     const colors = ['#ff5d5d', '#ffd23f', '#3fa9e0', '#6bd36b', '#c57bff', '#ff8c42'];
-    for (let i = 0; i < Math.round(90 * this.q.particles); i++) {
-      let c = this.confetti.find((q) => !q.alive);
-      if (!c) {
-        const m = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 0.09), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
-        c = { mesh: m };
-        this.confetti.push(c);
-        this.root.add(m);
-      }
-      c.alive = true;
-      c.life = 0;
-      c.mesh.material.color.set(colors[i % colors.length]);
-      c.mesh.position.set(x, 1, z);
+    for (let i = 0; i < Math.round(n * this.q.particles); i++) {
+      if (P.confs.length >= P.conf.instanceMatrix.count) break;
       const a = Math.random() * Math.PI * 2, sp = 1.5 + Math.random() * 3;
-      c.vel = new THREE.Vector3(Math.cos(a) * sp, 5 + Math.random() * 4, Math.sin(a) * sp);
-      c.spin = new THREE.Vector3(Math.random() * 10, Math.random() * 10, Math.random() * 10);
-      c.mesh.visible = true;
+      P.confs.push({
+        life: 0, color: new THREE.Color(colors[i % colors.length]),
+        pos: new THREE.Vector3(x, y, z), vel: new THREE.Vector3(Math.cos(a) * sp, 5 + Math.random() * 4, Math.sin(a) * sp),
+        rot: new THREE.Euler(Math.random() * 6, Math.random() * 6, Math.random() * 6), spin: new THREE.Vector3(Math.random() * 10, Math.random() * 10, Math.random() * 10),
+      });
     }
   }
 
   /** Golden twinkling stars that fly up and out (a win, a placed piece). */
   burstStars(x, y, z, count = 12, spread = 1) {
-    if (!this.stars) {
-      this.stars = [];
-      this.starMat = new THREE.SpriteMaterial({ map: starTexture(), color: '#fff3a8', transparent: true, depthWrite: false });
-    }
+    const P = this.fxPools();
     count = Math.max(4, Math.round(count * this.q.particles));
     const cols = ['#ffd23f', '#ffb020', '#ff7eb6', '#5fd3ff', '#ffe98a', '#b98bff'];
     for (let i = 0; i < count; i++) {
-      let p = this.stars.find((q) => !q.alive);
-      if (!p) {
-        if (this.stars.length > 120) return;
-        const sp = new THREE.Sprite(this.starMat.clone());
-        p = { sp };
-        this.stars.push(p);
-        this.root.add(sp);
-      }
-      p.alive = true;
-      p.life = 0;
-      p.max = 0.9 + Math.random() * 0.8;
-      p.size = (0.35 + Math.random() * 0.4) * (spread > 0.5 ? 1.5 : 1);
-      p.sp.material.color.set(cols[i % cols.length]);
-      p.sp.position.set(x, y, z);
+      if (P.stars.length >= P.star.instanceMatrix.count) break;
       const a = Math.random() * Math.PI * 2, v = (1 + Math.random() * 3) * spread;
-      p.vel = new THREE.Vector3(Math.cos(a) * v, (2 + Math.random() * 4) * spread, Math.sin(a) * v);
-      p.sp.visible = true;
+      P.stars.push({
+        life: 0, max: 0.9 + Math.random() * 0.8, size: (0.35 + Math.random() * 0.4) * (spread > 0.5 ? 1.5 : 1),
+        color: new THREE.Color(cols[i % cols.length]), pos: new THREE.Vector3(x, y, z),
+        vel: new THREE.Vector3(Math.cos(a) * v, (2 + Math.random() * 4) * spread, Math.sin(a) * v),
+      });
     }
+  }
+
+  /** Move the confetti and stars and write them into their instanced meshes. */
+  updateFxPools(dt) {
+    const P = this.pools;
+    if (!P || (!P.confs.length && !P.stars.length && !P.conf.count && !P.star.count)) return;
+    const m4 = this._m4 || (this._m4 = new THREE.Matrix4()), q = this._q || (this._q = new THREE.Quaternion()), sc = this._sc || (this._sc = new THREE.Vector3());
+    P.confs = P.confs.filter((c) => (c.life += dt) < 3.5 && c.pos.y > 0);
+    P.confs.forEach((c, i) => {
+      c.vel.y -= 9 * dt;
+      c.vel.multiplyScalar(1 - dt * 1.2);
+      c.pos.addScaledVector(c.vel, dt);
+      c.rot.x += c.spin.x * dt; c.rot.y += c.spin.y * dt; c.rot.z += c.spin.z * dt;
+      P.conf.setMatrixAt(i, m4.compose(c.pos, q.setFromEuler(c.rot), sc.set(1, 1, 1)));
+      P.conf.setColorAt(i, c.color);
+    });
+    P.conf.count = P.confs.length;
+    P.conf.instanceMatrix.needsUpdate = true;
+    if (P.conf.instanceColor) P.conf.instanceColor.needsUpdate = true;
+    // stars face the camera, twinkle, and fade out by shrinking and darkening
+    const camQ = this.camera.quaternion, roll = this._roll || (this._roll = new THREE.Quaternion()), fwd = this._fwd || (this._fwd = new THREE.Vector3(0, 0, 1));
+    P.stars = P.stars.filter((p) => (p.life += dt) < p.max);
+    const col = this._col || (this._col = new THREE.Color());
+    P.stars.forEach((p, i) => {
+      const k = p.life / p.max;
+      p.vel.y -= 4 * dt;
+      p.vel.multiplyScalar(1 - dt * 1.4);
+      p.pos.addScaledVector(p.vel, dt);
+      const tw = 0.75 + 0.25 * Math.sin(p.life * 30 + p.max * 10);
+      const size = Math.max(0.001, p.size * Math.sin(Math.min(1, k * 4) * Math.PI / 2) * tw * (1 - k * 0.5) * (1 - k * k * 0.6));
+      q.copy(camQ).multiply(roll.setFromAxisAngle(fwd, p.life * 2));
+      P.star.setMatrixAt(i, m4.compose(p.pos, q, sc.set(size, size, size)));
+      P.star.setColorAt(i, col.copy(p.color).lerp(new THREE.Color('#ffffff'), 0.15));
+    });
+    P.star.count = P.stars.length;
+    P.star.instanceMatrix.needsUpdate = true;
+    if (P.star.instanceColor) P.star.instanceColor.needsUpdate = true;
   }
 
   // ---------- frame ----------
@@ -855,19 +897,7 @@ export class Board {
     this.time += dt;
     const t = this.time;
     fxTime.value = t;
-    if (this.stars) for (const p of this.stars) {
-      if (!p.alive) continue;
-      p.life += dt;
-      const k = p.life / p.max;
-      if (k >= 1) { p.alive = false; p.sp.visible = false; continue; }
-      p.vel.y -= 4 * dt;
-      p.vel.multiplyScalar(1 - dt * 1.4);
-      p.sp.position.addScaledVector(p.vel, dt);
-      const tw = 0.75 + 0.25 * Math.sin(p.life * 30 + p.max * 10);
-      p.sp.scale.setScalar(p.size * Math.sin(Math.min(1, k * 4) * Math.PI / 2) * tw * (1 - k * 0.5));
-      p.sp.material.opacity = 1 - k * k;
-      p.sp.material.rotation = p.life * 2;
-    }
+    this.updateFxPools(dt);
     if (this.train.driver) this.train.driver.userData.anim(t, dt, this.mood.driver);
     if (this.traps) {
       this.traps.mat.opacity = 0.35 + 0.3 * Math.abs(Math.sin(t * 6));
@@ -887,16 +917,6 @@ export class Board {
       p.mesh.scale.setScalar(p.size * (0.6 + k * 2.2));
       p.mesh.material.opacity = 0.85 * (1 - k);
     }
-    for (const c of this.confetti) {
-      if (!c.alive) continue;
-      c.life += dt;
-      if (c.life > 3.5 || c.mesh.position.y < 0) { c.alive = false; c.mesh.visible = false; continue; }
-      c.vel.y -= 9 * dt;
-      c.vel.multiplyScalar(1 - dt * 1.2);
-      c.mesh.position.addScaledVector(c.vel, dt);
-      c.mesh.rotation.x += c.spin.x * dt; c.mesh.rotation.y += c.spin.y * dt; c.mesh.rotation.z += c.spin.z * dt;
-    }
-
     for (const piece of this.piecesGroup.children) {
       const k = Math.min(1, (t - piece.userData.born) / 0.35);
       const s = k < 1 ? 1 + Math.sin(k * Math.PI) * 0.25 - (1 - k) * 0.9 : 1;

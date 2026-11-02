@@ -100,6 +100,13 @@ Screenshots taken with headless Chromium (Playwright) at 390×844, 844×390 and 
 - Performance: windmills are merged (tower in one go, the sails inside their turning hub), so the extra detail costs nothing: level 1 on medium went from 365 to 352 drawn meshes.
 - New content: two new engines in the Garage, 🚋 Tram (🪙 150: boxy, window band, pantograph, no steam) and 🚄 Bullet (earned with 100 stars: long smooth nose, windscreen, sleek matching coaches). All three engines share the blinking face. Saves gain `owned.engines` / `skin.engine` (old saves get Steam; unit-tested).
 
+### Round 4 (fourth night): phone flows, lighter celebrations, weather
+- Scripted more phone flows at 390×844 and 844×390 (every menu screen, a crash, the level-complete window, a night level, Rush). Fixed: on a landscape phone the crash window covered a "New sticker" pop-up that appeared at the same moment (half hidden behind it). Reward pop-ups (stickers, missions) now wait while a window is open and show when it closes; passing hints are not replayed.
+- Bug: the animated water shader has ice, lava and candy styles, but no world asked for them, so on medium/high quality frozen ponds, lava pools and candy ponds were all blue water (low quality, without the shader, was right). Fixed, with a smoke test.
+- Performance: confetti and sparkle stars were one mesh/sprite each (up to ~130 extra draw calls at the moment of winning). They are two instanced meshes now: a win adds ~7 draw calls. Measured on medium (390×844, 3× screen, DPR capped at 1.5): level 1 ≈ 350 calls idle and driving, 357 at the win; level 115 ≈ 402–412. `__rq.renderInfo` shows the live numbers.
+- 3D: bigger confetti and a second shower of confetti and stars from high above the goal, so the win reads on a phone.
+- New: weather drifting over the board (not on low quality): maple leaves in Maple Hills, snowflakes in Snowy Peaks, embers rising at Lava Ridge (Blossom Garden's petals now use the same one-draw-call code). Two new stickers: 🚋 Ding ding! (buy the Tram) and 🚉 Engine shed (have all three engines): 50 stickers.
+
 ## Notes for Joe (roadmap work kept apart from this branch)
 This branch (`overnight-upgrade`) has Phase 1 of the roadmap (sticker book, Rush; PR #7) plus tonight's work. It does **not** have:
 - **Phase 2** on local branch `phase2` (`b56aa21`, not pushed): switches, rivers, cows + whistle, night levels (levels 91–130), boss levels with two trains, engine shed, player cards, drone view, tilt, rumble, break reminder, ghost race, weekly cup, move to a new phone. Unit-tested after merging; the full browser pass was not finished.

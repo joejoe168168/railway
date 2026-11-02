@@ -132,6 +132,8 @@ let modalButtons = [];
 let modalTimer = null;
 function showModal(html, buttons = [], { auto } = {}) {
   clearTimeout(modalTimer);
+  // pop-ups already on screen would end up behind the window: show them again once it closes
+  for (const box of [...$('#toast').children]) if (box.args) { if (heldToasts.length < 4) heldToasts.push(box.args); box.remove(); }
   $('#modal-body').innerHTML = html;
   const box = $('#modal-btns');
   box.innerHTML = '';
@@ -158,14 +160,23 @@ function showModal(html, buttons = [], { auto } = {}) {
     tick();
   }
 }
-function hideModal() { clearTimeout(modalTimer); $('#modal').hidden = true; modalButtons = []; }
+function hideModal() {
+  clearTimeout(modalTimer); $('#modal').hidden = true; modalButtons = [];
+  heldToasts.splice(0).forEach((a, i) => setTimeout(() => toast(...a), 300 + i * 900));
+}
 const modalOpen = () => !$('#modal').hidden;
 
-function toast(title, sub = '', cls = '', { life = 1.8, x = null } = {}) {
+// While a window (modal) is open, pop-ups wait and show when it closes: behind the window they
+// were half hidden (a crash sticker under the crash window on a landscape phone).
+const heldToasts = [];
+// Only rewards (stickers, missions) are held; passing hints are not worth showing late.
+function toast(title, sub = '', cls = '', { life = 1.8, x = null, hold = false } = {}) {
+  if (hold && x === null && !$('#modal').hidden) { if (heldToasts.length < 4) heldToasts.push([title, sub, cls, { life, hold }]); return; }
   const box = document.createElement('div');
   box.className = 'toast ' + cls;
   box.style.setProperty('--life', life + 's');
   box.innerHTML = esc(title) + (sub ? `<small>${esc(sub)}</small>` : '');
+  if (hold) box.args = [title, sub, cls, { life, hold }];
   let host = $('#toast');
   if (x !== null) {
     host = document.createElement('div');
@@ -1673,7 +1684,7 @@ function noteEvent(ev, data) {
   if (done.bonus) pops.push(['🏆 All missions done!', `+🪙 ${done.bonus}`]);
   if (got.length > 2) pops.push([`🏅 ${got.length} new stickers! ${got.map((k) => k.icon).join('')}`, `+🪙${got.length * STICKER_COINS} · see them in the Sticker book`]);
   else for (const k of got) pops.push([`🏅 New sticker: ${k.icon} ${k.name}`, `${k.how} · +🪙${STICKER_COINS}`]);
-  pops.forEach(([t, sub], i) => setTimeout(() => toast(t, sub, 'good', { life: 3 }), i * 900));
+  pops.forEach(([t, sub], i) => setTimeout(() => toast(t, sub, 'good', { life: 3, hold: true }), i * 900));
 }
 const missionLines = (done) => done.map((m) => `<p class="mission-done">🎯 Mission done: ${esc(m.text)} <b>+🪙${m.coins} +1 ${m.gadget.icon}</b></p>`).join('')
   + (done.bonus ? `<p class="mission-done">🏆 All 3 missions done! <b>+🪙${done.bonus}</b></p>` : '');
@@ -2089,7 +2100,7 @@ window.__rq = {
     return [v.rect.x + ((p.x + 1) / 2) * v.rect.w, v.rect.y + ((1 - p.y) / 2) * v.rect.h];
   },
   startLocal(n = 2) { localCfg.n = n; startLocalRound(); },
-  set timeScale(k) { timeScale = k; }, quality, get game() { return game; }, get views() { return views; }, action, startSingle, startRush, get voice() { return voice; }, engines, save, persist, show };
+  set timeScale(k) { timeScale = k; }, quality, get renderInfo() { return { ...renderer.info.render, dpr: renderer.getPixelRatio() }; }, get game() { return game; }, get views() { return views; }, action, startSingle, startRush, get voice() { return voice; }, engines, save, persist, show };
 
 // No pinch-zoom or double-tap zoom on phones (iOS ignores user-scalable=no).
 for (const ev of ['gesturestart', 'gesturechange']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });

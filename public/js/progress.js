@@ -246,6 +246,8 @@ export const STICKER_GROUPS = [
     { id: 'piggy', icon: '🐷', name: 'Piggy bank', how: 'Have 500 coins at once', check: (s) => s.coins >= 500 },
     { id: 'painter', icon: '🎨', name: 'Painter', how: 'Buy a new paint or pattern', check: (s) => s.owned.paints.length > 4 || s.owned.patterns.length > 1 },
     { id: 'turbo', icon: '🏎️', name: 'Top speed', how: 'Fit the Turbo engine at full power', check: (s) => (s.addons.turbo || 0) >= 3 },
+    { id: 'tram', icon: '🚋', name: 'Ding ding!', how: 'Buy the Tram in the Garage', check: (s) => (s.owned.engines || []).includes('tram') },
+    { id: 'engines', icon: '🚉', name: 'Engine shed', how: 'Have all three engines', check: (s) => ENGINES.every((e) => hasEngine(s, e.id)) },
   ]],
   ['🧰 Gadgets & voice', [
     { id: 'gadget', icon: '🧰', name: 'Gadgeteer', how: 'Use a gadget', ev: 'gadget' },
