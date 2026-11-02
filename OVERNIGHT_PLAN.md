@@ -68,3 +68,4 @@ Screenshots taken with headless Chromium (Playwright) at 390×844, 844×390 and 
 - Round 6: checked turning the phone mid-level (portrait → landscape → portrait): the pieces, the level and the layout all survive, and the camera matches a fresh landscape start. Added this as a smoke test (14 tests).
 - Round 7: Lava Ridge ground is a lighter warm ash, so the brown track stands out (it was brown on dark brown, hard to follow, worst at sunset).
 - Round 8: on a landscape phone the level-complete window was taller than the screen (the Levels button was cut off). Result and crash windows are compact there now, with the buttons in one row (46 px tall), and scroll if ever needed.
+- Round 9: checked the check-in and repair windows on phones (both fit). On a portrait phone the seven check-in days wrapped unevenly; they are even one-line boxes now.

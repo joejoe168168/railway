@@ -515,3 +515,9 @@ body.land-short .tb-right { gap: 6px; }
   .modal-btns { margin-top: 10px; gap: 8px; flex-wrap: nowrap; }
   .modal-btns .big-btn { font-size: 16px; min-width: 0; padding: 12px 10px; min-height: 46px; }
 }
+/* narrow phones: the seven check-in days stay even (coin above the number in every box) */
+@media (max-width: 480px) {
+  .checkin { gap: 4px; }
+  .checkin div { padding: 6px 1px; font-size: 11px; white-space: nowrap; }
+  .checkin div b { font-size: 13px; display: flex; flex-direction: column; align-items: center; line-height: 1.15; }
+}
