@@ -19,7 +19,8 @@ Requires Node 18 or newer. `npm install` also copies three.js and the offline vo
 
 | Mode | What it is |
 |---|---|
-| **Adventure** | 90 levels in 9 worlds: 🌳 Green Valley (1 missing piece), 🍁 Maple Hills (2), ❄️ Snowy Peaks (3), 🌵 Sunny Canyon (4–5), 🪨 Stone Quarry (3–4, stone traps), 🌋 Lava Ridge (5–6, long lures), 🏙️ Junction City (3–4, crossings), ⛰️ Misty Mountains (4, tunnels), 🍭 Candy Land (5–6, everything). |
+| **Adventure** | 110 levels in 11 worlds: 🌳 Green Valley (1 missing piece), 🍁 Maple Hills (2), ❄️ Snowy Peaks (3), 🌵 Sunny Canyon (4–5), 🪨 Stone Quarry (3–4, stone traps), 🌋 Lava Ridge (5–6, long lures), 🏙️ Junction City (3–4, crossings), ⛰️ Misty Mountains (4, tunnels), 🍭 Candy Land (5–6, everything), 🐠 Coral Reef (3–4, sea caves), 🚀 Star Station (4–5, crossings and craters). |
+| **🧭 Today's Trip** | Three new puzzles every day, picked for how well you play: a clean, quick win makes the next trip a little harder, crashes and hints make it easier, so it settles where you win most of the time. Each stop is in a different world, at day, sunset and night. 🪙 15 per stop and 🪙 40 for finishing all three. |
 | **Quick Play** | A random puzzle at Easy, Moderate, Hard, Expert, Tricky, Master, Junction, Tunnels or Ultimate. |
 | **⏱️ Rush** | In Quick Play: 2 minutes to solve as many puzzles as you can. They get harder as you go (Easy → Ultimate). The clock stops while the train drives; a crash costs 5 seconds and a hint 10. Your train takes no damage. Has its own ranking. |
 | **Daily Challenge** | The same puzzle for everyone today, with its own ranking. It gets harder towards the weekend. |
@@ -45,7 +46,7 @@ Turn it on in Adventure, Quick Play, Same Computer or an online room. The map is
 
 - **Stars:** every level has a par time shown at the top (`★★★ ≤ 16s`). Finish within it for 3 stars, within 1.6× for 2 stars. Each crash or hint also costs a star. Par = thinking time per missing piece + the time the train needs to drive the route.
 - **🪙 Coins** for winning (more for new stars), the Daily Challenge, and the **daily check-in** (10 → 80 coins over a 7-day streak).
-- **🎨 Garage:** 10 paints and 11 patterns for your train. Some are bought; 🌈 Rainbow (7-day streak), 🌌 Galaxy (60 stars), 🍬 Candy (150 stars) and 🥇 Gold (finish all 90 levels) are earned. Try anything on before buying.
+- **🎨 Garage:** 10 paints and 11 patterns for your train. Some are bought; 🌈 Rainbow (7-day streak), 🌌 Galaxy (60 stars), 🍬 Candy (150 stars) and 🥇 Gold (finish every Adventure level) are earned. Try anything on before buying.
 - **Add-ons** (single player only, so races stay fair): ⚡ Turbo engine (3 levels, faster train), 🛡️ Strong frame (8 crashes before a repair), 🧲 Bumper (one crash costs nothing), 🔦 Hint lamp (3 free hints).
 - **🔧 Repairs:** each crash damages your train (5 crashes, or 8 with the Strong frame). When it's broken, do a free **repair job** (an easy track) or pay 25 coins. A perfect 3-star run fixes one point of damage.
 
@@ -89,6 +90,8 @@ Fastest times per Adventure level, for today's Daily Challenge, the most puzzles
 
 Extra keys: `H` hint (solo), `C` clear, `M` microphone, `Esc` pause.
 
+**Touch:** tap the big ↰ ⬆ ↱ buttons, tap a placed piece on the board to change it, or **swipe**: press on the glowing gap and drag towards the tile the track should go to. One long swipe along the route can fill several gaps. On the first Adventure levels a cartoon hand shows the swipe and the GO button, for children who can't read yet.
+
 **Left and right are from the train driver's point of view.** When the train is coming towards you, its left is your right. The yellow arrow on the next missing piece shows which way the train is heading.
 
 ### Voice commands
@@ -111,6 +114,10 @@ The microphone needs `localhost` or `https://`. Browsers block it on plain `http
 ### On a phone
 
 Open the game's https address and tap **📲 Add to Home Screen** on the title screen (iPhone: Share ⬆️ → *Add to Home Screen*). It then opens full screen like an app and works without internet (including Offline voice, once downloaded).
+
+The game is laid out for phones held either way: in portrait the board sits above the control panel, in landscape the panel docks at the side so the board keeps the full height, and turning the phone mid-level keeps your pieces. Split-screen races stack in rows in portrait. Every button is at least about 44 px to tap.
+
+**Graphics** (Settings): *Auto* picks High, Medium or Low for the device and steps down by itself if the game runs slowly. Medium and Low use a lower resolution, smaller shadows and fewer clouds; on Low there are no cartoon outlines and no animated water. On Medium and Low, still scenery (and trees, kelp and aliens, which then stand still) is merged into a few meshes so phones have far fewer things to draw.
 
 ## Playing online with friends
 
