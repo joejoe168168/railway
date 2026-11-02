@@ -111,3 +111,17 @@ test('portrait phone: every menu card fits the screen width', { timeout: 120000 
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('daily check-in pops up on the title screen, but never over a level started quickly', { timeout: 120000 }, async () => {
+  // on the title: the check-in appears by itself
+  let { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
+  await page.waitForFunction(() => /Daily check-in/.test(document.querySelector('#modal:not([hidden])')?.innerText || ''), null, { timeout: 15000 });
+  await ctx.close();
+  // Play pressed straight away: no pop-up during the level; it waits for the title
+  ({ ctx, page, errors } = await open({ width: 390, height: 844 }, true));
+  await page.evaluate(() => window.__rq.startSingle({ campaign: 1 }));
+  await page.waitForTimeout(2500);
+  assert.equal(await page.evaluate(() => !!document.querySelector('#modal:not([hidden])') && /Daily check-in/.test(document.querySelector('#modal').innerText)), false);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

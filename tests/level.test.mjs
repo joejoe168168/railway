@@ -92,3 +92,19 @@ test("adaptive skill and Today's Trip", async () => {
     assert.equal(l.theme, st.theme);
   }
 });
+
+test('online rooms accept every difficulty the game offers (Reef and Space were missing)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../rooms.js', import.meta.url), 'utf8');
+  const list = src.match(/\[([^\]]*)\]\.includes\(m\.difficulty\)/)[1];
+  for (const d of Object.keys(DIFFICULTY)) assert.ok(list.includes(`'${d}'`), `rooms.js does not accept '${d}'`);
+  const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  for (const d of Object.keys(DIFFICULTY)) assert.ok(html.includes(`<option value="${d}"`), `lobby has no '${d}' option`);
+});
+
+test('old campaign levels never change when worlds are added (levels 1–110 keep their seeds and themes)', () => {
+  assert.equal(campaignParams(101).theme, 'space');
+  assert.equal(campaignParams(110).theme, 'space');
+  assert.equal(campaignParams(111).theme, 'garden');
+  assert.equal(campaignParams(91).seed, 7919 * 91 + 12345);
+});

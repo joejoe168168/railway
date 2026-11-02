@@ -19,9 +19,9 @@ Requires Node 18 or newer. `npm install` also copies three.js and the offline vo
 
 | Mode | What it is |
 |---|---|
-| **Adventure** | 110 levels in 11 worlds: 🌳 Green Valley (1 missing piece), 🍁 Maple Hills (2), ❄️ Snowy Peaks (3), 🌵 Sunny Canyon (4–5), 🪨 Stone Quarry (3–4, stone traps), 🌋 Lava Ridge (5–6, long lures), 🏙️ Junction City (3–4, crossings), ⛰️ Misty Mountains (4, tunnels), 🍭 Candy Land (5–6, everything), 🐠 Coral Reef (3–4, sea caves), 🚀 Star Station (4–5, crossings and craters). |
+| **Adventure** | 120 levels in 12 worlds: 🌳 Green Valley (1 missing piece), 🍁 Maple Hills (2), ❄️ Snowy Peaks (3), 🌵 Sunny Canyon (4–5), 🪨 Stone Quarry (3–4, stone traps), 🌋 Lava Ridge (5–6, long lures), 🏙️ Junction City (3–4, crossings), ⛰️ Misty Mountains (4, tunnels), 🍭 Candy Land (5–6, everything), 🐠 Coral Reef (3–4, sea caves), 🚀 Star Station (4–5, crossings and craters), 🌸 Blossom Garden (4–5, crossings and bamboo hills: peach blossoms, red lanterns, koi ponds). |
 | **🧭 Today's Trip** | Three new puzzles every day, picked for how well you play: a clean, quick win makes the next trip a little harder, crashes and hints make it easier, so it settles where you win most of the time. Each stop is in a different world, at day, sunset and night. 🪙 15 per stop and 🪙 40 for finishing all three. |
-| **Quick Play** | A random puzzle at Easy, Moderate, Hard, Expert, Tricky, Master, Junction, Tunnels or Ultimate. |
+| **Quick Play** | A random puzzle at Easy, Moderate, Hard, Expert, Tricky, Master, Junction, Tunnels, Reef, Space, Garden or Ultimate. |
 | **⏱️ Rush** | In Quick Play: 2 minutes to solve as many puzzles as you can. They get harder as you go (Easy → Ultimate). The clock stops while the train drives; a crash costs 5 seconds and a hint 10. Your train takes no damage. Has its own ranking. |
 | **Daily Challenge** | The same puzzle for everyone today, with its own ranking. It gets harder towards the weekend. |
 | **Same Computer** | 2–3 players race on split screen. Everyone gets the same puzzle, and the first train home wins the round. |

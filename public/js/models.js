@@ -228,7 +228,7 @@ function house(theme, rnd) {
 
 function rock(theme, rnd) {
   const g = new THREE.Group();
-  const col = { desert: '#c98a5a', snow: '#9aa6b2', quarry: '#a8a196', volcano: '#4a3f3c', mountain: '#8b9096', candy: '#7b4a35', reef: '#7d8e99', space: '#8f86ab' }[theme] || '#9a9a9a';
+  const col = { desert: '#c98a5a', snow: '#9aa6b2', quarry: '#a8a196', volcano: '#4a3f3c', mountain: '#8b9096', candy: '#7b4a35', reef: '#7d8e99', space: '#8f86ab', garden: '#9a9086' }[theme] || '#9a9a9a';
   const a = mesh(new THREE.DodecahedronGeometry(0.32, 0), mat(col), 0, 0.2, 0);
   a.scale.set(1.2, 0.8, 1);
   a.rotation.set(rnd, rnd * 3, 0);
@@ -512,6 +512,8 @@ export function tunnelHill(theme, [side, top], snowcap, rnd) {
         g.add(sp);
       }
       if (r < 0.5) deco = lollipop(rnd());
+    } else if (theme === 'garden') {
+      if (r < 0.8) deco = EXTRA_SCENERY.bamboo(rnd()); // bamboo hills
     } else if (theme !== 'space') {
       if (r < 0.7) deco = pine(false, rnd());
     } else {
@@ -574,6 +576,7 @@ const FOLIAGE = {
   candy: [['#ff8fc8', '#ffc2e2', '#ff5fa2'], ['#9be7c4', '#c8f5df', '#6fd3a7']],
   reef: [['#3fae5a', '#5fc47a', '#2f9a6a']],
   space: [['#8a7fb0', '#a99fc4', '#6f6496']],
+  garden: [['#ffb7d5', '#ffc9df', '#ff9cc4']],
 };
 
 export function makeScenery(kind, theme, rnd) {
@@ -789,10 +792,32 @@ export function makeTrain(color, { ghost = false, skin = null, driver = false } 
   for (const z of [-0.335, 0.335]) part(new THREE.BoxGeometry(0.24, 0.2, 0.02), m('#bfe6ff', { emissive: '#ffe9a8', emissiveIntensity: 0.3 }), -0.45, 0.85, z, lb);
   const lamp = part(new THREE.SphereGeometry(0.08, 8, 6), m('#fff6c2', { emissive: '#ffe680', emissiveIntensity: 1.2 }), 0.74, 0.88, 0, lb);
   lamp.castShadow = false;
-  const catcher = part(new THREE.ConeGeometry(0.33, 0.3, 4), m('#d63c32'), 0.82, 0.3, 0, lb);
+  // cow-catcher: low, so it doesn't cover the smile
+  const catcher = part(new THREE.ConeGeometry(0.33, 0.3, 4), m('#d63c32'), 0.82, 0.23, 0, lb);
   catcher.rotation.set(0, 0, -Math.PI / 2);
-  catcher.scale.set(1, 1, 0.6);
+  catcher.scale.set(0.55, 1, 0.75);
   addWheels(lb, [-0.45, 0.0, 0.45], 0.16);
+  // a friendly face on the smokebox: big shiny eyes (they blink), rosy cheeks and a smile
+  const face = new THREE.Group();
+  face.position.set(0.735, 0.64, 0);
+  lb.add(face);
+  const eyes = new THREE.Group();
+  face.add(eyes);
+  const white = m('#ffffff', { roughness: 0.3, metalness: 0 }), pupilM = m('#1d1b2a', { roughness: 0.2, metalness: 0 });
+  const cheekM = m('#ff7fa3', { roughness: 0.8, metalness: 0 }), mouthM = m('#3a1f2a', { roughness: 0.6, metalness: 0 });
+  for (const z of [-0.105, 0.105]) {
+    const e = part(new THREE.SphereGeometry(0.085, 12, 10), white, 0, 0.05, z, eyes);
+    e.scale.set(0.35, 1.15, 1);
+    const pu = part(new THREE.SphereGeometry(0.05, 10, 8), pupilM, 0.026, 0.035, z * 0.92, eyes);
+    pu.scale.set(0.4, 1.1, 1);
+    part(new THREE.SphereGeometry(0.016, 6, 5), white, 0.045, 0.065, z * 0.92 - 0.015, eyes);
+    const ch = part(new THREE.SphereGeometry(0.042, 8, 6), cheekM, -0.005, -0.075, z * 1.75, face);
+    ch.scale.set(0.3, 0.7, 1);
+  }
+  const smile = part(new THREE.TorusGeometry(0.06, 0.013, 6, 12, Math.PI), mouthM, 0.008, -0.07, 0, face);
+  smile.rotation.set(0, Math.PI / 2, Math.PI);
+  face.traverse((o) => { o.castShadow = false; o.userData.noOutline = true; });
+  loco.userData.eyes = eyes;
   loco.userData.chimney = new THREE.Vector3(0.52, 1.25, 0);
   loco.userData.body = lb;
   // the driver leans out of the cab window
@@ -811,10 +836,11 @@ export function makeTrain(color, { ghost = false, skin = null, driver = false } 
   part(new THREE.BoxGeometry(1.1, 0.12, 0.6), dark, 0, 0.28, 0, c1b);
   part(new THREE.BoxGeometry(1.02, 0.5, 0.66), paint.map ? body : m(light), 0, 0.6, 0, c1b);
   part(new THREE.BoxGeometry(1.04, 0.1, 0.68), body, 0, 0.42, 0, c1b);
-  const roof = part(new THREE.CylinderGeometry(0.4, 0.4, 1.08, 12, 1, false, 0, Math.PI), body, 0, 0.78, 0, c1b);
+  // arched roof along the length of the coach (a half cylinder lying on its side, flattened)
+  const roof = part(new THREE.CylinderGeometry(0.38, 0.38, 1.1, 14, 1, false, 0, Math.PI), body, 0, 0.84, 0, c1b);
   roof.rotation.z = Math.PI / 2;
-  roof.rotation.y = Math.PI / 2;
-  roof.scale.set(1, 1, 0.35);
+  roof.scale.set(0.42, 1, 1);
+  part(new THREE.BoxGeometry(1.12, 0.05, 0.74), dark, 0, 0.85, 0, c1b); // eaves
   for (const x of [-0.3, 0, 0.3]) for (const z of [-0.335, 0.335]) part(new THREE.BoxGeometry(0.18, 0.18, 0.02), m('#bfe6ff', { emissive: '#ffe9a8', emissiveIntensity: 0.3 }), x, 0.66, z, c1b);
   addWheels(c1b, [-0.32, 0.32], 0.13);
   car1.userData.body = c1b;

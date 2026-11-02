@@ -59,7 +59,10 @@ const watchFps = fpsWatch({
   },
 });
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// Soft shadows cost several texture reads per pixel; the low tier uses the plain filter.
+renderer.shadowMap.type = quality.tier === 'low' ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+// Shadow maps are redrawn by hand (see frame()): every frame on high, every other frame on phones.
+renderer.shadowMap.autoUpdate = false;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -109,7 +112,7 @@ let online = null; // { code, hostId, players, difficulty, rounds, state, opp: {
 const SCREENS = ['title', 'levels', 'quick', 'local', 'online', 'lobby', 'settings', 'help', 'garage', 'ranks', 'stickers'];
 function show(name) {
   for (const s of SCREENS) $('#scr-' + s).hidden = s !== name;
-  if (name === 'title') { renderWallet(); renderPlay(); }
+  if (name === 'title') { renderWallet(); renderPlay(); if (checkInDue(save)) setTimeout(checkInModal, 600); }
   if (name === 'garage') renderGarage();
   if (name === 'ranks') renderRanks();
   if (name === 'stickers') renderStickers();
@@ -264,8 +267,9 @@ function layout() {
       // A tall free area (phone portrait) is limited by its width: look down more steeply so the
       // near edge widens less and the board can come closer, filling more of the screen.
       const freeW = v.rect.w - m.left - m.right, freeH = v.rect.h - m.top - m.bottom;
-      const elevation = n === 1 ? (freeH > freeW * 1.15 ? 64 : 52) : rows ? 42 : 58;
-      v.board.frame(v.rect.w / v.rect.h, { ...m, height: v.rect.h, elevation, tight: freeW < 700 });
+      const tall = n === 1 && freeH > freeW * 1.15;
+      const elevation = n === 1 ? (tall ? 64 : 52) : rows ? 42 : 58;
+      v.board.frame(v.rect.w / v.rect.h, { ...m, height: v.rect.h, elevation, tight: freeW < 700, valign: tall ? 'bottom' : 'middle' });
       if (v.controls) {
         v.controls.target.copy(v.board.camTarget);
         v.controls.minDistance = v.board.camDist * 0.45;
@@ -1573,28 +1577,37 @@ function coachTick(now) {
 let last = performance.now();
 const camSaved = { p: new THREE.Vector3(), q: new THREE.Quaternion() }, camSph = new THREE.Spherical(), tmpCam = new THREE.Vector3();
 let timeScale = 1; // tests run the world faster (software rendering is slow)
+let frameNo = 0, prevFrozen = null;
 function frame(now) {
   requestAnimationFrame(frame);
   const raw = now - last;
   const dt = Math.min(0.05, raw / 1000);
   last = now;
   watchFps(raw);
+  frameNo++;
+  // Behind the menus the background diorama runs at 30 fps: it is mostly covered, and phones
+  // stay cooler. Skipping every GL call keeps the last picture on the canvas.
+  const menuSkip = !game && frameNo % 2 === 1 && quality.tier !== 'high';
+  const shadowNow = quality.tier === 'high' || frameNo % 2 === 0;
   // Time freeze gadget: the clock stands still
   const frozen = game?.freezeUntil > now;
   if (frozen) game.startTime += raw;
-  $('#tb-timer').classList.toggle('frozen', !!frozen);
+  if (frozen !== prevFrozen) { prevFrozen = frozen; $('#tb-timer').classList.toggle('frozen', !!frozen); }
   pollGamepads();
   coachTick(now);
   const H = window.innerHeight;
-  renderer.setScissorTest(false);
-  renderer.setClearColor('#ffffff', 1);
-  renderer.clear();
-  renderer.setScissorTest(true);
+  if (!menuSkip) {
+    renderer.setScissorTest(false);
+    renderer.setClearColor('#ffffff', 1);
+    renderer.clear();
+    renderer.setScissorTest(true);
+  }
   for (const v of views) {
     if (!v.rect) continue;
     for (let k = 0; k < timeScale; k++) v.board.update(dt);
     v.onFrame?.(dt);
     v.controls?.update();
+    if (menuSkip) continue;
     const { x, y, w, h } = v.rect;
     renderer.setViewport(x, H - y - h, w, h);
     renderer.setScissor(x, H - y - h, w, h);
@@ -1615,6 +1628,7 @@ function frame(now) {
       cam.lookAt(tgt);
     }
     if (sh > 0) cam.position.add(tmpCam.set((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh, 0));
+    renderer.shadowMap.needsUpdate = shadowNow || v.board.time < 0.1; // each board has its own sun
     renderer.render(v.board.scene, cam);
     if (moved) { cam.position.copy(camSaved.p); cam.quaternion.copy(camSaved.q); }
   }
@@ -1624,7 +1638,8 @@ function frame(now) {
     if (p.state !== 'won') {
       const t = (now - game.startTime) / 1000;
       const el = $('#tb-timer');
-      el.textContent = (frozen ? '🧊 ' : '⏱ ') + t.toFixed(1);
+      const txt = (frozen ? '🧊 ' : '⏱ ') + t.toFixed(1);
+      if (el.textContent !== txt) el.textContent = txt; // a DOM write only when the tenth changes
       if (game.par) {
         const { par3, par2 } = game.par;
         el.classList.toggle('late', t > par3 && t <= par2);
@@ -1709,6 +1724,8 @@ $('#btn-play').addEventListener('click', () => { sfx.click(); unlockAudio(); sta
 $('#btn-daily').addEventListener('click', () => { sfx.click(); unlockAudio(); startSingle({ daily: dailyChallenge() }); });
 
 function checkInModal() {
+  // Never over a level or another pop-up (a quick tap on Play beat the timer): it waits for the title.
+  if (game || modalOpen() || $('#scr-title').hidden) return;
   const r = checkIn(save);
   if (!r) return;
   persist();
@@ -2010,7 +2027,7 @@ startDemo();
 show('title');
 const roomParam = new URLSearchParams(location.search).get('room');
 if (roomParam) { show('online'); $('#online-code').value = roomParam.toUpperCase().slice(0, 4); }
-else if (checkInDue(save)) setTimeout(checkInModal, 700);
+// (the daily check-in is scheduled by show('title') above)
 // Stickers for things done before the sticker book existed (stars, worlds, streaks, coins…)
 setTimeout(() => { noteEvent('check'); renderWallet(); }, 1200);
 requestAnimationFrame(frame);

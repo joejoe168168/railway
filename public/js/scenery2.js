@@ -208,7 +208,7 @@ function crystal(rnd) {
   const g = new THREE.Group();
   const cols = ['#7fe7ff', '#c780fa', '#7bf2b0', '#ff9ad5'];
   const c = cols[Math.floor(rnd * cols.length)];
-  const m = new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.45, roughness: 0.2, metalness: 0.1, flatShading: true, transparent: true, opacity: 0.92 });
+  const m = new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.45, roughness: 0.2, metalness: 0.1, flatShading: true }); // solid, so crystals can be merged
   for (let i = 0; i < 4; i++) {
     const h = 0.3 + ((rnd * 11 + i * 0.29) % 1) * 0.45;
     const cr = mesh(new THREE.OctahedronGeometry(0.12, 0), m, Math.cos(i * 1.7) * 0.12, h / 2, Math.sin(i * 1.7) * 0.12);
@@ -243,7 +243,141 @@ function moonRock(rnd) {
   return g;
 }
 
-export const EXTRA_SCENERY = { seaweed, coral, shell, starfish, chest, anchor, crater, rocket, dish, crystal, alien, moonRock, fishy: (r) => { const g = new THREE.Group(); const f = fish(r, 0.9); f.position.y = 0.5; g.add(f); g.userData.hover = f; return g; } };
+
+// ---------------------------------------------------------------- blossom garden
+const PETALS = ['#ffb7d5', '#ffc9df', '#ff9cc4', '#ffe1ec'];
+function blossomTree(rnd) {
+  const g = new THREE.Group();
+  // a crooked trunk with two branches, crowned with clouds of pink blossom
+  const bark = mat('#6b4436');
+  const trunk = mesh(new THREE.CylinderGeometry(0.07, 0.12, 0.7, 6), bark, 0, 0.35, 0);
+  trunk.rotation.z = (rnd - 0.5) * 0.3;
+  g.add(trunk);
+  for (const sd of [-1, 1]) {
+    const b = mesh(new THREE.CylinderGeometry(0.035, 0.06, 0.45, 5), bark, sd * 0.14, 0.78, 0);
+    b.rotation.z = -sd * 0.7;
+    g.add(b);
+  }
+  const blobs = [[0, 1.0, 0, 0.36], [0.3, 0.92, 0.08, 0.28], [-0.3, 0.95, -0.06, 0.27], [0.05, 1.22, -0.1, 0.24], [-0.1, 0.9, 0.25, 0.22]];
+  blobs.forEach(([x, y, z, r], i) => g.add(mesh(new THREE.IcosahedronGeometry(r, 1), mat(PETALS[(i + Math.floor(rnd * 4)) % 4], { roughness: 0.9 }), x, y, z)));
+  // a few fallen petals on the grass
+  for (let i = 0; i < 5; i++) {
+    const a = i * 1.3 + rnd * 6, d = 0.25 + (i % 3) * 0.12;
+    const pt = mesh(new THREE.CircleGeometry(0.05, 5), mat(PETALS[i % 4]), Math.cos(a) * d, 0.012, Math.sin(a) * d);
+    pt.rotation.x = -Math.PI / 2;
+    pt.castShadow = false;
+    g.add(pt);
+  }
+  g.userData.sway = 0.5 + rnd;
+  return g;
+}
+
+function bamboo(rnd) {
+  const g = new THREE.Group();
+  const greens = ['#6fbf4a', '#86cf5a', '#5aa83f'];
+  const n = 3 + Math.floor(rnd * 3);
+  for (let i = 0; i < n; i++) {
+    const h = 1.0 + ((rnd * 9 + i * 0.41) % 1) * 0.9, x = Math.cos(i * 2.4 + rnd * 6) * 0.2, z = Math.sin(i * 2.4 + rnd * 6) * 0.2;
+    const m = mat(greens[i % 3]);
+    const segs = Math.round(h / 0.32);
+    for (let k = 0; k < segs; k++) {
+      g.add(mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.3, 6), m, x, 0.16 + k * 0.32, z));
+      g.add(mesh(new THREE.CylinderGeometry(0.058, 0.058, 0.03, 6), mat('#4f8f35'), x, 0.31 + k * 0.32, z)); // joint
+    }
+    // a couple of leaves at the top
+    for (const sd of [-1, 1]) {
+      const leaf = mesh(new THREE.ConeGeometry(0.05, 0.32, 3), mat('#4fa83a'), x + sd * 0.1, segs * 0.32, z);
+      leaf.rotation.z = sd * 1.1;
+      leaf.scale.z = 0.3;
+      g.add(leaf);
+    }
+  }
+  g.userData.sway = 0.8 + rnd;
+  return g;
+}
+
+function lantern(rnd) {
+  const g = new THREE.Group();
+  // its own glowing material, so each lantern pulses at its own pace
+  const lanternGlow = new THREE.MeshStandardMaterial({ color: '#ff4a3d', emissive: '#ff5a2a', emissiveIntensity: 0.55, roughness: 0.5, flatShading: true });
+  const wood = mat('#5a3826'), gold = mat('#f2c14e', { metalness: 0.5, roughness: 0.35 });
+  // a wooden post with an arm; the round red lantern hangs from it
+  g.add(mesh(new THREE.BoxGeometry(0.09, 1.25, 0.09), wood, 0, 0.62, 0));
+  g.add(mesh(new THREE.BoxGeometry(0.42, 0.07, 0.07), wood, 0.17, 1.22, 0));
+  g.add(mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.12, 3), wood, 0.32, 1.13, 0));
+  const body = mesh(new THREE.SphereGeometry(0.17, 12, 8), lanternGlow, 0.32, 0.93, 0);
+  body.scale.y = 0.85;
+  g.add(body);
+  g.add(mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.05, 10), gold, 0.32, 1.07, 0));
+  g.add(mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.05, 10), gold, 0.32, 0.79, 0));
+  g.add(mesh(new THREE.CylinderGeometry(0.012, 0.03, 0.14, 5), gold, 0.32, 0.7, 0)); // tassel
+  g.rotation.y = rnd * 6.3;
+  g.userData.glow = lanternGlow;
+  return g;
+}
+
+function pavilion(rnd) {
+  const g = new THREE.Group();
+  const red = mat('#c8372d'), roofM = mat(rnd < 0.5 ? '#2f7a5a' : '#3a5fa8'), stone = mat('#d9d2c3'), gold = mat('#f2c14e', { metalness: 0.5, roughness: 0.35 });
+  g.add(mesh(new THREE.CylinderGeometry(0.62, 0.66, 0.12, 6), stone, 0, 0.06, 0));
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    g.add(mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.62, 6), red, Math.cos(a) * 0.48, 0.43, Math.sin(a) * 0.48));
+  }
+  // a wide hexagonal roof with up-turned tips and a golden finial
+  const roof = mesh(new THREE.ConeGeometry(0.85, 0.42, 6), roofM, 0, 0.94, 0);
+  g.add(roof);
+  g.add(mesh(new THREE.CylinderGeometry(0.86, 0.86, 0.05, 6), roofM, 0, 0.74, 0));
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const tip = mesh(new THREE.ConeGeometry(0.035, 0.12, 4), roofM, Math.cos(a) * 0.87, 0.79, Math.sin(a) * 0.87);
+    tip.rotation.set(Math.sin(a) * 0.45, 0, -Math.cos(a) * 0.45); // eaves curl up a little at the corners
+    g.add(tip);
+  }
+  g.add(mesh(new THREE.SphereGeometry(0.07, 8, 6), gold, 0, 1.2, 0));
+  g.add(mesh(new THREE.ConeGeometry(0.035, 0.14, 6), gold, 0, 1.3, 0));
+  return g;
+}
+
+/** A small round koi pond with stepping stones; two koi circle slowly. */
+function koiPond(rnd) {
+  const g = new THREE.Group();
+  g.add(mesh(new THREE.CylinderGeometry(0.8, 0.84, 0.05, 16), mat('#a9a197'), 0, 0.025, 0));
+  const water = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.68, 0.05, 20), new THREE.MeshStandardMaterial({ color: '#3d9fc4', roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.88 }));
+  water.position.y = 0.045;
+  water.receiveShadow = true;
+  g.add(water);
+  const fishes = new THREE.Group();
+  fishes.position.y = 0.06;
+  g.add(fishes);
+  for (let i = 0; i < 2; i++) {
+    const k = new THREE.Group();
+    const col = i ? '#ffffff' : '#ff7a2f';
+    const b = mesh(new THREE.SphereGeometry(0.07, 8, 6), mat(col), 0, 0, 0);
+    b.scale.set(2, 0.6, 1);
+    const spot = mesh(new THREE.SphereGeometry(0.04, 6, 5), mat(i ? '#ff5a2a' : '#ffffff'), 0.03, 0.025, 0);
+    spot.scale.set(1.4, 0.4, 1);
+    const tail = mesh(new THREE.ConeGeometry(0.05, 0.1, 4), mat(col), -0.17, 0, 0);
+    tail.rotation.z = Math.PI / 2;
+    tail.scale.z = 0.3;
+    k.add(b, spot, tail);
+    k.position.set(0.38, 0, 0);
+    k.rotation.y = -Math.PI / 2;
+    const arm = new THREE.Group();
+    arm.rotation.y = i * Math.PI + rnd * 6;
+    arm.add(k);
+    fishes.add(arm);
+  }
+  for (let i = 0; i < 3; i++) {
+    const pad = mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.01, 8, 1, false, 0, Math.PI * 1.7), mat('#4caf50'), Math.cos(i * 2.1 + rnd) * 0.48, 0.075, Math.sin(i * 2.1 + rnd) * 0.48);
+    g.add(pad);
+  }
+  g.userData.koi = fishes;
+  g.userData.water = water;
+  return g;
+}
+
+export const EXTRA_SCENERY = { blossomTree, bamboo, lantern, pavilion, koiPond, seaweed, coral, shell, starfish, chest, anchor, crater, rocket, dish, crystal, alien, moonRock, fishy: (r) => { const g = new THREE.Group(); const f = fish(r, 0.9); f.position.y = 0.5; g.add(f); g.userData.hover = f; return g; } };
 
 /** Per-object animation for the new scenery, or null. */
 export function extraAnimator(obj, seed) {
@@ -267,6 +401,10 @@ export function extraAnimator(obj, seed) {
   if (obj.userData.dish) {
     const d = obj.userData.dish;
     return (t) => { d.rotation.y = Math.sin(t * 0.5 + seed) * 1.2; };
+  }
+  if (obj.userData.koi) {
+    const k = obj.userData.koi;
+    return (t) => { k.rotation.y = t * 0.7 + seed; };
   }
   if (obj.userData.glow) {
     const m = obj.userData.glow;
@@ -380,7 +518,46 @@ export function worldExtras(kind, scene, root, rnd, R0, Q) {
       }
     });
   }
+  if (kind === 'garden') {
+    // blossom petals drifting down across the board
+    const n = Math.round(70 * Q.particles);
+    const pos = new Float32Array(n * 3), seed = [];
+    const span = R0 * 2.2;
+    for (let i = 0; i < n; i++) { pos[i * 3] = (rnd() - 0.5) * span; pos[i * 3 + 1] = rnd() * 9; pos[i * 3 + 2] = (rnd() - 0.5) * span; seed.push(rnd() * 6.3, 0.35 + rnd() * 0.4); }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const pm = new THREE.PointsMaterial({ color: '#ffd0e2', size: 0.26, map: petalTexture(), transparent: true, depthWrite: false, alphaTest: 0.05 });
+    const pts = new THREE.Points(geo, pm);
+    pts.frustumCulled = false;
+    root.add(pts);
+    anims.push((t, dt) => {
+      for (let i = 0; i < n; i++) {
+        let y = pos[i * 3 + 1] - dt * seed[i * 2 + 1];
+        if (y < 0.05) y = 8 + rnd();
+        pos[i * 3 + 1] = y;
+        pos[i * 3] += Math.sin(t * 0.9 + seed[i * 2]) * dt * 0.35 + dt * 0.12;
+        pos[i * 3 + 2] += Math.cos(t * 0.7 + seed[i * 2]) * dt * 0.25;
+        if (pos[i * 3] > span / 2) pos[i * 3] -= span;
+      }
+      geo.attributes.position.needsUpdate = true;
+    });
+  }
   return anims;
+}
+
+let petalTex = null;
+function petalTexture() {
+  if (petalTex) return petalTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 32;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath(); ctx.ellipse(16, 16, 13, 8, 0.6, 0, 7); ctx.fill();
+  ctx.fillStyle = 'rgba(255,120,170,0.55)';
+  ctx.beginPath(); ctx.ellipse(13, 18, 5, 3, 0.6, 0, 7); ctx.fill();
+  petalTex = new THREE.CanvasTexture(c);
+  petalTex.colorSpace = THREE.SRGBColorSpace;
+  return petalTex;
 }
 
 let bubbleTex = null;

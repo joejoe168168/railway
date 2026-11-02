@@ -22,6 +22,7 @@ export const THEMES = {
   mountain: { sky: ['#7aa9d8', '#eef5fb'], ground: ['#9acb72', '#90c169'], rim: ['#7fae5c', '#77a655'], dirt: '#6e5b4c', rock: '#6a6f74', fog: '#e4edf5', sun: '#fff6e6', sunI: 2.4, hemi: ['#e6f0fb', '#56704a'], hemiI: 1.15, cloud: '#ffffff', hill: ['#7f8a78', '#6a9a50'], snowcap: true },
   reef:   { sky: ['#0f6fae', '#8ee6ee'], skyLow: '#0a3f73', ground: ['#f2dfb0', '#ecd6a2'], rim: ['#e3cb93', '#dbc28a'], dirt: '#a8865a', rock: '#5d7380', fog: '#6cc8dc', sun: '#d8fbff', sunI: 2.1, hemi: ['#c4f6ff', '#2a6a7a'], hemiI: 1.3, cloud: '#ffffff', hill: ['#6f8fa0', '#f0dca8'], water: 'goo', noClouds: true, noIslands: true, extras: 'reef' },
   space:  { sky: ['#2a1f66', '#5b4aa8'], skyLow: '#0d0b2e', ground: ['#d6d0e6', '#ccc5de'], rim: ['#ada3c8', '#a59bc0'], dirt: '#5b4f80', rock: '#4a4068', fog: '#2b2266', sun: '#fff4e8', sunI: 2.5, hemi: ['#d4ccff', '#3a2a5a'], hemiI: 1.05, cloud: '#ffffff', stars: 1, hill: ['#8a7fb0', '#dcd5ee'], water: 'goo', noClouds: true, noIslands: true, extras: 'space' },
+  garden: { sky: ['#7cc4ee', '#fff0f4'], ground: ['#a6d97c', '#9bd172'], rim: ['#8cc466', '#84bb5f'], dirt: '#8a5a44', rock: '#7a7068', fog: '#ffe9f1', sun: '#fff0e6', sunI: 2.5, hemi: ['#fff0f6', '#5d7d3c'], hemiI: 1.12, cloud: '#ffffff', hill: ['#6aa84a', '#8fcf63'], islandTree: '#ffb7d5', extras: 'garden' },
   candy:  { sky: ['#ff9fd0', '#fff2fa'], ground: ['#ffe4f1', '#ffd9ec'], rim: ['#ffc2df', '#ffb9da'], dirt: '#8a4b33', rock: '#6b3a28', fog: '#ffe6f3', sun: '#fff0f6', sunI: 2.5, hemi: ['#fff0fa', '#b0688a'], hemiI: 1.15, cloud: '#ffffff', hill: ['#a8653f', '#fff7fb'] },
 };
 
@@ -264,6 +265,7 @@ export class Board {
     const still = []; // scenery with nothing animated, merged below
     for (const s of L.scenery) {
       const obj = makeScenery(s.kind, L.theme, s.r);
+      obj.name = s.kind;
       const p = this.cellPos(s.x, s.y, tmpV);
       const big = s.kind === 'pond' || s.kind === 'house' || s.kind === 'windmill' || s.kind === 'igloo' || s.kind === 'tower';
       obj.position.set(p.x + (big ? 0 : s.ox * CELL * 0.5), 0, p.z + (big ? 0 : s.oz * CELL * 0.5));
@@ -277,13 +279,16 @@ export class Board {
       if (obj.userData.sway) { const k = obj.userData.sway; this.animators.push((t) => { obj.rotation.z = Math.sin(t * 1.3 * k + s.x) * 0.03; }); }
       if (obj.userData.spin) { const hub = obj.userData.spin; this.animators.push((t, dt) => { hub.rotation.z -= dt * 1.4; }); }
       // kelp and aliens wave on the high tier only, like tree sway
-      const extra = (obj.userData.kelp || obj.userData.alien) && !Q.sway ? null : extraAnimator(obj, s.x * 3.1 + s.y);
+      const extra = (obj.userData.kelp || obj.userData.alien || obj.userData.koi) && !Q.sway ? null : extraAnimator(obj, s.x * 3.1 + s.y);
       if (extra) this.animators.push(extra);
       if (obj.userData.bob) { const k = obj.userData.bob; this.animators.push((t) => { obj.position.y = Math.abs(Math.sin(t * 2.2 * k + s.y)) * 0.05; obj.rotation.y = s.rot + Math.sin(t * 0.4 * k) * 0.6; }); }
       // a glow only changes its (shared) material, so a glowing crystal can still be merged
       const moves = obj.userData.sway || obj.userData.spin || obj.userData.bob || (extra && !obj.userData.glow);
-      if (!moves && !obj.userData.water) still.push(obj);
-      else if (!obj.userData.spin && !extra && !obj.userData.water) mergeStill([obj], obj); // sways or bobs as one piece: merge inside it
+      if (!moves) still.push(obj); // a pond's water is skipped by the merge and stays its own mesh
+      // sways or bobs as one piece, or a pond (its water stays its own mesh): merge inside it
+      else if (!obj.userData.spin && !extra) mergeStill([obj], obj);
+      // only one part moves (a rocket's flame, a dish's head, the koi): merge everything else
+      else if (extra && !obj.userData.sway && !obj.userData.bob && (obj.userData.flame || obj.userData.dish || obj.userData.koi)) mergeStill([obj], obj, obj.userData.flame || obj.userData.dish || obj.userData.koi);
     }
     mergeStill(still, this.root);
 
@@ -306,6 +311,7 @@ export class Board {
         c.position.set(Math.sin(a) * r, y + Math.sin(t * 0.3 + i) * 0.3, Math.cos(a) * r);
       });
     }
+    this.islands = [];
     if (!T.noIslands) {
       const fol = T.islandTree || '#5fb34a';
       for (let i = 0; i < (Q.name === 'low' ? 2 : 4); i++) {
@@ -315,6 +321,7 @@ export class Board {
         isl.position.set(Math.sin(a) * r, y, Math.cos(a) * r);
         isl.scale.setScalar(0.7 + rnd() * 0.5);
         this.scene.add(isl);
+        this.islands.push(isl);
         const ph = rnd() * 6;
         this.animators.push((t) => { isl.position.y = y + Math.sin(t * 0.5 + ph) * 0.4; });
       }
@@ -388,6 +395,16 @@ export class Board {
         pm.opacity = 0.7 + Math.sin(t * 3) * 0.3;
       });
     }
+    // the engine blinks every few seconds (sometimes twice)
+    const eyes = this.train.parts[0].userData.eyes;
+    if (eyes) {
+      let next = 1.5;
+      this.animators.push((t) => {
+        const k = t - next;
+        eyes.scale.y = (k > 0 && k < 0.12) || (k > 0.24 && k < 0.34 && Math.floor(next) % 3 === 0) ? 0.12 : 1;
+        if (k > 0.4) next = t + 2.2 + ((next * 7.3) % 1) * 2.5;
+      });
+    }
     if (this.q.name !== 'low') {
       const loco = this.train.parts[0];
       const head = new THREE.SpotLight('#fff1c4', 30, 10, 0.55, 0.7, 1.6);
@@ -414,6 +431,9 @@ export class Board {
       const hill = tunnelHill(L.theme, colors, !!T.snowcap, rnd);
       hill.position.set(p.x, 0, p.z);
       this.root.add(hill);
+      // one mesh per material inside the hill (a bamboo hill was ~40 little meshes); see-through
+      // reveal still works, since it walks the hill and finds the merged meshes too
+      mergeStill([hill], hill);
       this.hills.set(x + ',' + y, hill);
       for (const d of sides(t)) {
         const nx = x + DX[d], ny = y + DY[d];
@@ -900,7 +920,7 @@ export class Board {
    * Margins (top/bottom/left/right) are in pixels of a viewport `width` × `height`; the board is
    * lens-shifted into the middle of what is left. Returns the camera target and distance.
    */
-  frame(aspect, { top = 0, bottom = 0, left = 0, right = 0, height = 800, elevation = 54, azimuth = 0, zoom = 1, tight = false } = {}) {
+  frame(aspect, { top = 0, bottom = 0, left = 0, right = 0, height = 800, elevation = 54, azimuth = 0, zoom = 1, tight = false, valign = 'middle' } = {}) {
     const cam = this.camera;
     cam.aspect = aspect;
     cam.clearViewOffset();
@@ -940,13 +960,43 @@ export class Board {
     // lens-shift so the board sits in the middle of the free area
     const midY = 1 - ((top + (height - top - bottom) / 2) / height) * 2;
     const midX = ((left + (width - left - right) / 2) / width) * 2 - 1;
-    const oy = ((midY - (b.minY + b.maxY) / 2) * height) / 2;
+    // valign bottom: the board sits just above the bottom margin (the control panel), sky above it
+    const botY = 1 - ((height - bottom - 6) / height) * 2;
+    const oy = valign === 'bottom' ? ((botY - b.minY) * height) / 2 : ((midY - (b.minY + b.maxY) / 2) * height) / 2;
     const ox = (((b.minX + b.maxX) / 2 - midX) * width) / 2;
     if (Math.abs(oy) > 0.5 || Math.abs(ox) > 0.5) cam.setViewOffset(width, height, ox, oy, width, height);
+    this.hideBlockedIslands({ top, bottom, left, right }, height, b, oy, ox, width);
     this.camTarget = target;
     this.camDist = hi;
     this.camDir = dir;
     return { target, distance: hi };
+  }
+
+  /**
+   * Distant islands are pretty in open sky, but on a phone some land behind the top bar (cut off)
+   * or a control panel (a blurred smudge), or right next to the board. Hide those for this framing.
+   */
+  hideBlockedIslands({ top, bottom, left, right }, height, b, oy, ox, width) {
+    if (!this.islands?.length) return;
+    if (top <= 0) { for (const isl of this.islands) isl.visible = true; return; } // menu background: free sky
+    const cam = this.camera;
+    cam.updateProjectionMatrix();
+    cam.updateMatrixWorld();
+    // board rectangle in NDC after the lens shift, with some breathing room
+    const sy = (oy * 2) / height, sx = (ox * 2) / width;
+    const bx0 = b.minX - sx - 0.12, bx1 = b.maxX - sx + 0.12, by0 = b.minY + sy - 0.12, by1 = b.maxY + sy + 0.12;
+    const barY = 1 - ((top + 12) / height) * 2;
+    for (const isl of this.islands) {
+      let lo = 9, hi = -9, l = 9, r = -9;
+      for (const dy of [-7, 2.5]) for (const dx of [-4.5, 4.5]) {
+        tmpV.set(isl.position.x + dx * isl.scale.x, isl.position.y + dy * isl.scale.y, isl.position.z).project(cam);
+        lo = Math.min(lo, tmpV.y); hi = Math.max(hi, tmpV.y); l = Math.min(l, tmpV.x); r = Math.max(r, tmpV.x);
+      }
+      // behind the top bar or a control panel: a blurred dark smudge, not an island
+      const underBar = hi > barY || lo < -1 + (bottom / height) * 2 || r > 1 - (right / width) * 2 || l < -1 + (left / width) * 2;
+      const byBoard = r > bx0 && l < bx1 && hi > by0 && lo < by1;
+      isl.visible = !(underBar || byBoard);
+    }
   }
 
   /** While a finger is on gap gi: arrows on the three tiles the track can go to. gi < 0 hides them. */
@@ -1031,8 +1081,9 @@ function mulberry(a) {
  * non-mesh children (sprites) keep working. Textured, transparent and shader materials are kept.
  */
 const HIDDEN_LAYER = 31;
-function mergeStill(objects, parent) {
+function mergeStill(objects, parent, skip = null) {
   if (!objects.length) return;
+  const skipped = (o) => { for (let q = o; q; q = q.parent) if (q === skip) return true; return false; };
   parent.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(parent.matrixWorld).invert();
   const local = new THREE.Matrix4();
@@ -1041,6 +1092,7 @@ function mergeStill(objects, parent) {
     obj.traverse((o) => {
       const m = o.material;
       if (!o.isMesh || o.isInstancedMesh || !o.visible || Array.isArray(m) || m.map || m.transparent || m.isShaderMaterial || m.vertexColors) return;
+      if (skip && skipped(o)) return;
       const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
       for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
       if (!g.attributes.normal) g.computeVertexNormals();

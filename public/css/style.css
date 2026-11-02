@@ -104,6 +104,7 @@ button { cursor: pointer; border: 0; }
 .d-ultimate { background: linear-gradient(135deg, #ff8cc6, #d63384); }
 .d-reef { background: linear-gradient(135deg, #4fd1e8, #0f6fae); }
 .d-space { background: linear-gradient(135deg, #8a7fe0, #2a1f66); }
+.d-garden { background: linear-gradient(135deg, #ff9cc4, #e0567f); }
 .badge.reef { background: #0f8fb8; } .badge.space { background: #5b4aa8; }
 
 /* forms */
@@ -557,6 +558,7 @@ body.solo.land-short .toast { font-size: 16px; padding: 8px 14px; }
   .world { padding-left: 4px; padding-right: 4px; }
 }
 /* the title inside the trip button is a span, so it picks up the big icon size of .big-btn span */
+@media (max-width: 480px) { .big-btn.trip .hero-txt { font-size: 27px; } }
 @media (max-width: 380px) { .big-btn.trip .hero-txt { font-size: 26px; } }
 @media (max-width: 340px) { .big-btn.trip .hero-txt { font-size: 21px; } }
 /* very short landscape phones (about 320 px tall, e.g. iPhone SE): a tighter side panel so GO fits */
@@ -587,3 +589,7 @@ body.solo.land-short .toast { font-size: 16px; padding: 8px 14px; }
   .title-card .big-btn.trip .hero-txt small { overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 }
 @media (orientation: landscape) and (max-height: 400px) and (max-width: 700px) { .title-card .big-btn.trip .hero-txt { font-size: 15px; } }
+/* side panel scrolls, which clips anything sticking out: room for the gadget count badge */
+.panel.side .belt { padding: 6px 6px 0 0; }
+/* the panels are nearly solid, so a cloud behind the blur doesn't show as a smudge */
+.panel { background: rgba(255, 255, 255, 0.96); }
