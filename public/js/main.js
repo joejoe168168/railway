@@ -222,7 +222,7 @@ function layout() {
     const panel = v.player?.panel;
     const m = { top: 0, bottom: 0, left: 0, right: 0 };
     if (panel) {
-      const side = shape.side && (n === 1 || v.rect.w > 360);
+      const side = shape.side && n === 1;
       panel.classList.toggle('side', side);
       panel.classList.toggle('short', shape.short || (rows && n > 1));
       const st = panel.style;
@@ -261,7 +261,7 @@ function layout() {
       }
     }
     if (v.player) {
-      v.board.frame(v.rect.w / v.rect.h, { ...m, height: v.rect.h, elevation: n === 1 ? 52 : 58, tight: v.rect.w - m.left - m.right < 700 });
+      v.board.frame(v.rect.w / v.rect.h, { ...m, height: v.rect.h, elevation: n === 1 ? 52 : rows ? 42 : 58, tight: v.rect.w - m.left - m.right < 700 });
       if (v.controls) {
         v.controls.target.copy(v.board.camTarget);
         v.controls.minDistance = v.board.camDist * 0.45;
@@ -2052,6 +2052,7 @@ window.__rq = {
     const p = v.board.cellPos(x, y).project(v.board.camera);
     return [v.rect.x + ((p.x + 1) / 2) * v.rect.w, v.rect.y + ((1 - p.y) / 2) * v.rect.h];
   },
+  startLocal(n = 2) { localCfg.n = n; startLocalRound(); },
   set timeScale(k) { timeScale = k; }, quality, get game() { return game; }, get views() { return views; }, action, startSingle, startRush, get voice() { return voice; }, engines, save, persist, show };
 
 // No pinch-zoom or double-tap zoom on phones (iOS ignores user-scalable=no).

@@ -469,3 +469,12 @@ body.land-short .tb-right { gap: 6px; }
 }
 .trip-line { font-size: 22px; letter-spacing: 4px; margin: 4px 0; }
 .big-btn.trip .hero-txt { white-space: nowrap; align-items: flex-start; text-align: left; } .big-btn.trip { justify-content: flex-start; }
+/* split screen on short screens: name + chips on one line, buttons below */
+.panel.compact.short { display: grid; grid-template-columns: auto 1fr; grid-template-areas: "head chips" "btns btns"; align-items: center; gap: 4px 8px; padding: 6px 8px; }
+.panel.compact.short .panel-head { grid-area: head; width: auto; }
+.panel.compact.short .chips { grid-area: chips; justify-content: flex-end; flex-wrap: nowrap; }
+.panel.compact.short .btns { grid-area: btns; width: 100%; }
+.panel.compact.short .pbtn { min-height: 48px; padding: 3px 2px 2px; font-size: 20px; }
+.panel.compact.short .pbtn small { font-size: 10px; }
+.panel.compact.short .pbtn.go { flex-direction: row; gap: 4px; flex: 1.4; }
+.panel.compact.short .pbtn.go small { font-size: 13px; margin: 0; }

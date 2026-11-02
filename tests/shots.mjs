@@ -21,6 +21,7 @@ for (const name of only) {
   await page.waitForTimeout(1500);
   await dismiss(page);
   await page.screenshot({ path: `${out}/${name}-title.png` });
+  if (process.env.ONLY_SPLIT) { await page.evaluate((n) => { window.__rq.timeScale = 6; window.__rq.startLocal(n); }, Number(process.env.SPLIT || 2)); await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 2 && !window.__rq.game.locked, null, { timeout: 90000 }); await page.evaluate(() => { window.__rq.timeScale = 1; }); await page.screenshot({ path: `${out}/${name}-split.png` }); await ctx.close(); continue; }
   await page.evaluate((n) => { window.__rq.timeScale = 6; window.__rq.save.settings.autoGo = false; window.__rq.startSingle({ campaign: n }); }, level);
   await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 60000 });
   await dismiss(page);
@@ -32,8 +33,9 @@ for (const name of only) {
   await page.waitForTimeout(300);
   await page.screenshot({ path: `${out}/${name}-win.png` });
   if (process.env.SPLIT) {
-    await page.evaluate((n) => window.__rq.startLocal?.(n), Number(process.env.SPLIT));
-    await page.waitForTimeout(4000);
+    await page.evaluate((n) => { window.__rq.timeScale = 6; window.__rq.startLocal(n); }, Number(process.env.SPLIT));
+    await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 2 && !window.__rq.game.locked, null, { timeout: 90000 });
+    await page.evaluate(() => { window.__rq.timeScale = 1; });
     await dismiss(page);
     await page.screenshot({ path: `${out}/${name}-split.png` });
   }
