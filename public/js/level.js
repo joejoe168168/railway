@@ -70,7 +70,7 @@ export const WORLDS = [
   { theme: 'garden', name: 'Blossom Garden', difficulty: 'garden', icon: '🌸', blurb: '4–5 pieces · crossings · bamboo hills',
     intro: ['🌸 Blossom Garden', 'Peach blossoms and red lanterns. Look for the crossing and the bamboo hill tunnel!'] },
   { theme: 'toy', name: 'Toy Town', difficulty: 'toy', icon: '🧸', blurb: '5–6 pieces · crossings · toy-block hills',
-    intro: ['🧸 Toy Town', 'A train set in the playroom! Teddies, building blocks and balloons. Six pieces to find.'] },
+    intro: ['🧸 Toy Town', 'A train set in the playroom! Teddies, building blocks and balloons. Up to six pieces to find!'] },
 ];
 export const LEVELS_PER_WORLD = 10;
 export const TOTAL_LEVELS = WORLDS.length * LEVELS_PER_WORLD;
