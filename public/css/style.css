@@ -559,3 +559,16 @@ body.solo.land-short .toast { font-size: 16px; padding: 8px 14px; }
 /* the title inside the trip button is a span, so it picks up the big icon size of .big-btn span */
 @media (max-width: 380px) { .big-btn.trip .hero-txt { font-size: 26px; } }
 @media (max-width: 340px) { .big-btn.trip .hero-txt { font-size: 21px; } }
+/* very short landscape phones (about 320 px tall, e.g. iPhone SE): a tighter side panel so GO fits */
+.panel.side > * { flex-shrink: 0; }
+@media (orientation: landscape) and (max-height: 360px) {
+  .panel.side { padding: 6px; gap: 4px; }
+  .panel.side .panel-head { font-size: 14px; }
+  .panel.side .gbtn { font-size: 16px; padding: 2px 5px; }
+  .panel.side .chip { width: 28px; height: 28px; font-size: 15px; }
+  .panel.side .btns { gap: 4px; }
+  .panel.side .pbtn { min-height: 42px; font-size: 20px; padding: 3px 2px 2px; }
+  .panel.side .pbtn.sm, .panel.side .pbtn.mic { min-height: 42px; font-size: 17px; }
+  .panel.side .pbtn small { font-size: 10px; }
+  .panel.side .pbtn.go { min-height: 44px; }
+}
