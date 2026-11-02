@@ -462,6 +462,7 @@ function endGame() {
   $('#dimmers').innerHTML = '';
   $('#tb-par').hidden = $('#tb-cond').hidden = true;
   $('#tb-timer').classList.remove('late', 'later', 'penalty');
+  document.body.classList.remove('rushing');
   $('#topbar').hidden = true;
   $('#opponents').hidden = true;
   $('#voice-bubble').hidden = !voice.active;
@@ -1865,6 +1866,7 @@ function rushPuzzle(rush) {
   const me = makePlayer(0, save.name || 'You', PLAYER_COLORS[0], 'solo', { skin: skinOf(save) });
   beginMatch({ mode: 'single', level, players: [me], difficulty, title: `⏱️ Rush · puzzle ${rush.solved + 1}` });
   game.rush = rush;
+  document.body.classList.add('rushing'); // phones show the countdown even where the clock is normally hidden
   renderPanel(me);
   const tag = $('#tb-par');
   tag.hidden = false;

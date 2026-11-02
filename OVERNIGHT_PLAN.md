@@ -69,3 +69,4 @@ Screenshots taken with headless Chromium (Playwright) at 390×844, 844×390 and 
 - Round 7: Lava Ridge ground is a lighter warm ash, so the brown track stands out (it was brown on dark brown, hard to follow, worst at sunset).
 - Round 8: on a landscape phone the level-complete window was taller than the screen (the Levels button was cut off). Result and crash windows are compact there now, with the buttons in one row (46 px tall), and scroll if ever needed.
 - Round 9: checked the check-in and repair windows on phones (both fit). On a portrait phone the seven check-in days wrapped unevenly; they are even one-line boxes now.
+- Round 10: played all three Today's Trip stops on phones (results fit, bonus paid). Fixed: in Rush on a portrait phone the 2-minute countdown was hidden (the compact top bar hides the clock); it shows during Rush now.

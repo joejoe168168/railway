@@ -289,6 +289,7 @@ kbd { display: inline-block; min-width: 24px; padding: 0 6px; border-radius: 6px
   .lvl { font-size: 22px; }
   .tb-title { font-size: 16px; }
   .tb-timer { display: none; }
+  body.rushing .tb-timer { display: inline-block; }
   .panel { padding: 8px; }
   .btns { flex-wrap: wrap; gap: 6px; }
   .pbtn { min-width: 0; flex: 1 1 52px; font-size: 22px; padding: 5px 4px 3px; }
