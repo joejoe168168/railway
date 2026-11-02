@@ -1,7 +1,7 @@
 // Rail Quest — app shell: menus, game modes, input (tap / keys / gamepad / voice), HUD and rendering.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { generateLevel, campaignParams, randomParams, WORLDS, LEVELS_PER_WORLD, TOTAL_LEVELS, DIFFICULTY, CHOICE_ICONS, CHOICE_NAMES } from './level.js';
+import { generateLevel, campaignParams, randomParams, WORLDS, LEVELS_PER_WORLD, TOTAL_LEVELS, DIFFICULTY, CHOICE_ICONS, CHOICE_NAMES, opp, relTurn, turn, DX, DY } from './level.js';
 import { Board } from './world.js';
 import { quality, detectTier, fpsWatch } from './quality.js';
 import { sfx, setSound, unlockAudio } from './audio.js';
@@ -261,7 +261,7 @@ function layout() {
       }
     }
     if (v.player) {
-      v.board.frame(v.rect.w / v.rect.h, { ...m, height: v.rect.h, elevation: n === 1 ? 52 : 58 });
+      v.board.frame(v.rect.w / v.rect.h, { ...m, height: v.rect.h, elevation: n === 1 ? 52 : 58, tight: v.rect.w - m.left - m.right < 700 });
       if (v.controls) {
         v.controls.target.copy(v.board.camTarget);
         v.controls.minDistance = v.board.camDist * 0.45;
@@ -1416,27 +1416,96 @@ function pollGamepads() {
   }
 }
 
-// ---------------- pointer picking ----------------
-let downAt = null;
+// ---------------- pointer: tap and swipe-to-draw ----------------
+// Tap the glowing gap to put a straight piece there (tap a placed piece to turn it).
+// Or draw: press on a gap and drag towards the tile the track should go to. The piece is laid as
+// soon as the finger leaves the tile, so one long swipe along the route can fill several gaps.
+// Each finger is tracked on its own, so two players can draw at once on a shared tablet.
+const drags = new Map(); // pointerId -> { v, x, y, gi, placed, moved }
 function viewAt(x, y) { return views.find((v) => v.player && x >= v.rect.x && x < v.rect.x + v.rect.w && y >= v.rect.y && y < v.rect.y + v.rect.h); }
-function cellAt(v, x, y) {
-  const nx = ((x - v.rect.x) / v.rect.w) * 2 - 1;
-  const ny = -((y - v.rect.y) / v.rect.h) * 2 + 1;
-  return v.board.pick(nx, ny);
+function ndcIn(v, x, y) { return [((x - v.rect.x) / v.rect.w) * 2 - 1, -((y - v.rect.y) / v.rect.h) * 2 + 1]; }
+function cellAt(v, x, y) { return v.board.pick(...ndcIn(v, x, y)); }
+const gapAt = (c) => (c ? game.level.gaps.findIndex((g) => g.x === c.x && g.y === c.y) : -1);
+const canBuild = (p) => p && p.state === 'build' && !game.locked && !game.roundOver;
+
+/** Lay a piece on gap gi so the track leaves through side d. Returns true if something was placed. */
+function drawPiece(p, gi, d) {
+  const gap = game.level.gaps[gi];
+  if (d === opp(gap.heading)) return false; // that is where the train comes from
+  const c = relTurn(gap.heading, d);
+  if (gi === p.choices.length) { action(p, c); return true; }
+  if (gi < p.choices.length) {
+    if (p.choices[gi] === c) return true;
+    p.choices[gi] = c;
+    sfx.place();
+    flashButton(p, c);
+    applyChoices(p);
+    return true;
+  }
+  toastFor(p, 'Not yet!', 'Fill the glowing piece first', '', 1.2);
+  return false;
 }
-canvas.addEventListener('pointerdown', (e) => { downAt = { x: e.clientX, y: e.clientY }; unlockAudio(); });
+
+canvas.addEventListener('pointerdown', (e) => {
+  unlockAudio();
+  const drag = { x: e.clientX, y: e.clientY, gi: -1, placed: false, moved: 0, v: null };
+  drags.set(e.pointerId, drag);
+  if (!game) return;
+  const v = viewAt(e.clientX, e.clientY);
+  if (!v || !canBuild(v.player)) return;
+  drag.v = v;
+  const gi = gapAt(cellAt(v, e.clientX, e.clientY));
+  if (gi >= 0 && gi <= v.player.choices.length) {
+    // pressing on a gap draws track instead of turning the camera
+    drag.gi = gi;
+    if (v.controls) v.controls.enabled = false;
+    canvas.setPointerCapture?.(e.pointerId);
+    v.board.dragHint?.(gi);
+  }
+});
+canvas.addEventListener('pointermove', (e) => {
+  const drag = drags.get(e.pointerId);
+  if (drag && game && drag.v) {
+    drag.moved = Math.max(drag.moved, Math.hypot(e.clientX - drag.x, e.clientY - drag.y));
+    const v = drag.v, p = v.player;
+    const f = v.board.pickPoint(...ndcIn(v, e.clientX, e.clientY));
+    if (!f || !canBuild(p)) return;
+    if (drag.gi < 0) {
+      // sliding onto the next gap (or a placed one) picks it up
+      const gi = gapAt({ x: Math.round(f.x), y: Math.round(f.y) });
+      if (gi >= 0 && gi <= p.choices.length) { drag.gi = gi; v.board.dragHint(gi); }
+      return;
+    }
+    const g = game.level.gaps[drag.gi];
+    const dx = f.x - g.x, dy = f.y - g.y;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < 0.62) return;
+    const d = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : 3) : (dy > 0 ? 2 : 0);
+    if (drawPiece(p, drag.gi, d)) drag.placed = true;
+    drag.gi = -1;
+    v.board.dragHint(-1);
+    return;
+  }
+  if (!game || e.buttons) return;
+  const v = viewAt(e.clientX, e.clientY);
+  canvas.style.cursor = v && gapAt(cellAt(v, e.clientX, e.clientY)) >= 0 ? 'pointer' : '';
+});
+function endDrag(e) {
+  const drag = drags.get(e.pointerId);
+  drags.delete(e.pointerId);
+  if (drag?.v?.controls) drag.v.controls.enabled = true;
+  drag?.v?.board.dragHint?.(-1);
+  return drag;
+}
+canvas.addEventListener('pointercancel', endDrag);
 canvas.addEventListener('pointerup', (e) => {
-  if (!downAt || !game) return;
-  const moved = Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y);
-  downAt = null;
-  if (moved > 6) return;
+  const drag = endDrag(e);
+  if (!drag || !game || drag.placed) return;
+  if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 10 || drag.moved > 14) return;
   const v = viewAt(e.clientX, e.clientY);
   if (!v) return;
-  const c = cellAt(v, e.clientX, e.clientY);
-  if (!c) return;
   const p = v.player;
-  if (p.state !== 'build' || game.locked || game.roundOver) return;
-  const gi = game.level.gaps.findIndex((g) => g.x === c.x && g.y === c.y);
+  if (!canBuild(p)) return;
+  const gi = gapAt(cellAt(v, e.clientX, e.clientY));
   if (gi < 0) return;
   if (gi < p.choices.length) {
     const order = ['S', 'L', 'R'];
@@ -1449,13 +1518,33 @@ canvas.addEventListener('pointerup', (e) => {
     toastFor(p, 'Not yet!', 'Fill the glowing piece first', '', 1.2);
   }
 });
-canvas.addEventListener('pointermove', (e) => {
-  if (!game || e.buttons) return;
-  const v = viewAt(e.clientX, e.clientY);
-  const c = v && cellAt(v, e.clientX, e.clientY);
-  const hot = c && game.level.gaps.some((g) => g.x === c.x && g.y === c.y);
-  canvas.style.cursor = hot ? 'pointer' : '';
-});
+
+// ---------------- picture coach ----------------
+// For children who can't read yet: on the first Adventure levels (until each is won) a cartoon hand
+// shows the swipe on the glowing gap, then taps GO. It follows the board if it is turned.
+let coachNext = 0;
+function coachTick(now) {
+  if (now < coachNext) return;
+  coachNext = now + 200;
+  const el = $('#coach');
+  const p = game?.players?.[0];
+  const on = game && game.mode === 'single' && game.campaign && game.campaign <= 3 && !save.stars[game.campaign]
+    && p.state === 'build' && !game.locked && !modalOpen() && p.board.time > 1.6 && !drags.size;
+  if (!on) { if (!el.hidden) { el.hidden = true; el.className = ''; } return; }
+  const L = game.level, i = p.choices.length;
+  if (i < L.gapCount) {
+    const g = L.gaps[i], d = turn(g.heading, L.solution[i]);
+    const [x, y] = window.__rq.cellScreen(g.x, g.y);
+    const [x1, y1] = window.__rq.cellScreen(g.x + DX[d], g.y + DY[d]);
+    el.style.cssText = `--x:${x}px;--y:${y}px;--x1:${x1}px;--y1:${y1}px`;
+    if (el.className !== 'swipe') el.className = 'swipe';
+  } else {
+    const r = p.panel.querySelector('.pbtn.go').getBoundingClientRect();
+    el.style.cssText = `--x:${r.left + r.width / 2}px;--y:${r.top + r.height / 2}px`;
+    if (el.className !== 'tap') el.className = 'tap';
+  }
+  el.hidden = false;
+}
 
 // ---------------- render loop ----------------
 let last = performance.now();
@@ -1472,6 +1561,7 @@ function frame(now) {
   if (frozen) game.startTime += raw;
   $('#tb-timer').classList.toggle('frozen', !!frozen);
   pollGamepads();
+  coachTick(now);
   const H = window.innerHeight;
   renderer.setScissorTest(false);
   renderer.setClearColor('#ffffff', 1);
@@ -1925,7 +2015,14 @@ $('#btn-install').addEventListener('click', async () => {
 });
 window.addEventListener('appinstalled', () => { $('#btn-install').hidden = true; });
 
-window.__rq = { set timeScale(k) { timeScale = k; }, quality, get game() { return game; }, get views() { return views; }, action, startSingle, startRush, get voice() { return voice; }, engines, save, persist, show };
+window.__rq = {
+  // test helper: screen position (CSS px) of the centre of grid cell x, y on player i's board
+  cellScreen(x, y, i = 0) {
+    const v = views.filter((w) => w.player)[i];
+    const p = v.board.cellPos(x, y).project(v.board.camera);
+    return [v.rect.x + ((p.x + 1) / 2) * v.rect.w, v.rect.y + ((1 - p.y) / 2) * v.rect.h];
+  },
+  set timeScale(k) { timeScale = k; }, quality, get game() { return game; }, get views() { return views; }, action, startSingle, startRush, get voice() { return voice; }, engines, save, persist, show };
 
 // No pinch-zoom or double-tap zoom on phones (iOS ignores user-scalable=no).
 for (const ev of ['gesturestart', 'gesturechange']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });

@@ -821,6 +821,11 @@ export class Board {
       gm.mat.opacity = gm.next ? 0.7 + pulse * 0.3 : 0.55;
       gm.q.position.y = 1.2 + Math.sin(t * 2.5 + gm.i) * 0.15;
     }
+    if (this.dragArrows) for (const m of this.dragArrows) {
+      if (!m.visible) continue;
+      const k = (Math.sin(t * 8) + 1) * 0.08 * CELL;
+      m.position.set(m.userData.base.x + DX[m.userData.d] * k, 0.06, m.userData.base.z + DY[m.userData.d] * k);
+    }
     if (this.pointer.visible && this.pointerBase) {
       this.pointer.position.y = 2.6 + Math.abs(Math.sin(t * 3.5)) * 0.5;
       this.pointer.rotation.y = t * 2;
@@ -834,13 +839,15 @@ export class Board {
    * Margins (top/bottom/left/right) are in pixels of a viewport `width` × `height`; the board is
    * lens-shifted into the middle of what is left. Returns the camera target and distance.
    */
-  frame(aspect, { top = 0, bottom = 0, left = 0, right = 0, height = 800, elevation = 54, azimuth = 0, zoom = 1 } = {}) {
+  frame(aspect, { top = 0, bottom = 0, left = 0, right = 0, height = 800, elevation = 54, azimuth = 0, zoom = 1, tight = false } = {}) {
     const cam = this.camera;
     cam.aspect = aspect;
     cam.clearViewOffset();
     cam.updateProjectionMatrix();
     const width = Math.round(aspect * height);
-    const ex = this.trackExtent.x + 0.3, ez = this.trackExtent.z + 0.3;
+    // tight: frame the playable grid plus the stations (cropping some of the decorative rim)
+    const ex = tight ? (this.level.w / 2 + 1.35) * CELL : this.trackExtent.x + 0.3;
+    const ez = tight ? (this.level.h / 2 + 1.35) * CELL : this.trackExtent.z + 0.3;
     const corners = this._corners || (this._corners = []);
     corners.length = 0;
     for (const x of [-ex, ex]) for (const z of [-ez, ez]) for (const y of [0, 1.2]) corners.push(new THREE.Vector3(x, y, z));
@@ -879,6 +886,39 @@ export class Board {
     this.camDist = hi;
     this.camDir = dir;
     return { target, distance: hi };
+  }
+
+  /** While a finger is on gap gi: arrows on the three tiles the track can go to. gi < 0 hides them. */
+  dragHint(gi) {
+    if (!this.dragArrows) {
+      this.dragArrows = [0, 1, 2].map(() => {
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(CELL * 0.6, CELL * 0.6), new THREE.MeshBasicMaterial({ map: arrowTexture(), transparent: true, depthWrite: false, color: '#ffffff', opacity: 0.85 }));
+        m.rotation.x = -Math.PI / 2;
+        m.renderOrder = 4;
+        this.root.add(m);
+        return m;
+      });
+    }
+    const g = gi >= 0 ? this.level.gaps[gi] : null;
+    this.dragArrows.forEach((m, k) => {
+      m.visible = !!g;
+      if (!g) return;
+      const d = turn(g.heading, ['L', 'S', 'R'][k]);
+      const p = this.cellPos(g.x, g.y, tmpV);
+      m.position.set(p.x + DX[d] * CELL * 0.62, 0.06, p.z + DY[d] * CELL * 0.62);
+      m.rotation.z = -d * Math.PI / 2;
+      m.userData.base = m.position.clone();
+      m.userData.d = d;
+    });
+  }
+
+  /** Grid position (fractional: cell centres are whole numbers) under a normalised device coordinate. */
+  pickPoint(ndcX, ndcY) {
+    const ray = this._ray || (this._ray = new THREE.Raycaster());
+    ray.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.camera);
+    const hit = new THREE.Vector3();
+    if (!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit)) return null;
+    return { x: hit.x / CELL + (this.level.w - 1) / 2, y: hit.z / CELL + (this.level.h - 1) / 2 };
   }
 
   /** Grid cell under a normalised device coordinate, or null. */

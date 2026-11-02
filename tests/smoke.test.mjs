@@ -53,3 +53,25 @@ for (const [name, viewport, mobile] of [['portrait phone', { width: 390, height:
     await ctx.close();
   });
 }
+
+test('swipe-to-draw: dragging from a gap towards the next tile lays the right pieces', { timeout: 180000 }, async () => {
+  const { ctx, page, errors } = await open({ width: 900, height: 700 }, false);
+  await page.evaluate(() => { window.__rq.timeScale = 4; window.__rq.save.settings.autoGo = false; window.__rq.startSingle({ campaign: 12 }); });
+  await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 60000 });
+  const { gaps, solution } = await page.evaluate(() => ({ gaps: window.__rq.game.level.gaps, solution: window.__rq.game.level.solution }));
+  const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];
+  const turn = (h, c) => (c === 'L' ? (h + 3) % 4 : c === 'R' ? (h + 1) % 4 : h);
+  for (let i = 0; i < gaps.length; i++) {
+    const g = gaps[i], d = turn(g.heading, solution[i]);
+    const [x0, y0] = await page.evaluate(([x, y]) => window.__rq.cellScreen(x, y), [g.x, g.y]);
+    const [x1, y1] = await page.evaluate(([x, y]) => window.__rq.cellScreen(x, y), [g.x + DX[d], g.y + DY[d]]);
+    await page.mouse.move(x0, y0);
+    await page.mouse.down();
+    await page.mouse.move(x1, y1, { steps: 6 });
+    await page.mouse.up();
+  }
+  const choices = await page.evaluate(() => window.__rq.game.players[0].choices);
+  assert.deepEqual(choices, solution);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
