@@ -147,11 +147,31 @@ async function waitForController() {
   } catch { /* private mode */ }
 }
 
+/**
+ * Ask the browser to keep the voice model when the phone runs low on space. Without this,
+ * Chrome and Safari may quietly delete it and the next game downloads 28 MB again.
+ * Home-screen apps usually get it at once; Firefox asks the player.
+ */
+let persistAsked = false;
+export async function keepModel() {
+  if (persistAsked || !navigator.storage?.persist) return false;
+  persistAsked = true;
+  try { return (await navigator.storage.persisted()) || (await navigator.storage.persist()); } catch { return false; }
+}
+
+/** True when the voice model is already saved on this device (no download needed). */
+export async function modelSaved() {
+  if (progress.done) return true;
+  if (typeof caches === 'undefined') return false;
+  try { return !!(await (await caches.open(VOICE_CACHE)).match(new URL(MODEL_URL, location.href).href)); } catch { return false; }
+}
+
 /** Download (first time) or open the cached archive, then hand it to Vosk. Vosk keeps the unpacked model in IndexedDB. */
 export function prepareOfflineModel() {
   if (!modelPromise) {
     modelPromise = (async () => {
       await ensureCached('high');
+      keepModel();
       await waitForController();
       const Vosk = await loadEngine();
       return Vosk.createModel(new URL(MODEL_URL, location.href).href);
@@ -189,7 +209,13 @@ export class OfflineVoice {
       ]);
       this.stream = stream;
       if (!this.active || this.ctx !== ctx) { this._release(ctx, stream); return false; }
-      await ctx.resume();
+      // Started without a tap (the mic coming back on for a new game): Safari keeps the audio
+      // paused until the next touch, so don't wait for it here.
+      await Promise.race([ctx.resume().catch(() => {}), new Promise((r) => setTimeout(r, 400))]);
+      if (ctx.state !== 'running') {
+        const wake = () => { if (ctx.state !== 'closed') ctx.resume().catch(() => {}); };
+        for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, wake, { once: true, capture: true });
+      }
       const rec = new model.KaldiRecognizer(ctx.sampleRate, JSON.stringify(WORDS));
       rec.on('partialresult', (m) => this._heard(m.result.partial, false));
       rec.on('result', (m) => this._heard(m.result.text, true));

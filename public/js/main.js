@@ -5,7 +5,7 @@ import { generateLevel, campaignParams, randomParams, WORLDS, LEVELS_PER_WORLD, 
 import { Board } from './world.js';
 import { sfx, setSound, unlockAudio } from './audio.js';
 import { Voice, VOICE_LANGS } from './voice.js';
-import { OfflineVoice, prepareOfflineModel, preloadOfflineModel, connectionIsCheap, onModelProgress, getModelProgress } from './voice-offline.js';
+import { OfflineVoice, prepareOfflineModel, preloadOfflineModel, connectionIsCheap, onModelProgress, getModelProgress, modelSaved } from './voice-offline.js';
 import { Net } from './net.js';
 import { makeTrain, patternTexture, trackGeoms, M } from './models.js';
 import { PAINTS, PATTERN_SHOP, ADDONS, CHECKIN_REWARDS, REPAIR_PRICE, upgradeSave, maxCondition, turboSpeed, skinOf, hasPattern, parTimes, starsFor, checkIn, checkInDue, dailyChallenge, totalStars, today } from './progress.js';
@@ -1007,6 +1007,9 @@ function renderEngineNote() {
     t = p.active && !p.done
       ? `Downloading offline voice… ${Math.min(99, Math.round(100 * p.loaded / (p.total || 1)))}%`
       : 'Runs on this device: quick, private and works without internet. Downloads 28 MB once, then stays on the device.';
+    if (!p.active) modelSaved().then((ok) => {
+      if (ok && save.settings.engine === 'offline') $('#set-engine-note').textContent = '✅ Saved on this device: no download needed. Quick, private and works without internet.';
+    });
   }
   else if (engine === 'browser') t = engines.browser.onDevice ? 'Your browser recognises this language on the device.' : 'Uses Google (Chrome) or Apple (Safari) speech recognition. Needs internet.';
   else t = en ? 'Uses the browser’s voice, and switches to offline voice when there’s no internet.' : 'Uses the browser’s voice (Cantonese and Mandarin need internet).';
@@ -1074,13 +1077,13 @@ function toggleMic() {
   if (voice.active) stopMic();
   else startMic();
 }
-// Turn the mic back on for a new game if it was on last time and the page already has permission.
+// Turn the mic back on for a new game if it was on last time, so players never have to tap 🎤 again.
+// If the browser forgets the permission (Safari often does), it simply asks again. Blocked = wait for a tap.
 async function resumeMic() {
   if (!save.settings.micOn || voice.active) return;
-  try {
-    const perm = await navigator.permissions?.query({ name: 'microphone' });
-    if (perm?.state === 'granted' && !voice.active && game) startMic();
-  } catch { /* permissions API not available: wait for a tap */ }
+  let state = 'prompt';
+  try { state = (await navigator.permissions?.query({ name: 'microphone' }))?.state || 'prompt'; } catch { /* not supported */ }
+  if (state !== 'denied' && !voice.active && game) startMic();
 }
 // Tap = mic on/off. Press and hold = talk while held (push-to-talk), mic goes off when released.
 function bindMicButton(btn) {
