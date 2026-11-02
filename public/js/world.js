@@ -363,6 +363,36 @@ export class Board {
     }
   }
 
+  /** X-ray specs: every hill see-through. */
+  xray() { for (const k of this.hills.keys()) { const [x, y] = k.split(',').map(Number); this.revealHill(x, y); } }
+
+  /** Trap detector: every siding off the real line (dead ends and stone lures) glows red for `sec` seconds. */
+  flashTraps(sec) {
+    const L = this.level;
+    if (this.traps) this.root.remove(this.traps.group);
+    const onRoute = new Set(L.path.map((c) => c.x + ',' + c.y));
+    const group = new THREE.Group();
+    const m = new THREE.MeshBasicMaterial({ color: '#ff3b30', transparent: true, opacity: 0.55, depthWrite: false, depthTest: false });
+    const plane = new THREE.PlaneGeometry(CELL * 0.9, CELL * 0.9).rotateX(-Math.PI / 2);
+    for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) {
+      const t = L.tiles[y][x];
+      if (!t || onRoute.has(x + ',' + y) || !['track', 'rock', 'buffer'].includes(t.type)) continue;
+      const mesh = new THREE.Mesh(plane, m);
+      this.cellPos(x, y, mesh.position);
+      mesh.position.y = t.hidden ? 1.9 : 0.3; // on top of a hill when the siding is inside one
+      mesh.renderOrder = 5;
+      group.add(mesh);
+      if (t.type !== 'track') {
+        const s = textSprite('⛔', { bg: '#ffffff', fg: '#e23b3b', size: 1.4, radius: 50, border: '#e23b3b' });
+        s.position.set(mesh.position.x, mesh.position.y + 1.1, mesh.position.z);
+        group.add(s);
+      }
+    }
+    this.root.add(group);
+    this.traps = { group, mat: m, until: this.time + sec };
+    return group.children.length;
+  }
+
   hideHills() {
     for (const hill of this.hills.values()) hill.traverse((o) => {
       if (o.isMesh && o.userData.solid) { o.material.dispose(); o.material = o.userData.solid; delete o.userData.solid; }
@@ -673,6 +703,10 @@ export class Board {
   update(dt) {
     this.time += dt;
     const t = this.time;
+    if (this.traps) {
+      this.traps.mat.opacity = 0.35 + 0.3 * Math.abs(Math.sin(t * 6));
+      if (t > this.traps.until) { this.root.remove(this.traps.group); this.traps = null; }
+    }
     for (const a of this.animators) a(t, dt);
     for (const run of this.runs) this.updateRun(run, dt);
     this.runs = this.runs.filter((r) => !r.dead);

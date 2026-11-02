@@ -8,7 +8,8 @@ import { Voice, VOICE_LANGS } from './voice.js';
 import { OfflineVoice, prepareOfflineModel, preloadOfflineModel, connectionIsCheap, onModelProgress, getModelProgress } from './voice-offline.js';
 import { Net } from './net.js';
 import { makeTrain, patternTexture, trackGeoms, M } from './models.js';
-import { PAINTS, PATTERN_SHOP, ADDONS, CHECKIN_REWARDS, REPAIR_PRICE, upgradeSave, maxCondition, turboSpeed, skinOf, hasPattern, parTimes, starsFor, checkIn, checkInDue, dailyChallenge, totalStars, today } from './progress.js';
+import { PAINTS, PATTERN_SHOP, ADDONS, CHECKIN_REWARDS, REPAIR_PRICE, upgradeSave, maxCondition, turboSpeed, skinOf, hasPattern, parTimes, starsFor, checkIn, checkInDue, dailyChallenge, totalStars, today,
+  GADGETS, GADGET_PACK, MISSION_COINS, MISSION_BONUS, todaysMissions, missionEvent, swapMission } from './progress.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -260,7 +261,7 @@ function buildPanel(p, { solo, compact }) {
   el.style.setProperty('--auto', AUTO_MS + 'ms');
   const keys = KEYSETS[p.keyset]?.label || '';
   el.innerHTML = `
-    <div class="panel-head"><span class="dot"></span><span class="nm">${esc(p.name)}</span><span class="status"></span><span class="score"></span></div>
+    <div class="panel-head"><span class="dot"></span><span class="nm">${esc(p.name)}</span><span class="status"></span><span class="score"></span>${solo && game.mode === 'single' ? '<span class="belt"></span>' : ''}</div>
     <div class="chips"></div>
     <div class="btns">
       ${solo ? '<button class="pbtn mic" data-a="MIC" title="Voice: tap to turn on/off, or hold while you talk (M)">🎤<small>Talk</small></button>' : ''}
@@ -304,6 +305,65 @@ function renderPanel(p) {
   p.panel.querySelectorAll('.pbtn:not(.mic)').forEach((b) => { b.disabled = locked; });
   const mic = p.panel.querySelector('.pbtn.mic');
   if (mic) mic.classList.toggle('on', voice.active);
+  renderBelt(p, locked);
+}
+
+// ---------------- gadgets ----------------
+// The belt shows the gadgets you own that help on this level. Rewind shows up after a crash instead.
+function beltGadgets() {
+  if (!game || game.mode !== 'single' || game.repair) return [];
+  const t = game.traits;
+  const fits = { super: game.superSec > 0, tunnels: t.tunnels, traps: t.traps, always: true, crash: false };
+  return GADGETS.filter((g) => fits[g.when] && save.gadgets[g.id] > 0);
+}
+function renderBelt(p, locked) {
+  const el = p.panel?.querySelector('.belt');
+  if (!el) return;
+  const list = beltGadgets();
+  const key = list.map((g) => g.id + save.gadgets[g.id]).join() + locked;
+  if (el.dataset.key === key) return;
+  el.dataset.key = key;
+  el.innerHTML = list.map((g, i) => `<button class="gbtn" data-g="${g.id}" title="${esc(g.name)}: ${esc(g.desc)} (key ${i + 1})" ${locked ? 'disabled' : ''}>${g.icon}<b>${save.gadgets[g.id]}</b></button>`).join('');
+  el.querySelectorAll('.gbtn').forEach((b) => b.addEventListener('click', (e) => { e.preventDefault(); b.blur(); useGadget(p, b.dataset.g); }));
+}
+function levelTraits(level) {
+  const onRoute = new Set(level.path.map((c) => c.x + ',' + c.y));
+  const t = { tunnels: false, cross: false, traps: false, rocks: false };
+  level.tiles.forEach((row, y) => row.forEach((tile, x) => {
+    if (!tile) return;
+    if (tile.hidden) t.tunnels = true;
+    if (tile.type === 'cross') t.cross = true;
+    if (tile.type === 'rock') t.rocks = true;
+    if (!onRoute.has(x + ',' + y)) t.traps = true; // a siding off the real line
+  }));
+  return t;
+}
+function useGadget(p, id) {
+  if (!game || game.mode !== 'single' || game.repair || p.state !== 'build' || game.locked) return;
+  const g = GADGETS.find((x) => x.id === id);
+  if (!g) return;
+  if (!(save.gadgets[id] > 0)) { sfx.error(); toast(`${g.icon} No ${g.name} left`, 'Buy more in the Garage, or win them in daily missions', 'bad', { life: 2.4 }); return; }
+  const gm = game;
+  const dark = !!p.dimEl?.classList.contains('on');
+  const back = (fn, ms) => setTimeout(() => { if (game === gm && p.state === 'build') fn(); }, ms);
+  if (id === 'periscope') {
+    if (!dark) { toast('🔭 The map is showing', 'Use the Periscope once the map has gone dark', '', { life: 2 }); return; }
+    p.dimEl.classList.remove('on');
+    back(() => p.dimEl.classList.add('on'), 2000);
+  } else if (id === 'xray' || id === 'detector') {
+    if (dark) { toast(`${g.icon} The map is dark`, 'Use it while you can see the map', '', { life: 2 }); return; }
+    if (id === 'xray') { p.board.xray(); back(() => p.board.hideHills(), 3000); }
+    else p.board.flashTraps(2);
+  } else if (id === 'freeze') {
+    if (game.freezeUntil > performance.now()) return;
+    game.freezeUntil = performance.now() + 10000;
+  } else return;
+  save.gadgets[id]--;
+  persist();
+  sfx.ding();
+  toast(`${g.icon} ${g.name}`, `${save.gadgets[id]} left`, 'good', { life: 1.3 });
+  noteMission('gadget');
+  renderPanel(p);
 }
 
 function flashButton(p, a) {
@@ -335,7 +395,7 @@ function beginMatch({ mode, level, players, title, roundLabel, campaign = null, 
   hideScreens();
   hideModal();
   disposeViews();
-  game = { mode, level, players, campaign, difficulty, superSec, locked: false, roundOver: false, startTime: performance.now(), round: 1, rounds: 1 };
+  game = { mode, level, players, campaign, difficulty, superSec, locked: false, roundOver: false, startTime: performance.now(), round: 1, rounds: 1, traits: levelTraits(level) };
   const solo = players.length === 1;
   for (const p of players) {
     p.board = new Board(level, { color: p.color, skin: p.skin });
@@ -387,6 +447,7 @@ function startSingle(opts = {}) {
   game.after = opts.after;
   game.restart = { campaign, difficulty: params.difficulty, daily };
   game.par = parTimes(level);
+  renderPanel(me);
   $('#tb-par').hidden = false;
   renderCondition();
   const pieces = `${level.gapCount} missing piece${level.gapCount > 1 ? 's' : ''}`;
@@ -584,10 +645,25 @@ function crashPrompt(p, reason) {
   const note = p.lastHit === 'shield' ? '<p>🧲 Your bumper took the hit: no star lost, no damage.</p>'
     : g.repair ? '' : save.condition <= 1 ? `<p class="bad">⚠️ Your train is badly damaged (🔧 ${save.condition}/${max}). One more crash and it needs a repair!</p>`
     : `<p class="muted">🔧 Train condition ${save.condition}/${max}</p>`;
-  showModal(`<h2>💥 ${esc(t)}</h2><p>${esc(s)}</p>${note}<p class="muted">Try again: the pieces are cleared so you think the route through from the start.</p>`, [
+  const btns = [
     { label: '↺ Try again', onClick: () => again(false) },
     { label: '✏️ Keep my pieces', cls: 'c-blue', onClick: () => again(true) },
-  ]);
+  ];
+  // Rewind: take out only the first wrong piece (the level has exactly one answer, so it's the first that differs).
+  const sol = g.level.solution;
+  let ok = 0;
+  while (ok < p.choices.length && p.choices[ok] === sol[ok]) ok++;
+  if (!g.repair && save.gadgets.rewind > 0 && ok > 0) {
+    btns.push({ label: `⏪ Rewind (${save.gadgets.rewind})`, cls: 'c-purple', gadget: 'rewind', onClick: () => {
+      save.gadgets.rewind--;
+      persist();
+      p.choices = p.choices.slice(0, ok);
+      again(true);
+      toast('⏪ Rewind', `Kept your first ${ok} right piece${ok > 1 ? 's' : ''}. Piece ${ok + 1} was wrong.`, 'good', { life: 2.6 });
+      noteMission('gadget');
+    } });
+  }
+  showModal(`<h2>💥 ${esc(t)}</h2><p>${esc(s)}</p>${note}<p class="muted">Try again: the pieces are cleared so you think the route through from the start.</p>`, btns);
 }
 
 // Races: a crash wipes that player's pieces and they start the puzzle again.
@@ -695,14 +771,18 @@ function singleResult(p) {
   }
   if (stars === 3 && save.condition < maxCondition(save)) save.condition++; // a perfect run fixes a little damage
   save.coins += coins;
+  const t = g.traits;
+  const done = missionEvent(save, 'win', { stars, hints: p.hints, crashes: p.crashes, gaps: g.level.gapCount, time, tunnels: t.tunnels, cross: t.cross, traps: t.rocks, superSec: g.superSec, daily: !!g.daily });
   persist();
+  const missionHtml = done.map((m) => `<p class="mission-done">🎯 Mission done: ${esc(m.text)} <b>+🪙${m.coins} +1 ${m.gadget.icon}</b></p>`).join('')
+    + (done.bonus ? `<p class="mission-done">🏆 All 3 missions done! <b>+🪙${done.bonus}</b></p>` : '');
   const starHtml = `<div class="stars">${[0, 1, 2].map((i) => `<span class="${i < stars ? 'on' : ''}">★</span>`).join('')}</div>`;
   const msg = ['', 'You made it!', 'Great driving!', 'Perfect run!'][stars];
   const why = byTime < byMistakes ? `<p>⏱ Finish within <b>${byTime === 2 ? g.par.par3 : g.par.par2}s</b> for ${'★'.repeat(byTime + 1)}</p>` : '';
   const record = best && time < best ? ' · 🎯 new best!' : best ? ` · best ${best}s` : '';
   const board = n ? 'L' + n : g.daily ? 'D' + g.daily.date : null;
   const body = `<h2>🎉 ${msg}</h2>${starHtml}<p>⏱ ${time.toFixed(1)}s${record} · 💥 ${p.crashes} · 💡 ${p.hints}</p>${why}`
-    + `<p class="coins-won">+🪙 ${coins}</p>${board ? '<p class="muted" id="rank-line">Checking the rankings…</p>' : ''}`;
+    + `<p class="coins-won">+🪙 ${coins}</p>${missionHtml}${board ? '<p class="muted" id="rank-line">Checking the rankings…</p>' : ''}`;
   if (board) {
     submitScore(board, time, stars).then((r) => {
       const el = $('#rank-line');
@@ -1154,6 +1234,7 @@ function onVoiceDirection(c) {
   const p = voicePlayer();
   if (!p || p.state !== 'build' || modalOpen()) return;
   action(p, c);
+  noteMission('voice');
   navigator.vibrate?.(30);
   const span = `<span class="cmd">${CHOICE_ICONS[c]} ${CHOICE_NAMES[c]}</span>`;
   $('#vb-text').insertAdjacentHTML('beforeend', span);
@@ -1161,11 +1242,13 @@ function onVoiceDirection(c) {
 function onVoiceControl(c) {
   navigator.vibrate?.([20, 40, 20]);
   if (modalOpen()) {
-    if (['NEXT', 'GO', 'RETRY'].includes(c) && modalButtons[0]) modalButtons[0].onClick();
+    if (c === 'G_rewind') modalButtons.find((b) => b.gadget === 'rewind')?.onClick();
+    else if (['NEXT', 'GO', 'RETRY'].includes(c) && modalButtons[0]) modalButtons[0].onClick();
     return;
   }
   const p = voicePlayer();
   if (!p) return;
+  if (c.startsWith('G_')) { useGadget(p, c.slice(2)); return; }
   if (c === 'NEXT' || c === 'RETRY') return;
   action(p, c);
 }
@@ -1194,6 +1277,8 @@ window.addEventListener('keydown', (e) => {
   if (!game) return;
   if (e.code === 'Escape') { pauseMenu(); return; }
   if (e.code === 'KeyM') { toggleMic(); return; }
+  const slot = /^Digit([1-4])$/.exec(e.code);
+  if (slot && game.mode === 'single') { const g = beltGadgets()[slot[1] - 1]; if (g) useGadget(game.players[0], g.id); return; }
   for (const p of game.players) {
     const a = keyAction(e.code, p.keyset);
     if (a) {
@@ -1275,8 +1360,13 @@ canvas.addEventListener('pointermove', (e) => {
 let last = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);
-  const dt = Math.min(0.05, (now - last) / 1000);
+  const raw = now - last;
+  const dt = Math.min(0.05, raw / 1000);
   last = now;
+  // Time freeze gadget: the clock stands still
+  const frozen = game?.freezeUntil > now;
+  if (frozen) game.startTime += raw;
+  $('#tb-timer').classList.toggle('frozen', !!frozen);
   pollGamepads();
   const H = window.innerHeight;
   renderer.setScissorTest(false);
@@ -1303,7 +1393,7 @@ function frame(now) {
     if (p.state !== 'won') {
       const t = (now - game.startTime) / 1000;
       const el = $('#tb-timer');
-      el.textContent = '⏱ ' + t.toFixed(1);
+      el.textContent = (frozen ? '⏸ ' : '⏱ ') + t.toFixed(1);
       if (game.par) {
         const { par3, par2 } = game.par;
         el.classList.toggle('late', t > par3 && t <= par2);
@@ -1321,10 +1411,34 @@ function renderWallet() {
   $('#wallet').innerHTML = `<span>🪙 ${save.coins}</span><span>⭐ ${totalStars(save)}</span>`
     + (save.daily.streak ? `<span>🔥 ${save.daily.streak}-day streak</span>` : '')
     + `<span class="${save.condition <= 0 ? 'broken' : ''}">🔧 ${save.condition <= 0 ? 'Needs repair' : `${save.condition}/${max}`}</span>`;
+  renderMissions();
   const dc = dailyChallenge();
   const done = save.daily.done[dc.date];
   $('#daily-sub').textContent = done ? `✅ Done · best ${done}s` : `Today: ${DIFFICULTY[dc.difficulty].label}`;
 }
+// ---------------- daily missions ----------------
+function noteMission(ev, data) {
+  const done = missionEvent(save, ev, data);
+  if (!done.length && !done.bonus) return;
+  persist();
+  done.forEach((m, i) => setTimeout(() => toast('🎯 Mission done!', `${m.text} · +🪙${m.coins} +1 ${m.gadget.icon}`, 'good', { life: 3 }), i * 900));
+  if (done.bonus) setTimeout(() => toast('🏆 All missions done!', `+🪙 ${done.bonus}`, 'good', { life: 3 }), done.length * 900);
+}
+function renderMissions() {
+  const list = todaysMissions(save);
+  persist();
+  const all = list.every((m) => m.done);
+  $('#missions').innerHTML = `<div class="mh"><b>🎯 Today's missions</b><small>${all ? '✅ All done! Back tomorrow for new ones' : `each +🪙${MISSION_COINS} and a gadget · all 3: +🪙${MISSION_BONUS}`}</small></div>`
+    + list.map((m, i) => `<div class="mission ${m.done ? 'done' : ''}"><span class="mt">${m.done ? '✅' : '⬜'} ${esc(m.text)}</span>`
+      + `<span class="mbar"><i style="width:${Math.round((100 * m.n) / m.goal)}%"></i></span><span class="mn">${m.n}/${m.goal}</span>`
+      + (!m.done && !save.missions.swapped ? `<button class="mswap" data-i="${i}" title="Swap this mission (once a day)">↻</button>` : '') + '</div>').join('');
+}
+$('#missions').addEventListener('click', (e) => {
+  const b = e.target.closest('.mswap');
+  if (!b) return;
+  if (swapMission(save, Number(b.dataset.i))) { persist(); sfx.click(); renderMissions(); toast('↻ New mission', 'You can swap one mission a day', '', { life: 1.8 }); }
+});
+
 function renderSuper() {
   $$('.super-seg button').forEach((b) => b.classList.toggle('on', Number(b.dataset.sec) === save.settings.superSec));
 }
@@ -1423,6 +1537,8 @@ function renderGarage() {
     else { price = a.levels[have]; label = `${have ? 'Upgrade' : 'Buy'} 🪙${price}`; status = a.levels.length > 1 ? `Level ${have}/${a.levels.length}` : ''; }
     return `<div class="addon"><i>${a.icon}</i><div><b>${a.name}</b><small>${a.desc}${status ? ` · <b>${status}</b>` : ''}</small></div><button data-addon="${a.id}" ${price === null || coins < price ? 'disabled' : ''}>${label}</button></div>`;
   }).join('');
+  $('#g-gadgets').innerHTML = GADGETS.map((g) => `<div class="addon"><i>${g.icon}</i><div><b>${g.name}</b><small>${g.desc} · <b>You have ${save.gadgets[g.id] || 0}</b></small></div>`
+    + `<button data-gadget="${g.id}" ${coins < g.price ? 'disabled' : ''}>Buy ${GADGET_PACK} 🪙${g.price}</button></div>`).join('');
   const max = maxCondition(save);
   $('#garage-cond').innerHTML = `<span>🔧 Condition ${'■'.repeat(save.condition)}${'□'.repeat(max - save.condition)} ${save.condition}/${max}</span><button id="g-repair" ${save.condition >= max || coins < REPAIR_PRICE ? 'disabled' : ''}>Repair 🪙${REPAIR_PRICE}</button>`;
   garageTrain(skin);
@@ -1459,6 +1575,9 @@ $('#scr-garage').addEventListener('click', (e) => {
       if (a.id === 'frame') save.condition += maxCondition(save) - 5;
       toast(`${a.icon} ${a.name}`, a.consumable ? `You have ${save.addons[a.id]}` : 'Installed!', 'good');
     }
+  } else if (b.dataset.gadget) {
+    const g = GADGETS.find((x) => x.id === b.dataset.gadget);
+    if (buy(g.price)) { save.gadgets[g.id] = (save.gadgets[g.id] || 0) + GADGET_PACK; toast(`${g.icon} ${g.name}`, `You have ${save.gadgets[g.id]}`, 'good'); }
   } else if (b.id === 'g-repair') {
     if (buy(REPAIR_PRICE)) { fullRepair(); toast('Repaired! 🔧', '', 'good'); }
   } else return;
