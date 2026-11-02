@@ -276,10 +276,13 @@ export class Board {
       if (obj.userData.sway && !Q.sway) obj.userData.sway = 0;
       if (obj.userData.sway) { const k = obj.userData.sway; this.animators.push((t) => { obj.rotation.z = Math.sin(t * 1.3 * k + s.x) * 0.03; }); }
       if (obj.userData.spin) { const hub = obj.userData.spin; this.animators.push((t, dt) => { hub.rotation.z -= dt * 1.4; }); }
-      const extra = extraAnimator(obj, s.x * 3.1 + s.y);
+      // kelp and aliens wave on the high tier only, like tree sway
+      const extra = (obj.userData.kelp || obj.userData.alien) && !Q.sway ? null : extraAnimator(obj, s.x * 3.1 + s.y);
       if (extra) this.animators.push(extra);
       if (obj.userData.bob) { const k = obj.userData.bob; this.animators.push((t) => { obj.position.y = Math.abs(Math.sin(t * 2.2 * k + s.y)) * 0.05; obj.rotation.y = s.rot + Math.sin(t * 0.4 * k) * 0.6; }); }
-      if (!obj.userData.sway && !obj.userData.spin && !obj.userData.bob && !extra && !obj.userData.water) still.push(obj);
+      // a glow only changes its (shared) material, so a glowing crystal can still be merged
+      const moves = obj.userData.sway || obj.userData.spin || obj.userData.bob || (extra && !obj.userData.glow);
+      if (!moves && !obj.userData.water) still.push(obj);
       else if (!obj.userData.spin && !extra && !obj.userData.water) mergeStill([obj], obj); // sways or bobs as one piece: merge inside it
     }
     mergeStill(still, this.root);
