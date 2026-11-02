@@ -46,7 +46,7 @@ Turn it on in Adventure, Quick Play, Same Computer or an online room. The map is
 
 - **Stars:** every level has a par time shown at the top (`★★★ ≤ 16s`). Finish within it for 3 stars, within 1.6× for 2 stars. Each crash or hint also costs a star. Par = thinking time per missing piece + the time the train needs to drive the route.
 - **🪙 Coins** for winning (more for new stars), the Daily Challenge, and the **daily check-in** (10 → 80 coins over a 7-day streak).
-- **🎨 Garage:** 10 paints and 11 patterns for your train. Some are bought; 🌈 Rainbow (7-day streak), 🌌 Galaxy (60 stars), 🍬 Candy (150 stars) and 🥇 Gold (finish every Adventure level) are earned. Try anything on before buying.
+- **🎨 Garage:** 10 paints and 11 patterns for your train. Some are bought; 🌈 Rainbow (7-day streak), 🌌 Galaxy (60 stars), 🍬 Candy (150 stars) and 🥇 Gold (finish 90 levels) are earned. Try anything on before buying.
 - **Add-ons** (single player only, so races stay fair): ⚡ Turbo engine (3 levels, faster train), 🛡️ Strong frame (8 crashes before a repair), 🧲 Bumper (one crash costs nothing), 🔦 Hint lamp (3 free hints).
 - **🔧 Repairs:** each crash damages your train (5 crashes, or 8 with the Strong frame). When it's broken, do a free **repair job** (an easy track) or pay 25 coins. A perfect 3-star run fixes one point of damage.
 
