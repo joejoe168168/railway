@@ -504,3 +504,14 @@ body.land-short .tb-right { gap: 6px; }
   .title-card .mission { font-size: 12px; grid-template-columns: 1fr 44px 28px 24px; gap: 6px; }
   .title-card .mission .mt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
+/* short landscape phones: the result and crash windows fit the screen (and scroll if they ever don't) */
+@media (orientation: landscape) and (max-height: 560px) {
+  #modal { padding: 8px; }
+  .modal-card { width: min(560px, 100%); max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); overflow-y: auto; padding: 12px 18px; }
+  .modal-card h2 { font-size: 28px; }
+  .modal-card p { font-size: 15px; margin: 3px 0; }
+  .modal-card .stars { font-size: 40px; margin: 0; }
+  .modal-card .coins-won { font-size: 18px; }
+  .modal-btns { margin-top: 10px; gap: 8px; flex-wrap: nowrap; }
+  .modal-btns .big-btn { font-size: 16px; min-width: 0; padding: 12px 10px; min-height: 46px; }
+}
