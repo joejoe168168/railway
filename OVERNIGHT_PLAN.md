@@ -77,6 +77,8 @@ Screenshots taken with headless Chromium (Playwright) at 390×844, 844×390 and 
 - Round 15 (plan item 10): README and How to play updated for tonight's work: 110 levels / 11 worlds with Coral Reef and Star Station, Today's Trip, swipe-to-draw and the picture coach, phone portrait/landscape layouts, and the Graphics setting (what Medium/Low change).
 - Round 16: re-checked gadgets after the merge work (trap detector flashes the dead ends, X-ray shows inside hills); no new bugs.
 
+- Round 17: pop-up messages (hints, stickers, missions) used to appear over the middle of the board, covering the gaps; in a level they now sit under the top bar (in the empty sky on portrait phones, beside the panel in landscape).
+
 ## Notes for Joe (roadmap work kept apart from this branch)
 This branch (`overnight-upgrade`) has Phase 1 of the roadmap (sticker book, Rush; PR #7) plus tonight's work. It does **not** have:
 - **Phase 2** on local branch `phase2` (`b56aa21`, not pushed): switches, rivers, cows + whistle, night levels (levels 91–130), boss levels with two trains, engine shed, player cards, drone view, tilt, rumble, break reminder, ghost race, weekly cup, move to a new phone. Unit-tested after merging; the full browser pass was not finished.

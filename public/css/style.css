@@ -529,3 +529,9 @@ body.land-short .tb-right { gap: 6px; }
   #g-repair { min-height: 44px; padding-left: 14px; padding-right: 14px; }
   #rank-tabs button, .seg button { min-height: 44px; }
 }
+/* in a single-player level, pop-up messages sit under the top bar instead of over the board's middle */
+body.solo:not(.menu-open) #toast { top: calc(78px + env(safe-area-inset-top)); transform: translateX(-50%); }
+body.solo .toast { font-size: 20px; padding: 10px 18px; }
+/* landscape phones: keep them over the board, clear of the side panel */
+body.solo.land-short #toast { top: calc(56px + env(safe-area-inset-top)); left: calc((100% - 316px) / 2); }
+body.solo.land-short .toast { font-size: 16px; padding: 8px 14px; }
