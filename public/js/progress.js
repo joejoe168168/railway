@@ -45,7 +45,7 @@ export const GADGETS = [
   { id: 'periscope', icon: '🔭', name: 'Periscope', desc: 'Super mode: see the map again for 2 seconds.', price: 25, when: 'super' },
   { id: 'xray', icon: '🕶️', name: 'X-ray specs', desc: 'See inside every hill for 3 seconds.', price: 30, when: 'tunnels' },
   { id: 'detector', icon: '📡', name: 'Trap detector', desc: 'Every dead-end siding flashes red for 2 seconds.', price: 30, when: 'traps' },
-  { id: 'freeze', icon: '⏸️', name: 'Time freeze', desc: 'Stops the star clock for 10 seconds.', price: 40, when: 'always' },
+  { id: 'freeze', icon: '🧊', name: 'Time freeze', desc: 'Stops the star clock for 10 seconds.', price: 40, when: 'always' },
   { id: 'rewind', icon: '⏪', name: 'Rewind', desc: 'After a crash, take out only the wrong piece and keep the right ones.', price: 35, when: 'crash' },
 ];
 export const GADGET_PACK = 3;

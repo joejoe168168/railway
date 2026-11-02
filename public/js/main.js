@@ -1624,7 +1624,7 @@ function frame(now) {
     if (p.state !== 'won') {
       const t = (now - game.startTime) / 1000;
       const el = $('#tb-timer');
-      el.textContent = (frozen ? '⏸ ' : '⏱ ') + t.toFixed(1);
+      el.textContent = (frozen ? '🧊 ' : '⏱ ') + t.toFixed(1);
       if (game.par) {
         const { par3, par2 } = game.par;
         el.classList.toggle('late', t > par3 && t <= par2);
