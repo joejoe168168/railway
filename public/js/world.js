@@ -5,6 +5,8 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { DX, DY, opp, turn, simulate } from './level.js';
 import { CELL, M, mat, tileSampler, trackGeoms, trackPiece, bufferStop, makeScenery, station, makeTrain, textSprite, tunnelHill, tunnelPortal } from './models.js';
+import { fxTime, skyDome, waterMaterial, addOutlines, bean, starTexture, miniIsland, puffyCloud } from './fx.js';
+import { quality } from './quality.js';
 
 export const RIM = 2;
 
@@ -21,20 +23,6 @@ export const THEMES = {
 };
 
 const tmpV = new THREE.Vector3();
-
-function gradientTexture(top, bottom) {
-  const c = document.createElement('canvas');
-  c.width = 4; c.height = 256;
-  const ctx = c.getContext('2d');
-  const g = ctx.createLinearGradient(0, 0, 0, 256);
-  g.addColorStop(0, top);
-  g.addColorStop(1, bottom);
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 4, 256);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
 
 let gapTex = null, arrowTex = null;
 function gapTexture() {
@@ -67,19 +55,6 @@ function arrowTexture() {
   return arrowTex;
 }
 
-function makeCloud(color, rnd) {
-  const geos = [];
-  const n = 4 + Math.floor(rnd() * 3);
-  for (let i = 0; i < n; i++) {
-    const g = new THREE.IcosahedronGeometry(0.8 + rnd() * 0.7, 1);
-    g.translate((i - n / 2) * 0.9, rnd() * 0.4, (rnd() - 0.5) * 0.8);
-    geos.push(g);
-  }
-  const m = new THREE.Mesh(mergeGeometries(geos), new THREE.MeshStandardMaterial({ color, roughness: 1, flatShading: true, transparent: true, opacity: 0.95 }));
-  m.scale.y = 0.7;
-  return m;
-}
-
 export class Board {
   constructor(level, { color = '#e8453c', pieceColor, skin = null } = {}) {
     this.level = level;
@@ -110,8 +85,10 @@ export class Board {
   build() {
     const L = this.level, T = this.theme;
     const rnd = mulberry(L.seed * 31 + 7);
-    this.scene.background = gradientTexture(T.sky[0], T.sky[1]);
-    this.scene.fog = new THREE.Fog(T.fog, 70, 180);
+    const Q = quality.t;
+    this.q = Q;
+    this.scene.background = new THREE.Color(T.sky[1]);
+    this.scene.fog = new THREE.Fog(T.fog, 70, 190);
 
     const hemi = new THREE.HemisphereLight(T.hemi[0], T.hemi[1], T.hemiI);
     this.scene.add(hemi);
@@ -119,7 +96,7 @@ export class Board {
     const ext = Math.max(L.w, L.h) / 2 + RIM + 1;
     sun.position.set(-ext * CELL * 0.6, ext * CELL * 1.4, ext * CELL * 0.8);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.mapSize.set(Q.shadow, Q.shadow);
     const sc = sun.shadow.camera;
     sc.left = sc.bottom = -ext * CELL * 1.2;
     sc.right = sc.top = ext * CELL * 1.2;
@@ -127,6 +104,11 @@ export class Board {
     sun.shadow.bias = -0.0006;
     sun.shadow.normalBias = 0.02;
     this.scene.add(sun, sun.target);
+    this.sun = sun;
+    const glowDir = new THREE.Vector3(sun.position.x, 0, sun.position.z).normalize();
+    glowDir.y = -0.18;
+    this.sky = skyDome({ top: T.sky[0], horizon: T.sky[1], bottom: T.skyLow || T.sky[0], sun: T.sun, sunDir: glowDir, stars: T.stars || 0, wisps: Q.name !== 'low' });
+    this.scene.add(this.sky);
 
     // ---- terrain ----
     const W = L.w + RIM * 2, H = L.h + RIM * 2;
@@ -246,6 +228,23 @@ export class Board {
       const toCentre = heading % 2 === 0 ? -Math.sign(p.x || 1) : Math.sign(p.z || 1);
       if (toCentre < 0) st.rotation.y += Math.PI;
       st.traverse((o) => { if (o.userData.flag) this.animators.push((t) => { o.rotation.y = Math.sin(t * 3 + o.id) * 0.25; }); });
+      if (Q.outlines) addOutlines(st);
+      // passengers on the platform, facing the track
+      const n = kind === 'goal' ? 4 : 3;
+      const folks = [];
+      // the canopy covers the middle of the platform, so people stand at the open ends
+      const spots = [-1.62, 1.62, -1.08, 1.08];
+      for (let k = 0; k < n; k++) {
+        const b = bean(rnd(), { scale: 1.35 });
+        b.position.set(0.95 + (rnd() - 0.5) * 0.12, 0.28, spots[k] + (rnd() - 0.5) * 0.1);
+        b.rotation.y = -Math.PI / 2 + (rnd() - 0.5) * 0.5;
+        if (Q.outlines) addOutlines(b, { minSize: 0.2 });
+        st.add(b);
+        folks.push(b);
+      }
+      this.folks = this.folks || {};
+      this.folks[kind] = folks;
+      this.animators.push((t, dt) => { for (const b of folks) b.userData.anim(t, dt, this.mood[kind]); });
       this.root.add(st);
     };
     placeStation('start', L.start.ox, L.start.oy, sh);
@@ -259,19 +258,44 @@ export class Board {
       obj.position.set(p.x + (big ? 0 : s.ox * CELL * 0.5), 0, p.z + (big ? 0 : s.oz * CELL * 0.5));
       obj.rotation.y = s.kind === 'house' || s.kind === 'windmill' ? Math.round(s.rot / (Math.PI / 2)) * (Math.PI / 2) * 0.25 : s.rot;
       obj.scale.setScalar((big ? 1.05 : s.scale) * 1.15);
+      if (obj.userData.water && Q.water) obj.userData.water.material = waterMaterial(T.water || 'water');
+      if (Q.outlines && Q.name === 'high' && s.kind !== 'flowers') addOutlines(obj);
       this.root.add(obj);
       if (obj.userData.sway) { const k = obj.userData.sway; this.animators.push((t) => { obj.rotation.z = Math.sin(t * 1.3 * k + s.x) * 0.03; }); }
       if (obj.userData.spin) { const hub = obj.userData.spin; this.animators.push((t, dt) => { hub.rotation.z -= dt * 1.4; }); }
       if (obj.userData.bob) { const k = obj.userData.bob; this.animators.push((t) => { obj.position.y = Math.abs(Math.sin(t * 2.2 * k + s.y)) * 0.05; obj.rotation.y = s.rot + Math.sin(t * 0.4 * k) * 0.6; }); }
     }
 
-    // ---- clouds ----
-    for (let i = 0; i < 7; i++) {
-      const c = makeCloud(T.cloud, rnd);
-      const r = Math.max(sx, sz) * (0.85 + rnd() * 0.4);
-      const a0 = rnd() * Math.PI * 2, y = i < 3 ? -4 - rnd() * 3 : 10 + rnd() * 5, sp = 0.015 + rnd() * 0.02;
+    // ---- sky scenery: clouds and little islands, kept off the board ----
+    // High clouds only on the far side, low ones well below the island, so none ever covers the track.
+    const R0 = Math.max(sx, sz) * 0.5;
+    const nClouds = Q.clouds;
+    for (let i = 0; i < nClouds; i++) {
+      const c = puffyCloud(T.cloud, rnd, Q.name === 'low' ? 1 : 2);
+      const low = i % 2 === 0;
+      const r = R0 + (low ? 6 : 8) + rnd() * 14;
+      const a0 = low ? rnd() * Math.PI * 2 : Math.PI + (rnd() - 0.5) * 2.2; // far side = -z
+      const y = low ? -9 - rnd() * 7 : 4 + rnd() * 6, sp = (0.01 + rnd() * 0.012) * (rnd() < 0.5 ? 1 : -1);
+      c.scale.multiplyScalar(low ? 1.6 + rnd() : 1 + rnd() * 0.6);
       this.scene.add(c);
-      this.animators.push((t) => { const a = a0 + t * sp; c.position.set(Math.cos(a) * r, y + Math.sin(t * 0.3 + i) * 0.3, Math.sin(a) * r); });
+      const swing = low ? Math.PI * 2 : 0.5;
+      this.animators.push((t) => {
+        const a = low ? a0 + t * sp : a0 + Math.sin(t * Math.abs(sp) * 3 + i) * swing;
+        c.position.set(Math.sin(a) * r, y + Math.sin(t * 0.3 + i) * 0.3, Math.cos(a) * r);
+      });
+    }
+    if (!T.noIslands) {
+      const fol = T.islandTree || '#5fb34a';
+      for (let i = 0; i < (Q.name === 'low' ? 2 : 4); i++) {
+        const isl = miniIsland(rnd, T.rim[0], T.dirt, fol);
+        const a = Math.PI + (i - 1.5) * 0.75 + (rnd() - 0.5) * 0.3;
+        const r = R0 + 30 + rnd() * 16, y = -14 - rnd() * 10;
+        isl.position.set(Math.sin(a) * r, y, Math.cos(a) * r);
+        isl.scale.setScalar(0.7 + rnd() * 0.5);
+        this.scene.add(isl);
+        const ph = rnd() * 6;
+        this.animators.push((t) => { isl.position.y = y + Math.sin(t * 0.5 + ph) * 0.4; });
+      }
     }
 
     // ---- missing-piece markers ----
@@ -303,8 +327,10 @@ export class Board {
     this.root.add(this.piecesGroup);
 
     // ---- train ----
-    this.train = makeTrain(this.color, { skin: this.skin });
+    this.train = makeTrain(this.color, { skin: this.skin, driver: true });
+    if (Q.outlines) addOutlines(this.train.group);
     this.root.add(this.train.group);
+    this.mood = { start: 'wave', goal: 'idle', driver: 'idle' };
     this.resetTrain();
 
     this.trackExtent = { x: sx / 2, z: sz / 2 };
@@ -416,6 +442,7 @@ export class Board {
         this.cellPos(g.x, g.y, piece.position);
         piece.userData.born = this.time;
         piece.scale.setScalar(0.01);
+        if (this.time > 0.1) this.burstStars(piece.position.x, 0.4, piece.position.z, 10, 0.45);
         this.piecesGroup.add(piece);
         this.pieces.set(key, piece);
       }
@@ -513,6 +540,7 @@ export class Board {
 
   resetTrain() {
     this.hideHills();
+    if (this.mood) Object.assign(this.mood, { start: 'wave', goal: 'idle', driver: 'idle' });
     const route = this.buildRoute({ steps: [], result: 'crash', reason: 'none', crash: { x: this.level.start.x, y: this.level.start.y, heading: this.level.start.heading } });
     for (const part of this.train.parts) {
       part.userData.body.rotation.set(0, 0, 0);
@@ -539,6 +567,7 @@ export class Board {
       this.resetTrain();
     }
     const run = { train, route, s: route.startS, v: 0, state: 'moving', t: 0, ghost: !!opts.ghost, opts, sim, chuff: 0 };
+    if (!opts.ghost) Object.assign(this.mood, { start: 'wave', goal: 'wave', driver: 'wave' });
     this.runs.push(run);
     return run;
   }
@@ -579,10 +608,16 @@ export class Board {
         if (!run.ghost && this.level.tiles[c.y]?.[c.x]?.hidden) this.revealHill(c.x, c.y);
         const p = run.train.parts[0].position;
         this.impact(p.x, p.z, run.route.reason);
+        if (!run.ghost) Object.assign(this.mood, { start: 'sad', goal: 'sad', driver: 'sad' });
         run.opts.onCrash?.(run.route.reason);
       } else if (justStopped === 'win') {
         const p = run.train.parts[0].position;
-        if (!run.ghost) this.burstConfetti(p.x, p.z);
+        if (!run.ghost) {
+          this.burstConfetti(p.x, p.z);
+          this.burstStars(p.x, 1.2, p.z, 40);
+          Object.assign(this.mood, { start: 'cheer', goal: 'cheer', driver: 'cheer' });
+          for (const b of this.folks.goal) b.userData.jump();
+        }
         run.opts.onArrive?.();
       }
       // wheels and smoke
@@ -680,7 +715,7 @@ export class Board {
 
   burstConfetti(x, z) {
     const colors = ['#ff5d5d', '#ffd23f', '#3fa9e0', '#6bd36b', '#c57bff', '#ff8c42'];
-    for (let i = 0; i < 90; i++) {
+    for (let i = 0; i < Math.round(90 * this.q.particles); i++) {
       let c = this.confetti.find((q) => !q.alive);
       if (!c) {
         const m = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 0.09), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
@@ -699,10 +734,54 @@ export class Board {
     }
   }
 
+  /** Golden twinkling stars that fly up and out (a win, a placed piece). */
+  burstStars(x, y, z, count = 12, spread = 1) {
+    if (!this.stars) {
+      this.stars = [];
+      this.starMat = new THREE.SpriteMaterial({ map: starTexture(), color: '#fff3a8', transparent: true, depthWrite: false });
+    }
+    count = Math.max(4, Math.round(count * this.q.particles));
+    const cols = ['#ffd23f', '#ffb020', '#ff7eb6', '#5fd3ff', '#ffe98a', '#b98bff'];
+    for (let i = 0; i < count; i++) {
+      let p = this.stars.find((q) => !q.alive);
+      if (!p) {
+        if (this.stars.length > 120) return;
+        const sp = new THREE.Sprite(this.starMat.clone());
+        p = { sp };
+        this.stars.push(p);
+        this.root.add(sp);
+      }
+      p.alive = true;
+      p.life = 0;
+      p.max = 0.9 + Math.random() * 0.8;
+      p.size = (0.35 + Math.random() * 0.4) * (spread > 0.5 ? 1.5 : 1);
+      p.sp.material.color.set(cols[i % cols.length]);
+      p.sp.position.set(x, y, z);
+      const a = Math.random() * Math.PI * 2, v = (1 + Math.random() * 3) * spread;
+      p.vel = new THREE.Vector3(Math.cos(a) * v, (2 + Math.random() * 4) * spread, Math.sin(a) * v);
+      p.sp.visible = true;
+    }
+  }
+
   // ---------- frame ----------
   update(dt) {
     this.time += dt;
     const t = this.time;
+    fxTime.value = t;
+    if (this.stars) for (const p of this.stars) {
+      if (!p.alive) continue;
+      p.life += dt;
+      const k = p.life / p.max;
+      if (k >= 1) { p.alive = false; p.sp.visible = false; continue; }
+      p.vel.y -= 4 * dt;
+      p.vel.multiplyScalar(1 - dt * 1.4);
+      p.sp.position.addScaledVector(p.vel, dt);
+      const tw = 0.75 + 0.25 * Math.sin(p.life * 30 + p.max * 10);
+      p.sp.scale.setScalar(p.size * Math.sin(Math.min(1, k * 4) * Math.PI / 2) * tw * (1 - k * 0.5));
+      p.sp.material.opacity = 1 - k * k;
+      p.sp.material.rotation = p.life * 2;
+    }
+    if (this.train.driver) this.train.driver.userData.anim(t, dt, this.mood.driver);
     if (this.traps) {
       this.traps.mat.opacity = 0.35 + 0.3 * Math.abs(Math.sin(t * 6));
       if (t > this.traps.until) { this.root.remove(this.traps.group); this.traps = null; }
@@ -750,45 +829,55 @@ export class Board {
     this.shake = Math.max(0, this.shake - dt);
   }
 
-  /** Position the camera so the whole board fits the viewport (with pixel margins). */
-  frame(aspect, { top = 0, bottom = 0, height = 800, elevation = 54, azimuth = 0 } = {}) {
+  /**
+   * Position the camera so the whole board fits the free part of the viewport.
+   * Margins (top/bottom/left/right) are in pixels of a viewport `width` × `height`; the board is
+   * lens-shifted into the middle of what is left. Returns the camera target and distance.
+   */
+  frame(aspect, { top = 0, bottom = 0, left = 0, right = 0, height = 800, elevation = 54, azimuth = 0, zoom = 1 } = {}) {
     const cam = this.camera;
     cam.aspect = aspect;
     cam.clearViewOffset();
     cam.updateProjectionMatrix();
+    const width = Math.round(aspect * height);
     const ex = this.trackExtent.x + 0.3, ez = this.trackExtent.z + 0.3;
-    const corners = [];
+    const corners = this._corners || (this._corners = []);
+    corners.length = 0;
     for (const x of [-ex, ex]) for (const z of [-ez, ez]) for (const y of [0, 1.2]) corners.push(new THREE.Vector3(x, y, z));
     const el = THREE.MathUtils.degToRad(elevation), az = THREE.MathUtils.degToRad(azimuth);
     const dir = new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
-    const free = Math.max(0.2, 1 - (top + bottom) / height); // fraction of height available
+    const freeY = Math.max(0.2, 1 - (top + bottom) / height);
+    const freeX = Math.max(0.2, 1 - (left + right) / width);
     const target = new THREE.Vector3(0, 0, 0);
     const bounds = (d) => {
       cam.position.copy(target).addScaledVector(dir, d);
       cam.lookAt(target);
       cam.updateMatrixWorld();
-      let minY = 9, maxY = -9, maxX = 0;
+      let minY = 9, maxY = -9, minX = 9, maxX = -9;
       for (const c of corners) {
         tmpV.copy(c).project(cam);
-        minY = Math.min(minY, tmpV.y); maxY = Math.max(maxY, tmpV.y); maxX = Math.max(maxX, Math.abs(tmpV.x));
+        minY = Math.min(minY, tmpV.y); maxY = Math.max(maxY, tmpV.y);
+        minX = Math.min(minX, tmpV.x); maxX = Math.max(maxX, tmpV.x);
       }
-      return { minY, maxY, maxX };
+      return { minY, maxY, minX, maxX };
     };
     let lo = 5, hi = 250;
     for (let i = 0; i < 30; i++) {
       const d = (lo + hi) / 2;
       const b = bounds(d);
-      if (b.maxX < 0.95 && b.maxY - b.minY < 2 * free * 0.95) hi = d; else lo = d;
+      if (b.maxX - b.minX < 2 * freeX * 0.95 && b.maxY - b.minY < 2 * freeY * 0.95) hi = d; else lo = d;
     }
+    hi /= zoom;
     const b = bounds(hi);
     // lens-shift so the board sits in the middle of the free area
-    const w = Math.round(aspect * height);
-    const freeCentre = top + (height - top - bottom) / 2; // px from top
-    const midN = 1 - (freeCentre / height) * 2;
-    const oy = ((midN - (b.minY + b.maxY) / 2) * height) / 2;
-    if (Math.abs(oy) > 0.5) cam.setViewOffset(w, height, 0, oy, w, height);
+    const midY = 1 - ((top + (height - top - bottom) / 2) / height) * 2;
+    const midX = ((left + (width - left - right) / 2) / width) * 2 - 1;
+    const oy = ((midY - (b.minY + b.maxY) / 2) * height) / 2;
+    const ox = (((b.minX + b.maxX) / 2 - midX) * width) / 2;
+    if (Math.abs(oy) > 0.5 || Math.abs(ox) > 0.5) cam.setViewOffset(width, height, ox, oy, width, height);
     this.camTarget = target;
     this.camDist = hi;
+    this.camDir = dir;
     return { target, distance: hi };
   }
 

@@ -332,3 +332,89 @@ kbd { display: inline-block; min-width: 24px; padding: 0 6px; border-radius: 6px
 .stk.mini { display: inline-grid; width: 30px; height: 30px; font-size: 17px; border-width: 2px; vertical-align: middle; background: radial-gradient(circle at 35% 30%, #fffbe6, #ffe28a); }
 #sticker-count { font-weight: 800; }
 @media (max-width: 640px) { .sticker-grid { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; } .stk { width: 48px; height: 48px; font-size: 26px; } }
+
+/* =====================================================================
+   Mobile: safe areas, no zoom/scroll, side-docked panel in landscape
+   ===================================================================== */
+html, body { overscroll-behavior: none; touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-text-size-adjust: 100%; }
+input, select, textarea { -webkit-user-select: text; user-select: text; }
+.screen { padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); overscroll-behavior: contain; }
+#topbar { top: calc(8px + env(safe-area-inset-top)); left: calc(10px + env(safe-area-inset-left)); right: calc(10px + env(safe-area-inset-right)); }
+#opponents { top: calc(66px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right)); }
+#voice-bubble { top: calc(66px + env(safe-area-inset-top)); }
+.icon-btn { width: 48px; height: 48px; flex: none; }
+.back { width: 48px; height: 48px; }
+.gbtn { min-width: 44px; min-height: 44px; }
+.tb-title { min-width: 0; flex: 0 1 auto; }
+#tb-level { overflow: hidden; text-overflow: ellipsis; }
+
+/* Panel docked at the side (phones in landscape) */
+.panel.side { border-top: 0; border-left: 5px solid var(--pc); padding: 8px; gap: 6px; overflow-y: auto; overscroll-behavior: contain; justify-content: flex-start; }
+.panel.side .panel-head { font-size: 16px; flex-wrap: wrap; }
+.panel.side .keys { display: none; }
+.panel.side .chips { min-height: 0; gap: 5px; }
+.panel.side .chip { width: 34px; height: 34px; font-size: 18px; border-radius: 10px; }
+.panel.side .btns { display: grid; grid-template-columns: repeat(3, 1fr); width: 100%; gap: 6px; }
+.panel.side .pbtn { min-width: 0; min-height: 52px; font-size: 26px; padding: 5px 2px 3px; justify-content: center; }
+.panel.side .pbtn.sm, .panel.side .pbtn.mic { min-height: 48px; font-size: 20px; }
+.panel.side .pbtn small { font-size: 11px; }
+.panel.side [data-a="L"] { order: 1; } .panel.side [data-a="S"] { order: 2; } .panel.side [data-a="R"] { order: 3; }
+.panel.side [data-a="MIC"] { order: 4; } .panel.side [data-a="UNDO"] { order: 5; } .panel.side [data-a="HINT"] { order: 6; }
+.panel.side .pbtn.go { order: 7; grid-column: 1 / -1; flex-direction: row; gap: 8px; min-height: 56px; }
+.panel.side .pbtn.go small { font-size: 18px; margin: 0; }
+.panel.side.compact .pbtn { font-size: 22px; }
+/* Short panels (landscape phones, stacked split screen) */
+.panel.short .keys { display: none; }
+.panel.short { gap: 5px; padding: 6px 8px; }
+.panel.short .panel-head { font-size: 15px; }
+.panel.short:not(.side) .chips { min-height: 0; }
+.panel.short:not(.side) .chip { width: 30px; height: 30px; font-size: 16px; }
+.panel.compact.short:not(.side) .btns { flex-wrap: nowrap; }
+.panel.compact.short:not(.side) .pbtn { min-height: 48px; }
+.panel.compact.short:not(.side) .pbtn.go { flex-basis: auto; }
+
+/* Phones in landscape: compact top bar */
+body.land-short .tb-title { font-size: 16px; padding: 4px 12px; }
+body.land-short .tb-chip, body.land-short .tb-timer, body.land-short .tb-round { font-size: 15px; padding: 6px 10px; }
+body.land-short #topbar { gap: 6px; }
+body.land-short .tb-right { gap: 6px; }
+
+/* Title screen: big Play first; two columns on a landscape phone */
+.title-card { display: flex; flex-direction: column; }
+.tc-left, .tc-right { display: contents; }
+.title-card .logo { order: 1; } .title-card .tagline { order: 2; } .title-card .wallet { order: 3; }
+.title-card .hero { order: 4; } .title-card .menu-grid { order: 5; } .title-card .missions { order: 6; margin-top: 14px; } .title-card .menu-row { order: 7; }
+.big-btn.hero { width: 100%; flex-direction: row; gap: 14px; font-size: 30px; padding: 14px 16px; margin-bottom: 12px; background: linear-gradient(180deg, #46d17f, #2fb36b); box-shadow: 0 7px 0 #1f8a50, 0 12px 24px rgba(31, 138, 80, 0.35); animation: heroPulse 2.4s ease-in-out infinite; }
+.big-btn.hero span { font-size: 46px; }
+.big-btn.hero small { display: block; font-size: 16px; }
+.big-btn.hero .hero-txt { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.05; }
+@keyframes heroPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.025); } }
+@media (orientation: landscape) and (max-height: 560px) {
+  .title-card { width: min(980px, 100%); display: grid; grid-template-columns: 1fr 1.15fr; gap: 0 18px; padding: 14px 18px; align-items: start; }
+  .tc-left, .tc-right { display: flex; flex-direction: column; min-width: 0; }
+  .title-card .logo h1, .title-card .logo-train { font-size: 44px; }
+  .title-card .tagline { margin: 4px 0 8px; font-size: 15px; }
+  .title-card .missions { margin-top: 0; font-size: 13px; }
+  .title-card .big-btn { padding: 8px 8px 6px; font-size: 18px; }
+  .title-card .big-btn span { font-size: 26px; }
+  .title-card .big-btn small { font-size: 12px; }
+  .title-card .big-btn.hero { font-size: 26px; padding: 10px 12px; }
+  .title-card .big-btn.hero span { font-size: 38px; }
+  .title-card .menu-grid { gap: 8px; }
+  .title-card .menu-row { margin-top: 10px; gap: 6px; }
+  .title-card .menu-row .pill { padding: 6px 10px; font-size: 14px; }
+  .screen { place-items: start center; }
+  .card { padding: 14px 18px; }
+}
+.pill { min-height: 48px; }
+.big-btn { line-height: 1.15; }
+@media (max-width: 640px) { .menu-grid .big-btn { font-size: 19px; padding: 10px 6px 9px; } .menu-grid .big-btn span { font-size: 30px; } .menu-grid .big-btn small { font-size: 12.5px; } }
+/* top bar on narrow phones: short title, one-line chips; the panel has its own Talk button */
+.tb-chip, .tb-timer, .tb-round { white-space: nowrap; }
+#tb-level b { font-weight: 800; }
+@media (max-width: 560px) {
+  .tb-sub, #tb-diff { display: none; }
+  body.solo #btn-mic { display: none; }
+  .tb-title { padding: 6px 12px; }
+  .tb-chip { font-size: 14px; padding: 6px 9px; }
+}

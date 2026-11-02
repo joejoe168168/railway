@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { generateLevel, campaignParams, randomParams, WORLDS, LEVELS_PER_WORLD, TOTAL_LEVELS, DIFFICULTY, CHOICE_ICONS, CHOICE_NAMES } from './level.js';
 import { Board } from './world.js';
+import { quality, detectTier, fpsWatch } from './quality.js';
 import { sfx, setSound, unlockAudio } from './audio.js';
 import { Voice, VOICE_LANGS } from './voice.js';
 import { OfflineVoice, prepareOfflineModel, preloadOfflineModel, connectionIsCheap, onModelProgress, getModelProgress, modelSaved } from './voice-offline.js';
@@ -26,7 +27,7 @@ const save = (() => {
   return upgradeSave({
     stars: d.stars || {},
     name: d.name || '',
-    settings: { lang: 'en-US', engine: 'auto', micOn: false, autoGo: true, preview: false, superSec: 0, sound: true, unlock: false, ...settings },
+    settings: { lang: 'en-US', engine: 'auto', gfx: 'auto', micOn: false, autoGo: true, preview: false, superSec: 0, sound: true, unlock: false, ...settings },
   }, d);
 })();
 function persist() {
@@ -37,13 +38,26 @@ setSound(save.settings.sound);
 // ---------------- renderer ----------------
 const canvas = $('#scene');
 let renderer;
+quality.tier = detectTier(save.settings.gfx);
 try {
-  renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: quality.t.antialias, powerPreference: 'high-performance' });
 } catch (err) {
   $('#loading').innerHTML = '<div class="card" style="text-align:center"><h2>😢 3D graphics are turned off</h2><p class="muted">Rail Quest needs WebGL. Try Chrome, Edge, Firefox or Safari, and make sure hardware acceleration is on.</p></div>';
   throw err;
 }
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+// Pixel ratio: never above 2, lower on weaker tiers, and lowered further by the FPS watchdog.
+let dprCap = quality.t.dpr;
+const applyDpr = () => renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, dprCap));
+applyDpr();
+quality.listeners.add((t) => { dprCap = Math.min(dprCap, t.dpr); applyDpr(); layout(); });
+const watchFps = fpsWatch({
+  active: () => !!game,
+  onSlow: () => {
+    if (save.settings.gfx !== 'auto') return;
+    if (dprCap > 1) { dprCap = Math.max(1, dprCap - 0.5); applyDpr(); layout(); }
+    else quality.lower();
+  },
+});
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -95,7 +109,7 @@ let online = null; // { code, hostId, players, difficulty, rounds, state, opp: {
 const SCREENS = ['title', 'levels', 'quick', 'local', 'online', 'lobby', 'settings', 'help', 'garage', 'ranks', 'stickers'];
 function show(name) {
   for (const s of SCREENS) $('#scr-' + s).hidden = s !== name;
-  if (name === 'title') renderWallet();
+  if (name === 'title') { renderWallet(); renderPlay(); }
   if (name === 'garage') renderGarage();
   if (name === 'ranks') renderRanks();
   if (name === 'stickers') renderStickers();
@@ -166,35 +180,88 @@ function disposeViews() {
   views = [];
 }
 
+// Safe-area insets (notch, rounded corners, home bar) as numbers, read from CSS env().
+const safeProbe = document.createElement('div');
+safeProbe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
+document.body.appendChild(safeProbe);
+function safeArea() {
+  const cs = getComputedStyle(safeProbe);
+  return { top: parseFloat(cs.paddingTop) || 0, right: parseFloat(cs.paddingRight) || 0, bottom: parseFloat(cs.paddingBottom) || 0, left: parseFloat(cs.paddingLeft) || 0 };
+}
+
+/**
+ * Screen shape: phones in landscape dock the control panel at the side so the board keeps the
+ * full height; split screen stacks players in rows on a portrait screen and in columns otherwise.
+ */
+function screenShape(W, H) {
+  const landscape = W > H;
+  return { landscape, short: H < 560, narrow: W < 640, side: landscape && H < 560 };
+}
+
 function layout() {
   const W = window.innerWidth, H = window.innerHeight;
   renderer.setSize(W, H);
+  const shape = screenShape(W, H);
+  const safe = safeArea();
+  document.body.classList.toggle('land-short', shape.side);
+  document.body.classList.toggle('portrait', !shape.landscape);
   if (!views.length) return;
   const n = views.length;
-  const colW = Math.floor(W / n);
+  const rows = n > 1 && !shape.landscape; // stacked split screen on portrait screens
+  const topBarH = $('#topbar').hidden ? 0 : $('#topbar').offsetHeight + 10 + safe.top;
   views.forEach((v, i) => {
-    v.rect = { x: i * colW + (i ? 2 : 0), y: 0, w: colW - (i ? 2 : 0) - (i < n - 1 ? 2 : 0), h: H };
+    if (rows) {
+      const rowH = Math.floor(H / n);
+      v.rect = { x: 0, y: i * rowH + (i ? 2 : 0), w: W, h: rowH - (i ? 2 : 0) - (i < n - 1 ? 2 : 0) };
+    } else {
+      const colW = Math.floor(W / n);
+      v.rect = { x: i * colW + (i ? 2 : 0), y: 0, w: colW - (i ? 2 : 0) - (i < n - 1 ? 2 : 0), h: H };
+    }
     const dim = v.player?.dimEl;
     if (dim) Object.assign(dim.style, { left: v.rect.x + 'px', top: v.rect.y + 'px', width: v.rect.w + 'px', height: v.rect.h + 'px' });
     const panel = v.player?.panel;
-    let bottom = 0, top = 0;
+    const m = { top: 0, bottom: 0, left: 0, right: 0 };
     if (panel) {
-      if (n === 1) {
-        panel.style.left = '50%';
-        panel.style.transform = 'translateX(-50%)';
-        panel.style.width = W < 640 ? (W - 20) + 'px' : 'auto';
-        panel.style.maxWidth = (W - 20) + 'px';
+      const side = shape.side && (n === 1 || v.rect.w > 360);
+      panel.classList.toggle('side', side);
+      panel.classList.toggle('short', shape.short || (rows && n > 1));
+      const st = panel.style;
+      st.transform = 'none'; st.top = st.bottom = st.left = st.right = st.width = st.maxWidth = st.maxHeight = '';
+      if (side) {
+        // docked on the right edge of this view, under the top bar
+        const pw = Math.min(n === 1 ? 300 : 210, Math.floor(v.rect.w * (n === 1 ? 0.4 : 0.46)));
+        const rightEdge = v.rect.x + v.rect.w - 8 - (i === n - 1 ? safe.right : 0);
+        st.left = (rightEdge - pw) + 'px';
+        st.width = pw + 'px';
+        const top = (i === 0 || n === 1 ? topBarH : topBarH) + 4;
+        st.top = top + 'px';
+        st.maxHeight = (H - top - 8 - safe.bottom) + 'px';
+        m.right = pw + 16 + (i === n - 1 ? safe.right : 0);
+        m.left = i === 0 ? safe.left : 0;
+        m.top = topBarH;
+        m.bottom = safe.bottom;
+      } else if (n === 1) {
+        const avail = W - 20 - safe.left - safe.right;
+        st.left = '50%';
+        st.transform = 'translateX(-50%)';
+        st.width = W < 640 ? avail + 'px' : 'auto';
+        st.maxWidth = avail + 'px';
+        st.bottom = (10 + safe.bottom) + 'px';
+        m.bottom = panel.offsetHeight + 16 + safe.bottom;
+        m.top = topBarH;
       } else {
-        panel.style.left = (v.rect.x + 8) + 'px';
-        panel.style.transform = 'none';
-        panel.style.width = (v.rect.w - 16) + 'px';
+        const edgeL = v.rect.x === 0 ? safe.left : 0, edgeR = v.rect.x + v.rect.w >= W - 1 ? safe.right : 0;
+        st.left = (v.rect.x + 8 + edgeL) + 'px';
+        st.width = (v.rect.w - 16 - edgeL - edgeR) + 'px';
+        const lastRow = !rows || i === n - 1;
+        const bottomPx = H - (v.rect.y + v.rect.h) + 8 + (lastRow ? safe.bottom : 0);
+        st.bottom = bottomPx + 'px';
+        m.bottom = panel.offsetHeight + 14 + (lastRow ? safe.bottom : 0);
+        m.top = !rows || i === 0 ? topBarH : 8;
       }
-      panel.style.bottom = '10px';
-      bottom = panel.offsetHeight + 16;
-      top = 64;
     }
     if (v.player) {
-      v.board.frame(v.rect.w / v.rect.h, { top, bottom, height: v.rect.h, elevation: n === 1 ? 52 : 58 });
+      v.board.frame(v.rect.w / v.rect.h, { ...m, height: v.rect.h, elevation: n === 1 ? 52 : 58 });
       if (v.controls) {
         v.controls.target.copy(v.board.camTarget);
         v.controls.minDistance = v.board.camDist * 0.45;
@@ -204,7 +271,12 @@ function layout() {
     }
   });
 }
-window.addEventListener('resize', layout);
+// Phones fire resize (and orientationchange) when rotated; keep the game, only re-lay it out.
+let relayoutTimer = null;
+const relayout = () => { layout(); clearTimeout(relayoutTimer); relayoutTimer = setTimeout(layout, 250); };
+window.addEventListener('orientationchange', relayout);
+window.visualViewport?.addEventListener('resize', relayout);
+window.addEventListener('resize', relayout);
 
 // ---------------- menu background demo ----------------
 function startDemo() {
@@ -422,7 +494,10 @@ function beginMatch({ mode, level, players, title, roundLabel, campaign = null, 
     views.push(view);
   }
   $('#topbar').hidden = false;
-  $('#tb-level').textContent = title;
+  // "Level 3 · Green Valley 3": the part after the dot hides on narrow screens
+  const [head, ...rest] = String(title).split(' · ');
+  $('#tb-level').innerHTML = `<b>${esc(head)}</b>${rest.length ? `<span class="tb-sub"> · ${esc(rest.join(' · '))}</span>` : ''}`;
+  document.body.classList.toggle('solo', players.length === 1);
   const badge = $('#tb-diff');
   badge.textContent = DIFFICULTY[difficulty]?.label || '';
   badge.className = 'badge ' + difficulty;
@@ -1071,7 +1146,16 @@ function renderSettings() {
   $('#set-cross').checked = s.preview;
   $('#set-sound').checked = s.sound;
   $('#set-unlock').checked = s.unlock;
+  $('#set-gfx').value = s.gfx || 'auto';
+  $('#set-gfx-now').textContent = s.gfx === 'auto' ? `(now: ${quality.tier})` : '';
 }
+$('#set-gfx').addEventListener('change', (e) => {
+  save.settings.gfx = e.target.value;
+  persist();
+  quality.set(detectTier(save.settings.gfx));
+  dprCap = quality.t.dpr; applyDpr(); layout();
+  renderSettings();
+});
 $('#set-lang').addEventListener('change', (e) => { save.settings.lang = e.target.value; persist(); restartMic(); renderEngineNote(); });
 $('#set-engine').addEventListener('change', (e) => {
   save.settings.engine = e.target.value;
@@ -1375,11 +1459,14 @@ canvas.addEventListener('pointermove', (e) => {
 
 // ---------------- render loop ----------------
 let last = performance.now();
+const camSaved = { p: new THREE.Vector3(), q: new THREE.Quaternion() }, camSph = new THREE.Spherical(), tmpCam = new THREE.Vector3();
+let timeScale = 1; // tests run the world faster (software rendering is slow)
 function frame(now) {
   requestAnimationFrame(frame);
   const raw = now - last;
   const dt = Math.min(0.05, raw / 1000);
   last = now;
+  watchFps(raw);
   // Time freeze gadget: the clock stands still
   const frozen = game?.freezeUntil > now;
   if (frozen) game.startTime += raw;
@@ -1392,7 +1479,7 @@ function frame(now) {
   renderer.setScissorTest(true);
   for (const v of views) {
     if (!v.rect) continue;
-    v.board.update(dt);
+    for (let k = 0; k < timeScale; k++) v.board.update(dt);
     v.onFrame?.(dt);
     v.controls?.update();
     const { x, y, w, h } = v.rect;
@@ -1400,10 +1487,23 @@ function frame(now) {
     renderer.setScissor(x, H - y - h, w, h);
     const cam = v.board.camera;
     const sh = v.board.shake;
-    const saved = sh > 0 ? cam.position.clone() : null;
-    if (sh > 0) cam.position.add(new THREE.Vector3((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh, 0));
+    // fly-in when a level starts: swoop down from high up and round to the side
+    const intro = v.player && v.board.camTarget ? Math.min(1, v.board.time / 1.5) : 1;
+    const moved = sh > 0 || intro < 1;
+    if (moved) { camSaved.p.copy(cam.position); camSaved.q.copy(cam.quaternion); }
+    if (intro < 1) {
+      const k = 1 - (1 - intro) ** 3, u = 1 - k;
+      const tgt = v.board.camTarget;
+      camSph.setFromVector3(tmpCam.copy(cam.position).sub(tgt));
+      camSph.theta += u * 1.2;
+      camSph.phi *= 1 - u * 0.6;
+      camSph.radius *= 1 + u * 1.1;
+      cam.position.setFromSpherical(camSph).add(tgt);
+      cam.lookAt(tgt);
+    }
+    if (sh > 0) cam.position.add(tmpCam.set((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh, 0));
     renderer.render(v.board.scene, cam);
-    if (saved) cam.position.copy(saved);
+    if (moved) { cam.position.copy(camSaved.p); cam.quaternion.copy(camSaved.q); }
   }
   if (game?.rush && !game.locked) rushTick(game, game.players[0], frozen ? 0 : Math.min(raw, 250) / 1000);
   else if (game && !game.locked && !game.roundOver && game.mode !== 'menu') {
@@ -1469,6 +1569,18 @@ function renderSuper() {
   $$('.super-seg button').forEach((b) => b.classList.toggle('on', Number(b.dataset.sec) === save.settings.superSec));
 }
 $$('.super-seg button').forEach((b) => b.addEventListener('click', () => { sfx.click(); save.settings.superSec = Number(b.dataset.sec); persist(); renderSuper(); }));
+// The big Play button: carry on with the first Adventure level that has no stars yet.
+function nextLevel() {
+  for (let n = 1; n <= TOTAL_LEVELS; n++) if (!save.stars[n] && unlocked(n)) return n;
+  return TOTAL_LEVELS;
+}
+function renderPlay() {
+  const n = nextLevel();
+  const w = WORLDS[Math.floor((n - 1) / LEVELS_PER_WORLD)];
+  $('#play-sub').textContent = `${w.icon} Level ${n}`;
+  $('#adv-sub').textContent = `${TOTAL_LEVELS} levels`;
+}
+$('#btn-play').addEventListener('click', () => { sfx.click(); unlockAudio(); startSingle({ campaign: nextLevel() }); });
 $('#btn-daily').addEventListener('click', () => { sfx.click(); unlockAudio(); startSingle({ daily: dailyChallenge() }); });
 
 function checkInModal() {
@@ -1813,4 +1925,9 @@ $('#btn-install').addEventListener('click', async () => {
 });
 window.addEventListener('appinstalled', () => { $('#btn-install').hidden = true; });
 
-window.__rq = { get game() { return game; }, get views() { return views; }, action, startSingle, startRush, get voice() { return voice; }, engines, save, persist, show };
+window.__rq = { set timeScale(k) { timeScale = k; }, quality, get game() { return game; }, get views() { return views; }, action, startSingle, startRush, get voice() { return voice; }, engines, save, persist, show };
+
+// No pinch-zoom or double-tap zoom on phones (iOS ignores user-scalable=no).
+for (const ev of ['gesturestart', 'gesturechange']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
+document.addEventListener('touchmove', (e) => { if (e.touches.length > 1 && !e.target.closest?.('#scene')) e.preventDefault(); }, { passive: false });

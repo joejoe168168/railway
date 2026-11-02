@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { bean } from './fx.js';
 
 export const CELL = 2;
 const HALF = CELL / 2;
@@ -684,7 +685,7 @@ export function patternTexture(pattern, color) {
   return t;
 }
 
-export function makeTrain(color, { ghost = false, skin = null } = {}) {
+export function makeTrain(color, { ghost = false, skin = null, driver = false } = {}) {
   const pattern = skin?.pattern || 'plain';
   if (skin?.color) color = skin.color;
   if (pattern === 'gold') color = '#f2c14e';
@@ -734,6 +735,14 @@ export function makeTrain(color, { ghost = false, skin = null } = {}) {
   addWheels(lb, [-0.45, 0.0, 0.45], 0.16);
   loco.userData.chimney = new THREE.Vector3(0.52, 1.25, 0);
   loco.userData.body = lb;
+  // the driver leans out of the cab window
+  let drv = null;
+  if (driver && !ghost) {
+    drv = bean(0.37, { color: '#ffd8b0', hat: 'driver', scale: 0.78 });
+    drv.position.set(-0.42, 0.5, 0.27);
+    drv.rotation.y = 0.55;
+    lb.add(drv);
+  }
 
   // passenger coach
   const car1 = new THREE.Group();
@@ -763,5 +772,5 @@ export function makeTrain(color, { ghost = false, skin = null } = {}) {
 
   const group = new THREE.Group();
   group.add(loco, car1, car2);
-  return { group, parts: [loco, car1, car2], offsets: [0, 1.42, 2.72], wheels, color };
+  return { group, parts: [loco, car1, car2], offsets: [0, 1.42, 2.72], wheels, color, driver: drv };
 }

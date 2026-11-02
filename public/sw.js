@@ -1,11 +1,11 @@
 // Service worker: lets Rail Quest open and play without internet once it has been visited.
 // Game code is network-first (updates show straight away); libraries and icons are cache-first.
 // The voice archive lives in its own cache (filled by voice-offline.js). Vosk also unpacks it into IndexedDB.
-const CACHE = 'railquest-v5';
+const CACHE = 'railquest-v6';
 const VOICE = 'railquest-voice-v1';
 const CORE = [
   './', 'index.html', 'css/style.css', 'manifest.webmanifest',
-  'js/main.js', 'js/level.js', 'js/models.js', 'js/world.js', 'js/audio.js', 'js/voice.js', 'js/voice-offline.js', 'js/net.js', 'js/progress.js',
+  'js/main.js', 'js/level.js', 'js/models.js', 'js/world.js', 'js/audio.js', 'js/voice.js', 'js/voice-offline.js', 'js/net.js', 'js/progress.js', 'js/fx.js', 'js/quality.js',
   'vendor/three/build/three.module.js', 'vendor/three/build/three.core.js',
   'vendor/three/addons/controls/OrbitControls.js', 'vendor/three/addons/geometries/RoundedBoxGeometry.js', 'vendor/three/addons/utils/BufferGeometryUtils.js',
   'icons/icon-192.png',

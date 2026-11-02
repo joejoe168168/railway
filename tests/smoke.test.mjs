@@ -32,7 +32,7 @@ async function open(viewport, mobile) {
 }
 
 async function playLevel1(page) {
-  await page.evaluate(() => { window.__rq.save.settings.autoGo = false; window.__rq.startSingle({ campaign: 1 }); });
+  await page.evaluate(() => { window.__rq.timeScale = 4; window.__rq.save.settings.autoGo = false; window.__rq.startSingle({ campaign: 1 }); });
   await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board, null, { timeout: 30000 });
   const sol = await page.evaluate(() => window.__rq.game.level.solution);
   await page.evaluate((s) => { const g = window.__rq.game; for (const c of s) window.__rq.action(g.players[0], c); window.__rq.action(g.players[0], 'GO'); }, sol);
