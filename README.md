@@ -21,6 +21,7 @@ Requires Node 18 or newer. `npm install` also copies three.js and the offline vo
 |---|---|
 | **Adventure** | 90 levels in 9 worlds: 🌳 Green Valley (1 missing piece), 🍁 Maple Hills (2), ❄️ Snowy Peaks (3), 🌵 Sunny Canyon (4–5), 🪨 Stone Quarry (3–4, stone traps), 🌋 Lava Ridge (5–6, long lures), 🏙️ Junction City (3–4, crossings), ⛰️ Misty Mountains (4, tunnels), 🍭 Candy Land (5–6, everything). |
 | **Quick Play** | A random puzzle at Easy, Moderate, Hard, Expert, Tricky, Master, Junction, Tunnels or Ultimate. |
+| **⏱️ Rush** | In Quick Play: 2 minutes to solve as many puzzles as you can. They get harder as you go (Easy → Ultimate). The clock stops while the train drives; a crash costs 5 seconds and a hint 10. Your train takes no damage. Has its own ranking. |
 | **Daily Challenge** | The same puzzle for everyone today, with its own ranking. It gets harder towards the weekend. |
 | **Same Computer** | 2–3 players race on split screen. Everyone gets the same puzzle, and the first train home wins the round. |
 | **Online** | Create a room, share the 4-letter code or link, and race with up to 4 players. Other players' trains appear as see-through “ghost trains” on your board. |
@@ -66,9 +67,15 @@ Gadgets never cost a star, and they don't work in races.
 
 Three small goals every day on the title screen, the same for everyone (e.g. *Finish 3 levels without crashing*, *Finish 2 levels with tunnels*, *Place 10 pieces by voice*). Each gives 🪙 20 and a random gadget; all three give a 🪙 50 bonus. One mission a day can be swapped with ↻.
 
+Rush has a mission too: *Solve 5 puzzles in one Rush*.
+
+### 🏅 Sticker book
+
+45 stickers to collect, in six groups: Driving (a perfect run, under 15 seconds, Super mode…), Oops (your first crash, hitting a stone…), one for finishing each world, Collecting (stars, streaks, coins, the garage), Gadgets & voice, and Races & Rush. Each sticker gives 🪙 10. Five are secret and show as ❓ until you find them. Stickers you already earned before the book existed (finished worlds, streaks, a full Turbo) are handed out the first time you open the new version.
+
 ### 🏆 Rankings
 
-Fastest times per Adventure level, for today's Daily Challenge, and for the whole game (total stars, then total time). Scores are stored by the server (`data/scores.json` with Node, a Durable Object on Cloudflare). Your progress, coins and garage stay on your device.
+Fastest times per Adventure level, for today's Daily Challenge, the most puzzles in a Rush (then the quickest), and for the whole game (total stars, then total time). Scores are stored by the server (`data/scores.json` with Node, a Durable Object on Cloudflare). Your progress, coins and garage stay on your device.
 
 ## Controls
 

@@ -62,13 +62,14 @@
       <div class="missions" id="missions"></div>
       <div class="menu-grid">
         <button class="big-btn c-green" data-go="levels"><span>🗺️</span>Adventure<small>90 levels</small></button>
-        <button class="big-btn c-orange" data-go="quick"><span>🎲</span>Quick Play<small>Random puzzle</small></button>
+        <button class="big-btn c-orange" data-go="quick"><span>🎲</span>Quick Play<small>Random puzzle · ⏱️ Rush</small></button>
         <button class="big-btn c-blue" data-go="local"><span>👥</span>Same Computer<small>2–3 players</small></button>
         <button class="big-btn c-purple" data-go="online"><span>🌐</span>Online<small>Play with friends</small></button>
         <button class="big-btn c-red" id="btn-daily"><span>📅</span>Daily Challenge<small id="daily-sub">New puzzle every day</small></button>
         <button class="big-btn c-teal" data-go="garage"><span>🎨</span>Garage<small>Paint · patterns · add-ons</small></button>
       </div>
       <div class="menu-row">
+        <button class="pill" data-go="stickers">🏅 Stickers <b id="sticker-count"></b></button>
         <button class="pill" data-go="ranks">🏆 Rankings</button>
         <button class="pill" data-go="help">❓ How to play</button>
         <button class="pill" data-go="settings">⚙️ Settings</button>
@@ -91,7 +92,8 @@
   <section class="screen" id="scr-quick" hidden>
     <div class="card">
       <div class="card-head"><button class="back" data-go="title">←</button><h2>Quick Play</h2></div>
-      <p class="muted">Pick how many pieces are missing.</p>
+      <button class="big-btn c-red rush-btn" id="btn-rush"><span>⏱️</span>Rush<small id="rush-sub">2 minutes · how many can you solve?</small></button>
+      <p class="muted">Or pick how many pieces are missing.</p>
       <div class="diff-grid">
         <button class="diff-btn d-easy" data-diff="easy"><b>Easy</b><span>1 missing piece</span><i>🌳</i></button>
         <button class="diff-btn d-moderate" data-diff="moderate"><b>Moderate</b><span>2 missing pieces</span><i>🍁</i></button>
@@ -239,9 +241,18 @@
     <div class="card">
       <div class="card-head"><button class="back" data-go="title">←</button><h2>Rankings</h2></div>
       <label class="field">Your name on the board <input id="rank-name" maxlength="16" placeholder="Engineer"></label>
-      <div class="seg" id="rank-tabs"><button data-b="game" class="on">Whole game</button><button data-b="daily">Today</button><button data-b="level">Level</button></div>
+      <div class="seg" id="rank-tabs"><button data-b="game" class="on">Whole game</button><button data-b="daily">Today</button><button data-b="level">Level</button><button data-b="rush">⏱️ Rush</button></div>
       <label class="field" id="rank-level-row" hidden>Level <select id="rank-level"></select></label>
       <div id="rank-list"></div>
+    </div>
+  </section>
+
+  <!-- ============ STICKER BOOK ============ -->
+  <section class="screen" id="scr-stickers" hidden>
+    <div class="card wide">
+      <div class="card-head"><button class="back" data-go="title">←</button><h2>Sticker book</h2><span class="total-stars" id="sticker-total">🏅 0</span></div>
+      <p class="muted">Each sticker gives 🪙 10. Some are secret: you'll know them when you find them!</p>
+      <div id="sticker-book"></div>
     </div>
   </section>
 
@@ -258,6 +269,8 @@
         <div><h3>🚦 Crossings &amp; ⛰️ tunnels</h3><p>Where two tracks <b>cross</b>, the train always goes straight across. Track can hide inside <b>hills</b>: a hill with two openings goes through, a hill with only one opening is a dead end.</p></div>
         <div><h3>🧰 Gadgets</h3><p>Tap a gadget on your belt (top of the control panel), press <kbd>1</kbd>–<kbd>4</kbd>, or say its name: 🔭 <i>“periscope”</i> peeks at a dark map, 🕶️ <i>“x-ray”</i> sees inside hills, 📡 <i>“detector”</i> shows dead-end sidings, ⏸️ <i>“freeze”</i> stops the clock. ⏪ <b>Rewind</b> appears after a crash and keeps your right pieces.</p></div>
         <div><h3>🎯 Daily missions</h3><p>Three small goals every day on the title screen. Each one gives 🪙 coins and a free gadget; finish all three for a bonus. You can swap one mission a day with ↻.</p></div>
+        <div><h3>⏱️ Rush</h3><p>In Quick Play: two minutes to solve as many puzzles as you can, and they get harder as you go. The clock stops while your train drives. A crash costs 5 seconds and a hint 10. Beat your friends on the Rush ranking!</p></div>
+        <div><h3>🏅 Stickers</h3><p>45 stickers to collect in the Sticker book, for things like a perfect run, finishing a world, or even your first crash. Each one gives 🪙 coins, and a few are secret.</p></div>
         <div><h3>🌙 Super mode</h3><p>The map goes dark after 5 or 3 seconds. Remember the track and place the pieces from memory. After a crash, you get another look.</p></div>
         <div><h3>🔧 Garage &amp; repairs</h3><p>Spend coins on paint, patterns and add-ons like the ⚡ Turbo engine. Every crash damages your train; when it's broken, fix it with a quick repair job or 🪙.</p></div>
         <div><h3>📅 Every day</h3><p>Check in daily for coins (7 days in a row earns the 🌈 Rainbow pattern), and race everyone on the same <b>Daily Challenge</b> puzzle.</p></div>

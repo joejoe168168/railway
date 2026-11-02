@@ -9,7 +9,7 @@ import { OfflineVoice, prepareOfflineModel, preloadOfflineModel, connectionIsChe
 import { Net } from './net.js';
 import { makeTrain, patternTexture, trackGeoms, M } from './models.js';
 import { PAINTS, PATTERN_SHOP, ADDONS, CHECKIN_REWARDS, REPAIR_PRICE, upgradeSave, maxCondition, turboSpeed, skinOf, hasPattern, parTimes, starsFor, checkIn, checkInDue, dailyChallenge, totalStars, today,
-  GADGETS, GADGET_PACK, MISSION_COINS, MISSION_BONUS, todaysMissions, missionEvent, swapMission } from './progress.js';
+  GADGETS, GADGET_PACK, MISSION_COINS, MISSION_BONUS, todaysMissions, missionEvent, swapMission, STICKERS, STICKER_GROUPS, STICKER_COINS, stickerEvent } from './progress.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -92,12 +92,14 @@ const net = new Net();
 let online = null; // { code, hostId, players, difficulty, rounds, state, opp: {} }
 
 // ---------------- screens ----------------
-const SCREENS = ['title', 'levels', 'quick', 'local', 'online', 'lobby', 'settings', 'help', 'garage', 'ranks'];
+const SCREENS = ['title', 'levels', 'quick', 'local', 'online', 'lobby', 'settings', 'help', 'garage', 'ranks', 'stickers'];
 function show(name) {
   for (const s of SCREENS) $('#scr-' + s).hidden = s !== name;
   if (name === 'title') renderWallet();
   if (name === 'garage') renderGarage();
   if (name === 'ranks') renderRanks();
+  if (name === 'stickers') renderStickers();
+  if (name === 'quick') renderRushBest();
   if (name === 'levels' || name === 'quick' || name === 'local') renderSuper();
   if (name === 'levels') renderLevels();
   if (name === 'settings') renderSettings();
@@ -362,7 +364,7 @@ function useGadget(p, id) {
   persist();
   sfx.ding();
   toast(`${g.icon} ${g.name}`, `${save.gadgets[id]} left`, 'good', { life: 1.3 });
-  noteMission('gadget');
+  noteEvent('gadget', { id });
   renderPanel(p);
 }
 
@@ -383,7 +385,7 @@ function endGame() {
   $('#panels').innerHTML = '';
   $('#dimmers').innerHTML = '';
   $('#tb-par').hidden = $('#tb-cond').hidden = true;
-  $('#tb-timer').classList.remove('late', 'later');
+  $('#tb-timer').classList.remove('late', 'later', 'penalty');
   $('#topbar').hidden = true;
   $('#opponents').hidden = true;
   $('#voice-bubble').hidden = !voice.active;
@@ -449,6 +451,7 @@ function startSingle(opts = {}) {
   game.par = parTimes(level);
   renderPanel(me);
   $('#tb-par').hidden = false;
+  $('#tb-par').title = 'Finish within this time for 3 stars';
   renderCondition();
   const pieces = `${level.gapCount} missing piece${level.gapCount > 1 ? 's' : ''}`;
   if (repair) toast('🔧 Repair job', 'Finish this easy track to fix your train for free', 'good', { life: 2.6 });
@@ -560,8 +563,9 @@ function hint(p) {
   const sol = game.level.solution;
   let i = 0;
   while (i < p.choices.length && p.choices[i] === sol[i]) i++;
-  // The hint lamp add-on gives hints that cost no star.
-  if (save.addons.lamp > 0) { save.addons.lamp--; persist(); toast('🔦 Free hint', `${save.addons.lamp} left`, '', { life: 1.2 }); }
+  // In Rush a hint costs time. The hint lamp add-on gives hints that cost no star.
+  if (game.rush) rushPenalty(RUSH_HINT);
+  else if (save.addons.lamp > 0) { save.addons.lamp--; persist(); toast('🔦 Free hint', `${save.addons.lamp} left`, '', { life: 1.2 }); }
   else p.hints++;
   if (i < p.choices.length) {
     p.choices = p.choices.slice(0, i);
@@ -593,20 +597,25 @@ function launch(p) {
       if (game !== g) return;
       sfx.crash();
       p.state = 'crashed';
-      if (single) p.lastHit = damage(p);
+      if (g.rush) p.crashes++; // Rush costs time instead of train damage
+      else if (single) p.lastHit = damage(p);
       else {
         p.crashes++;
         toastFor(p, crashText(p, reason)[0], 'All pieces removed: try again!', 'bad', 2);
       }
       renderPanel(p);
       sendProgress(p);
+      if (g.mode !== 'local') noteEvent('crash', { reason, tunnel: crashText(p, reason) === TUNNEL_TEXT, shield: p.lastHit === 'shield' && !g.rush });
     },
     onArrive: () => { if (game === g) arrived(p); },
     onDone: (outcome, reason) => {
       if (game !== g) return;
       if (outcome === 'crash') {
-        if (single) crashPrompt(p, reason);
+        if (g.rush) rushCrash(p, reason);
+        else if (single) crashPrompt(p, reason);
         else retryRace(p);
+      } else if (g.rush) {
+        rushSolved(p);
       } else if (single) {
         singleResult(p);
       }
@@ -660,7 +669,7 @@ function crashPrompt(p, reason) {
       p.choices = p.choices.slice(0, ok);
       again(true);
       toast('⏪ Rewind', `Kept your first ${ok} right piece${ok > 1 ? 's' : ''}. Piece ${ok + 1} was wrong.`, 'good', { life: 2.6 });
-      noteMission('gadget');
+      noteEvent('gadget', { id: 'rewind' });
     } });
   }
   showModal(`<h2>💥 ${esc(t)}</h2><p>${esc(s)}</p>${note}<p class="muted">Try again: the pieces are cleared so you think the route through from the start.</p>`, btns);
@@ -725,6 +734,7 @@ const peekAll = () => game?.players.forEach(peek);
 
 function arrived(p) {
   const time = (performance.now() - game.startTime) / 1000;
+  p.frozenAtArrival = game.freezeUntil > performance.now();
   p.time = time;
   p.state = 'won';
   sfx.win();
@@ -735,6 +745,7 @@ function arrived(p) {
     p.score++;
     for (const q of game.players) { clearTimeout(q.autoTimer); if (q !== p && q.state === 'build') q.state = 'done'; renderPanel(q); }
     sfx.roundWin();
+    noteEvent('race');
     setTimeout(() => localRoundOver(p), 1600);
   } else if (game.mode === 'online') {
     sendProgress(p);
@@ -772,10 +783,12 @@ function singleResult(p) {
   if (stars === 3 && save.condition < maxCondition(save)) save.condition++; // a perfect run fixes a little damage
   save.coins += coins;
   const t = g.traits;
-  const done = missionEvent(save, 'win', { stars, hints: p.hints, crashes: p.crashes, gaps: g.level.gapCount, time, tunnels: t.tunnels, cross: t.cross, traps: t.rocks, superSec: g.superSec, daily: !!g.daily });
+  const win = { stars, hints: p.hints, crashes: p.crashes, gaps: g.level.gapCount, time, tunnels: t.tunnels, cross: t.cross, traps: t.rocks, superSec: g.superSec, daily: !!g.daily,
+    frozen: p.frozenAtArrival, quick: !n && !g.daily ? g.difficulty : null };
+  const done = missionEvent(save, 'win', win);
+  const got = stickerEvent(save, 'win', win);
   persist();
-  const missionHtml = done.map((m) => `<p class="mission-done">🎯 Mission done: ${esc(m.text)} <b>+🪙${m.coins} +1 ${m.gadget.icon}</b></p>`).join('')
-    + (done.bonus ? `<p class="mission-done">🏆 All 3 missions done! <b>+🪙${done.bonus}</b></p>` : '');
+  const missionHtml = missionLines(done) + stickerLines(got);
   const starHtml = `<div class="stars">${[0, 1, 2].map((i) => `<span class="${i < stars ? 'on' : ''}">★</span>`).join('')}</div>`;
   const msg = ['', 'You made it!', 'Great driving!', 'Perfect run!'][stars];
   const why = byTime < byMistakes ? `<p>⏱ Finish within <b>${byTime === 2 ? g.par.par3 : g.par.par2}s</b> for ${'★'.repeat(byTime + 1)}</p>` : '';
@@ -958,7 +971,7 @@ net.on('roundOver', (m) => {
   for (const p of game.players) { clearTimeout(p.autoTimer); if (p.state === 'build') p.state = 'done'; renderPanel(p); }
   renderOpponents();
   const youWon = m.winnerId === net.id;
-  if (youWon) sfx.roundWin();
+  if (youWon) { sfx.roundWin(); noteEvent('race'); }
   const host = online.hostId === net.id;
   setTimeout(() => {
     if (!game || game.mode !== 'online') return;
@@ -1117,10 +1130,11 @@ function pauseMenu() {
   if (!game) return;
   const g = game;
   const btns = [{ label: '▶ Resume', onClick: hideModal }];
-  if (g.mode === 'single' && !g.repair) btns.push({ label: '↺ Restart', cls: 'c-orange', onClick: () => startSingle(g.restart) });
+  if (g.rush) btns.push({ label: '↺ Restart', cls: 'c-orange', onClick: startRush });
+  else if (g.mode === 'single' && !g.repair) btns.push({ label: '↺ Restart', cls: 'c-orange', onClick: () => startSingle(g.restart) });
   if (g.mode === 'online') btns.push({ label: 'Leave room', cls: 'c-red', onClick: leaveOnline });
-  else btns.push({ label: '🏠 Menu', cls: 'c-blue', onClick: () => goMenu(g.campaign ? 'levels' : 'title') });
-  showModal(`<h2>⏸ Paused</h2><p>${esc($('#tb-level').textContent)}</p>`, btns);
+  else btns.push({ label: '🏠 Menu', cls: 'c-blue', onClick: () => goMenu(g.campaign ? 'levels' : g.rush ? 'quick' : 'title') });
+  showModal(`<h2>⏸ Paused</h2><p>${esc($('#tb-level').textContent)}</p>${g.rush ? '<p class="muted">The Rush clock waits while you are paused.</p>' : ''}`, btns);
 }
 
 // ---------------- voice ----------------
@@ -1237,7 +1251,7 @@ function onVoiceDirection(c) {
   const p = voicePlayer();
   if (!p || p.state !== 'build' || modalOpen()) return;
   action(p, c);
-  noteMission('voice');
+  noteEvent('voice');
   navigator.vibrate?.(30);
   const span = `<span class="cmd">${CHOICE_ICONS[c]} ${CHOICE_NAMES[c]}</span>`;
   $('#vb-text').insertAdjacentHTML('beforeend', span);
@@ -1391,7 +1405,8 @@ function frame(now) {
     renderer.render(v.board.scene, cam);
     if (saved) cam.position.copy(saved);
   }
-  if (game && !game.locked && !game.roundOver && game.mode !== 'menu') {
+  if (game?.rush && !game.locked) rushTick(game, game.players[0], frozen ? 0 : Math.min(raw, 250) / 1000);
+  else if (game && !game.locked && !game.roundOver && game.mode !== 'menu') {
     const p = game.players[0];
     if (p.state !== 'won') {
       const t = (now - game.startTime) / 1000;
@@ -1415,18 +1430,26 @@ function renderWallet() {
     + (save.daily.streak ? `<span>🔥 ${save.daily.streak}-day streak</span>` : '')
     + `<span class="${save.condition <= 0 ? 'broken' : ''}">🔧 ${save.condition <= 0 ? 'Needs repair' : `${save.condition}/${max}`}</span>`;
   renderMissions();
+  $('#sticker-count').textContent = `${Object.keys(save.stickers).length}/${STICKERS.length}`;
   const dc = dailyChallenge();
   const done = save.daily.done[dc.date];
   $('#daily-sub').textContent = done ? `✅ Done · best ${done}s` : `Today: ${DIFFICULTY[dc.difficulty].label}`;
 }
 // ---------------- daily missions ----------------
-function noteMission(ev, data) {
+// Count an event for missions and stickers, and pop up anything it finished.
+function noteEvent(ev, data) {
   const done = missionEvent(save, ev, data);
-  if (!done.length && !done.bonus) return;
+  const got = stickerEvent(save, ev, data);
   persist();
-  done.forEach((m, i) => setTimeout(() => toast('🎯 Mission done!', `${m.text} · +🪙${m.coins} +1 ${m.gadget.icon}`, 'good', { life: 3 }), i * 900));
-  if (done.bonus) setTimeout(() => toast('🏆 All missions done!', `+🪙 ${done.bonus}`, 'good', { life: 3 }), done.length * 900);
+  const pops = done.map((m) => ['🎯 Mission done!', `${m.text} · +🪙${m.coins} +1 ${m.gadget.icon}`]);
+  if (done.bonus) pops.push(['🏆 All missions done!', `+🪙 ${done.bonus}`]);
+  if (got.length > 2) pops.push([`🏅 ${got.length} new stickers! ${got.map((k) => k.icon).join('')}`, `+🪙${got.length * STICKER_COINS} · see them in the Sticker book`]);
+  else for (const k of got) pops.push([`🏅 New sticker: ${k.icon} ${k.name}`, `${k.how} · +🪙${STICKER_COINS}`]);
+  pops.forEach(([t, sub], i) => setTimeout(() => toast(t, sub, 'good', { life: 3 }), i * 900));
 }
+const missionLines = (done) => done.map((m) => `<p class="mission-done">🎯 Mission done: ${esc(m.text)} <b>+🪙${m.coins} +1 ${m.gadget.icon}</b></p>`).join('')
+  + (done.bonus ? `<p class="mission-done">🏆 All 3 missions done! <b>+🪙${done.bonus}</b></p>` : '');
+const stickerLines = (got) => got.map((k) => `<p class="mission-done sticker-got"><span class="stk mini">${k.icon}</span> New sticker: ${esc(k.name)} <b>+🪙${STICKER_COINS}</b></p>`).join('');
 function renderMissions() {
   const list = todaysMissions(save);
   persist();
@@ -1456,7 +1479,7 @@ function checkInModal() {
   const boxes = CHECKIN_REWARDS.map((c, i) => `<div class="${i + 1 < day ? 'got' : i + 1 === day ? 'today' : ''}">Day ${i + 1}<b>🪙${c}</b></div>`).join('');
   const extra = r.day === 7 ? '<p><b>🌈 Rainbow pattern unlocked in the Garage!</b></p>' : '<p class="muted">Come back tomorrow for more. 7 days in a row unlocks the 🌈 Rainbow pattern.</p>';
   showModal(`<h2>📅 Daily check-in</h2><p>Day ${r.day} in a row! <span class="coins-won">+🪙 ${r.reward}</span></p><div class="checkin">${boxes}</div>${extra}`,
-    [{ label: 'Collect ▶', onClick: () => { hideModal(); renderWallet(); } }]);
+    [{ label: 'Collect ▶', onClick: () => { hideModal(); noteEvent('check'); renderWallet(); } }]);
   sfx.ding();
 }
 
@@ -1585,8 +1608,125 @@ $('#scr-garage').addEventListener('click', (e) => {
     if (buy(REPAIR_PRICE)) { fullRepair(); toast('Repaired! 🔧', '', 'good'); }
   } else return;
   persist();
+  noteEvent('check');
   renderGarage();
 });
+// ---------------- rush ----------------
+// Two minutes to solve as many puzzles as you can; they get harder as you go. The clock only runs
+// while you are building (not while the train drives or the game is paused). A crash or a hint
+// costs time instead of stars, and the train takes no damage.
+const RUSH_SECONDS = 120;
+const RUSH_CRASH = 5;
+const RUSH_HINT = 10;
+const RUSH_STEPS = ['easy', 'easy', 'moderate', 'moderate', 'hard', 'junction', 'hard', 'tricky', 'tunnel', 'expert', 'junction', 'master', 'tunnel', 'ultimate'];
+function startRush() {
+  unlockAudio();
+  rushPuzzle({ left: RUSH_SECONDS, solved: 0, lastSolve: 0 });
+}
+function rushPuzzle(rush) {
+  const difficulty = RUSH_STEPS[Math.min(rush.solved, RUSH_STEPS.length - 1)];
+  const level = generateLevel(randomParams(difficulty, randSeed()));
+  const me = makePlayer(0, save.name || 'You', PLAYER_COLORS[0], 'solo', { skin: skinOf(save) });
+  beginMatch({ mode: 'single', level, players: [me], difficulty, title: `⏱️ Rush · puzzle ${rush.solved + 1}` });
+  game.rush = rush;
+  renderPanel(me);
+  const tag = $('#tb-par');
+  tag.hidden = false;
+  tag.title = 'Puzzles solved in this Rush';
+  tag.textContent = `✅ ${rush.solved}`;
+  rushTick(game, me, 0);
+  if (!rush.solved) toast('⏱️ Rush!', `Solve as many as you can in ${RUSH_SECONDS / 60} minutes`, 'good', { life: 2.6 });
+}
+function rushTick(g, p, dt) {
+  const rush = g.rush;
+  if (p.state === 'build' && !modalOpen()) rush.left -= dt;
+  const el = $('#tb-timer');
+  const left = Math.max(0, rush.left);
+  const text = `⏱ ${Math.floor(Math.ceil(left) / 60)}:${String(Math.ceil(left) % 60).padStart(2, '0')}`;
+  if (el.textContent !== text) el.textContent = text;
+  el.classList.toggle('late', left <= 30 && left > 10);
+  el.classList.toggle('later', left <= 10);
+  if (rush.left <= 0 && p.state === 'build') rushOver(g);
+}
+function rushPenalty(sec) {
+  game.rush.left -= sec;
+  const el = $('#tb-timer');
+  el.classList.remove('penalty');
+  void el.offsetWidth;
+  el.classList.add('penalty');
+  el.dataset.pen = `−${sec}s`;
+}
+function rushCrash(p, reason) {
+  const g = game;
+  p.board.stopRuns();
+  p.choices = [];
+  p.state = 'build';
+  p.board.setChoices([]);
+  renderPanel(p);
+  rushPenalty(RUSH_CRASH);
+  toast(crashText(p, reason)[0], `−${RUSH_CRASH} seconds · pieces cleared`, 'bad', { life: 1.6 });
+  if (g.rush.left <= 0) rushOver(g);
+}
+function rushSolved(p) {
+  const g = game;
+  const rush = g.rush;
+  rush.solved++;
+  rush.lastSolve = Math.round((RUSH_SECONDS - rush.left) * 10) / 10;
+  $('#tb-par').textContent = `✅ ${rush.solved}`;
+  const next = RUSH_STEPS[Math.min(rush.solved, RUSH_STEPS.length - 1)];
+  const harder = next !== g.difficulty ? `Next: ${DIFFICULTY[next].label}` : '';
+  toast(`✅ ${rush.solved} solved!`, harder, 'good', { life: 1.2 });
+  setTimeout(() => { if (game === g) rushPuzzle(rush); }, 700);
+}
+function rushOver(g) {
+  const rush = g.rush;
+  g.locked = true;
+  const p = g.players[0];
+  clearTimeout(p.autoTimer);
+  renderPanel(p);
+  const n = rush.solved;
+  const coins = n * 4;
+  const best = save.rushBest;
+  save.coins += coins;
+  if (n > best) save.rushBest = n;
+  const done = missionEvent(save, 'rush', { solved: n });
+  const got = stickerEvent(save, 'rush', { solved: n });
+  persist();
+  n ? sfx.win() : sfx.error();
+  const record = n > best && best ? ' · 🎯 new best!' : best ? ` · best ${best}` : '';
+  const body = `<h2>⏱️ Time's up!</h2><div class="rush-score">${n}</div><p>puzzle${n === 1 ? '' : 's'} solved${record}</p>`
+    + `<p class="coins-won">+🪙 ${coins}</p>${missionLines(done)}${stickerLines(got)}${n ? '<p class="muted" id="rank-line">Checking the rankings…</p>' : ''}`;
+  if (n) {
+    api('/api/score', { board: 'rush', player: save.player, name: save.name || 'Engineer', solved: n, time: Math.max(0.1, rush.lastSolve) }).then((r) => {
+      const el = $('#rank-line');
+      if (el && r.me) el.textContent = `🏆 You're #${r.me.rank} of ${r.count} in Rush`;
+    }).catch(() => { const el = $('#rank-line'); if (el) el.textContent = 'Rankings need the internet'; });
+  }
+  showModal(body, [
+    { label: '↺ Rush again', onClick: startRush },
+    { label: '🏆 Rankings', cls: 'c-orange', onClick: () => { rankTab = 'rush'; goMenu('ranks'); } },
+    { label: '🏠 Menu', cls: 'c-blue', onClick: () => goMenu('quick') },
+  ]);
+}
+$('#btn-rush').addEventListener('click', () => { sfx.click(); startRush(); });
+function renderRushBest() {
+  $('#rush-sub').textContent = save.rushBest ? `2 minutes · your best: ${save.rushBest}` : '2 minutes · how many can you solve?';
+}
+
+// ---------------- sticker book ----------------
+function renderStickers() {
+  const have = Object.keys(save.stickers).length;
+  $('#sticker-total').textContent = `🏅 ${have}/${STICKERS.length}`;
+  let i = 0;
+  $('#sticker-book').innerHTML = STICKER_GROUPS.map(([title, list]) => `<h3>${esc(title)}</h3><div class="sticker-grid">` + list.map((k) => {
+    const when = save.stickers[k.id];
+    const hidden = !when && k.secret;
+    const tilt = ((i++ * 37) % 11) - 5; // a little wonky, like real stickers
+    return `<div class="sticker ${when ? 'got' : 'locked'}" title="${esc(hidden ? 'Secret sticker' : k.how)}">`
+      + `<span class="stk" style="--tilt:${tilt}deg">${hidden ? '❓' : k.icon}</span>${when === today() ? '<i class="new">NEW</i>' : ''}`
+      + `<b>${esc(hidden ? 'Secret sticker' : k.name)}</b><small>${esc(hidden ? 'Keep playing to find it!' : k.how)}</small></div>`;
+  }).join('') + '</div>').join('');
+}
 
 // ---------------- rankings ----------------
 async function api(path, body) {
@@ -1604,17 +1744,20 @@ async function renderRanks() {
   const sel = $('#rank-level');
   if (!sel.options.length) sel.innerHTML = Array.from({ length: TOTAL_LEVELS }, (_, i) => `<option value="${i + 1}">${i + 1} · ${campaignParams(i + 1).name}</option>`).join('');
   sel.value = String(rankLevel);
-  const board = rankTab === 'game' ? 'game' : rankTab === 'daily' ? 'D' + today() : 'L' + rankLevel;
+  const boardNow = () => ({ game: 'game', daily: 'D' + today(), rush: 'rush' }[rankTab] || 'L' + rankLevel);
+  const board = boardNow();
   const list = $('#rank-list');
-  const mine = rankTab === 'game' ? `⭐ ${totalStars(save)} stars` : rankTab === 'daily' ? (save.daily.done[today()] ? `${save.daily.done[today()]}s` : 'not played yet') : (save.best[rankLevel] ? `${save.best[rankLevel]}s` : 'not finished yet');
+  const mine = rankTab === 'game' ? `⭐ ${totalStars(save)} stars` : rankTab === 'daily' ? (save.daily.done[today()] ? `${save.daily.done[today()]}s` : 'not played yet')
+    : rankTab === 'rush' ? (save.rushBest ? `best ${save.rushBest} solved` : 'not played yet') : (save.best[rankLevel] ? `${save.best[rankLevel]}s` : 'not finished yet');
   list.innerHTML = '<p class="muted">Loading…</p>';
   try {
     const r = await api(`/api/top?board=${board}&player=${save.player}`);
-    if (board !== (rankTab === 'game' ? 'game' : rankTab === 'daily' ? 'D' + today() : 'L' + rankLevel)) return; // tab changed meanwhile
-    const val = (e) => (board === 'game' ? `★${e.stars} · ${e.levels} lv · ${e.time}s` : `${'★'.repeat(e.stars)} ${e.time}s`);
+    if (board !== boardNow()) return; // tab changed meanwhile
+    const val = (e) => (board === 'game' ? `★${e.stars} · ${e.levels} lv · ${e.time}s` : board === 'rush' ? `✅ ${e.solved} · ${e.time}s` : `${'★'.repeat(e.stars)} ${e.time}s`);
     const rows = r.top.map((e, i) => `<tr class="${r.me && r.me.rank === i + 1 ? 'me' : ''}"><td>${['🥇', '🥈', '🥉'][i] || i + 1}</td><td>${esc(e.name)}</td><td>${val(e)}</td></tr>`);
     if (r.me && r.me.rank > 10) rows.push(`<tr class="me"><td>${r.me.rank}</td><td>${esc(r.me.name)} (you)</td><td>${val(r.me)}</td></tr>`);
-    const intro = board === 'game' ? 'Total stars across Adventure, then total time.' : board.startsWith('D') ? 'Fastest on today’s Daily Challenge.' : 'Fastest on this level (more stars first).';
+    const intro = board === 'game' ? 'Total stars across Adventure, then total time.' : board === 'rush' ? 'Most puzzles solved in a 2-minute Rush, then the quickest.'
+      : board.startsWith('D') ? 'Fastest on today’s Daily Challenge.' : 'Fastest on this level (more stars first).';
     list.innerHTML = `<p class="muted">${intro} You: ${mine}</p>` + (rows.length ? `<table class="rank-table">${rows.join('')}</table>` : '<p>No one yet. Be the first! 🚂</p>');
   } catch {
     list.innerHTML = `<p class="muted">Rankings need the internet. Your record: ${mine}</p>`;
@@ -1630,6 +1773,8 @@ show('title');
 const roomParam = new URLSearchParams(location.search).get('room');
 if (roomParam) { show('online'); $('#online-code').value = roomParam.toUpperCase().slice(0, 4); }
 else if (checkInDue(save)) setTimeout(checkInModal, 700);
+// Stickers for things done before the sticker book existed (stars, worlds, streaks, coins…)
+setTimeout(() => { noteEvent('check'); renderWallet(); }, 1200);
 requestAnimationFrame(frame);
 setTimeout(() => $('#loading').classList.add('gone'), 300);
 // On a fast link, fetch the voice archive in the background as soon as the title screen is up.
@@ -1668,4 +1813,4 @@ $('#btn-install').addEventListener('click', async () => {
 });
 window.addEventListener('appinstalled', () => { $('#btn-install').hidden = true; });
 
-window.__rq = { get game() { return game; }, get views() { return views; }, action, startSingle, get voice() { return voice; }, engines, save, persist, show };
+window.__rq = { get game() { return game; }, get views() { return views; }, action, startSingle, startRush, get voice() { return voice; }, engines, save, persist, show };
