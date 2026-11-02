@@ -535,3 +535,5 @@ body.solo .toast { font-size: 20px; padding: 10px 18px; }
 /* landscape phones: keep them over the board, clear of the side panel */
 body.solo.land-short #toast { top: calc(56px + env(safe-area-inset-top)); left: calc((100% - 316px) / 2); }
 body.solo.land-short .toast { font-size: 16px; padding: 8px 14px; }
+/* a card never gets wider than the screen (the Online card was 520 px on a 390 px phone) */
+.card { max-width: calc(100vw - 2 * max(16px, env(safe-area-inset-left), env(safe-area-inset-right))); }

@@ -97,3 +97,17 @@ test('turning the phone mid-level keeps the game and re-lays it out', { timeout:
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('portrait phone: every menu card fits the screen width', { timeout: 120000 }, async () => {
+  const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
+  const wide = [];
+  for (const s of ['title', 'levels', 'quick', 'local', 'online', 'settings', 'garage', 'ranks', 'stickers', 'help']) {
+    await page.evaluate((s) => window.__rq.show(s), s);
+    await page.waitForTimeout(150);
+    const r = await page.evaluate(() => { const c = document.querySelector('.screen:not([hidden]) .card'); const b = c.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.right), innerWidth]; });
+    if (r[0] < 0 || r[1] > r[2]) wide.push(`${s}: ${r}`);
+  }
+  assert.deepEqual(wide, []);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
