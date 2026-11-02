@@ -75,3 +75,25 @@ test('swipe-to-draw: dragging from a gap towards the next tile lays the right pi
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('turning the phone mid-level keeps the game and re-lays it out', { timeout: 180000 }, async () => {
+  const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
+  await page.evaluate(() => { window.__rq.timeScale = 4; window.__rq.save.settings.autoGo = false; window.__rq.startSingle({ campaign: 12 }); });
+  await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 60000 });
+  await page.evaluate(() => { const g = window.__rq.game; window.__rq.action(g.players[0], g.level.solution[0]); });
+  const camera = () => page.evaluate(() => { const v = window.__rq.views[0]; return { w: v.rect.w, h: v.rect.h, aspect: v.board.camera.aspect, dist: v.board.camDist }; });
+  for (const [w, h] of [[844, 390], [390, 844]]) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.waitForTimeout(600);
+    const c = await camera();
+    assert.equal(c.w, w);
+    assert.equal(c.h, h);
+    assert.ok(Math.abs(c.aspect - w / h) < 0.01, 'camera follows the new shape');
+    const fits = await page.evaluate(() => { const r = document.querySelector('.panel').getBoundingClientRect(); return r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1; });
+    assert.ok(fits, `control panel inside the screen at ${w}x${h}`);
+  }
+  const state = await page.evaluate(() => ({ n: window.__rq.game.campaign, placed: window.__rq.game.players[0].choices.length }));
+  assert.deepEqual(state, { n: 12, placed: 1 });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
