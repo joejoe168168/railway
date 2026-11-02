@@ -71,3 +71,4 @@ Screenshots taken with headless Chromium (Playwright) at 390×844, 844×390 and 
 - Round 9: checked the check-in and repair windows on phones (both fit). On a portrait phone the seven check-in days wrapped unevenly; they are even one-line boxes now.
 - Round 10: played all three Today's Trip stops on phones (results fit, bonus paid). Fixed: in Rush on a portrait phone the 2-minute countdown was hidden (the compact top bar hides the clock); it shows during Rush now.
 - Round 11: Super mode with a full gadget belt and 3-player split screen look right on phones. The Time freeze gadget used ⏸️, which looks like a pause button on the belt; it is an ice cube 🧊 now (belt, frozen clock, help, README).
+- Round 12: scanned every phone screen for small tap targets. The GO button was only 30 px tall in portrait; it is 48 px now. Mission swap, Repair, ranking tabs and the on/off toggles are at least 40–44 px. (Settings checkboxes are small but their whole label row is tappable.)
