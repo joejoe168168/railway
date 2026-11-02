@@ -17,7 +17,8 @@ const PARTS = [
 export const VOICE_CACHE = 'railquest-voice-v1';
 // Words outside this list are heard as [unk], which keeps recognition fast and stops false matches.
 const WORDS = ['straight', 'forward', 'ahead', 'left', 'right', 'turn', 'then', 'and', 'go', 'start', 'run',
-  'undo', 'back', 'oops', 'clear', 'reset', 'hint', 'help', 'next', 'again', 'retry', 'try', '[unk]'];
+  'undo', 'back', 'oops', 'clear', 'reset', 'hint', 'help', 'next', 'again', 'retry', 'try',
+  'periscope', 'peek', 'x', 'ray', 'detector', 'freeze', 'rewind', 'use', '[unk]'];
 
 const progress = { loaded: 0, total: PARTS.reduce((n, p) => n + p.bytes, 0), done: false, active: false };
 const listeners = new Set();

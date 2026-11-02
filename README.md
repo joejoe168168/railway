@@ -48,6 +48,24 @@ Turn it on in Adventure, Quick Play, Same Computer or an online room. The map is
 - **Add-ons** (single player only, so races stay fair): ⚡ Turbo engine (3 levels, faster train), 🛡️ Strong frame (8 crashes before a repair), 🧲 Bumper (one crash costs nothing), 🔦 Hint lamp (3 free hints).
 - **🔧 Repairs:** each crash damages your train (5 crashes, or 8 with the Strong frame). When it's broken, do a free **repair job** (an easy track) or pay 25 coins. A perfect 3-star run fixes one point of damage.
 
+### 🧰 Gadgets
+
+Use them during a single-player level from the **gadget belt** at the top of the control panel (or keys <kbd>1</kbd>–<kbd>4</kbd>, or by saying the name). The belt only shows gadgets that help on the current level. You start with one of each; buy more in the Garage (3 at a time) or win them from daily missions.
+
+| Gadget | What it does |
+|---|---|
+| 🔭 Periscope | Super mode: the map comes back for 2 seconds |
+| 🕶️ X-ray specs | Every hill turns see-through for 3 seconds |
+| 📡 Trap detector | Every dead-end siding (buffers and stone lures, even inside hills) flashes red for 2 seconds |
+| ⏸️ Time freeze | The star clock stops for 10 seconds |
+| ⏪ Rewind | Shows up after a crash: takes out only the first wrong piece and keeps the right ones |
+
+Gadgets never cost a star, and they don't work in races.
+
+### 🎯 Daily missions
+
+Three small goals every day on the title screen, the same for everyone (e.g. *Finish 3 levels without crashing*, *Finish 2 levels with tunnels*, *Place 10 pieces by voice*). Each gives 🪙 20 and a random gadget; all three give a 🪙 50 bonus. One mission a day can be swapped with ↻.
+
 ### 🏆 Rankings
 
 Fastest times per Adventure level, for today's Daily Challenge, and for the whole game (total stars, then total time). Scores are stored by the server (`data/scores.json` with Node, a Durable Object on Cloudflare). Your progress, coins and garage stay on your device.

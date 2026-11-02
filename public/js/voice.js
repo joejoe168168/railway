@@ -16,6 +16,12 @@ const CONTROL = [
   { cmd: 'HINT', re: /\b(hint|help)\b|提示|幫手|帮助/g },
   { cmd: 'NEXT', re: /\b(next|continue)\b|下一|下個|下个/g },
   { cmd: 'RETRY', re: /\b(retry|again|try again)\b|再嚟|再来|再試|再试/g },
+  // gadgets
+  { cmd: 'G_periscope', re: /\b(periscope|peek)\b|潛望鏡|潜望镜|偷睇/g },
+  { cmd: 'G_xray', re: /\b(x-? ?ray|xray|ex ray)\b|透視|透视|X光/gi },
+  { cmd: 'G_detector', re: /\b(detector|detect)\b|探測|探测/g },
+  { cmd: 'G_freeze', re: /\b(freeze|frozen)\b|凍結|冻结|停錶|停表/g },
+  { cmd: 'G_rewind', re: /\b(rewind)\b|倒帶|倒带/g },
 ];
 
 function matches(text, table) {
@@ -53,7 +59,7 @@ export const VOICE_LANGS = [
 
 // Words to bias the recogniser towards, where the browser supports it (Chrome's contextual biasing).
 const PHRASES = {
-  en: ['straight', 'go straight', 'turn left', 'turn right', 'left', 'right', 'start', 'undo', 'clear', 'retry', 'try again'],
+  en: ['straight', 'go straight', 'turn left', 'turn right', 'left', 'right', 'start', 'undo', 'clear', 'retry', 'try again', 'periscope', 'x-ray', 'detector', 'freeze', 'rewind'],
   zh: ['直行', '左轉', '右轉', '開車', '左转', '右转', '开车', '取消', '再試', '再嚟'],
 };
 
