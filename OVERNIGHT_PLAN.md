@@ -81,6 +81,8 @@ Screenshots taken with headless Chromium (Playwright) at 390×844, 844×390 and 
 
 - Round 18: on a portrait phone the Online screen's card was 520 px wide on a 390 px screen, cutting off Create a room and Join. Cards are capped at the screen width now, and a new smoke test checks every menu card fits at 390 px (15 tests).
 
+- Round 19: small phones (360 and 320 px wide): the Today's Trip dots stuck out of the button and the title ran into them, and the level grid and world cards overflowed at 320 px. Grids shrink to fit now and the trip button is smaller there; every menu fits at 844×390, 360×740 and 320×568.
+
 ## Notes for Joe (roadmap work kept apart from this branch)
 This branch (`overnight-upgrade`) has Phase 1 of the roadmap (sticker book, Rush; PR #7) plus tonight's work. It does **not** have:
 - **Phase 2** on local branch `phase2` (`b56aa21`, not pushed): switches, rivers, cows + whistle, night levels (levels 91–130), boss levels with two trains, engine shed, player cards, drone view, tilt, rumble, break reminder, ghost race, weekly cup, move to a new phone. Unit-tested after merging; the full browser pass was not finished.

@@ -537,3 +537,25 @@ body.solo.land-short #toast { top: calc(56px + env(safe-area-inset-top)); left: 
 body.solo.land-short .toast { font-size: 16px; padding: 8px 14px; }
 /* a card never gets wider than the screen (the Online card was 520 px on a 390 px phone) */
 .card { max-width: calc(100vw - 2 * max(16px, env(safe-area-inset-left), env(safe-area-inset-right))); }
+/* small phones (360 px and less): the Today's Trip dots and the level grid stay on screen */
+.big-btn.trip .hero-txt { min-width: 0; }
+.trip-dots { flex-shrink: 0; }
+.level-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 380px) {
+  .big-btn.trip { font-size: 19px; gap: 8px; padding: 10px 10px; }
+  .big-btn.trip span:first-child { font-size: 28px; }
+  .big-btn.trip small { font-size: 12px; }
+  .trip-dots { gap: 4px; }
+  .trip-dots i { width: 12px; height: 12px; }
+  .lvl { font-size: 18px; border-radius: 12px; }
+}
+.worlds { grid-template-columns: repeat(var(--wcols, 5), minmax(0, 1fr)); }
+@media (max-width: 640px) { .worlds { --wcols: 3; } }
+@media (max-width: 340px) {
+  .big-btn.trip { font-size: 16px; }
+  .big-btn.trip span:first-child { font-size: 24px; }
+  .world { padding-left: 4px; padding-right: 4px; }
+}
+/* the title inside the trip button is a span, so it picks up the big icon size of .big-btn span */
+@media (max-width: 380px) { .big-btn.trip .hero-txt { font-size: 26px; } }
+@media (max-width: 340px) { .big-btn.trip .hero-txt { font-size: 21px; } }
