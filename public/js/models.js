@@ -470,12 +470,46 @@ function gumdrop(rnd) {
 /** A hill over one hidden tile. Neighbouring hills touch, so a tunnel looks like one ridge. */
 export function tunnelHill(theme, [side, top], snowcap, rnd) {
   const g = new THREE.Group();
-  const hgt = 1.45 + rnd() * 0.35;
+  // under the sea and in space the hills are round rocks: a low base with a dome on top
+  const round = theme === 'reef' || theme === 'space';
+  const hgt = round ? 1.15 + rnd() * 0.15 : 1.45 + rnd() * 0.35;
   const W = CELL * 1.02;
   g.add(mesh(new RoundedBoxGeometry(W, hgt, W, 2, 0.3), mat(side), 0, hgt / 2 - 0.02, 0));
-  g.add(mesh(new RoundedBoxGeometry(W * 0.94, 0.2, W * 0.94, 2, 0.09), mat(top), 0, hgt, 0));
+  if (!round) g.add(mesh(new RoundedBoxGeometry(W * 0.94, 0.2, W * 0.94, 2, 0.09), mat(top), 0, hgt, 0));
   const r = rnd();
   let deco = null;
+  if (round) {
+    const R = W * 0.5, squash = 0.62 + rnd() * 0.12;
+    const dome = mesh(new THREE.SphereGeometry(R, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), mat(top), 0, hgt - 0.12, 0);
+    dome.scale.y = squash;
+    g.add(dome);
+    // a point on the dome and the way it faces, for things stuck onto it
+    const onDome = (th, ph) => {
+      const n = new THREE.Vector3(Math.sin(th) * Math.cos(ph), Math.cos(th) / squash, Math.sin(th) * Math.sin(ph)).normalize();
+      return [new THREE.Vector3(R * Math.sin(th) * Math.cos(ph), hgt - 0.12 + R * squash * Math.cos(th), R * Math.sin(th) * Math.sin(ph)), n];
+    };
+    if (theme === 'reef') {
+      // lumps of coral and little polyps
+      const CORAL = ['#ff7f6e', '#ff9f7a', '#f46a8c', '#ffc36b'];
+      for (let i = 0; i < 4; i++) {
+        const [p] = onDome(0.5 + rnd() * 0.6, rnd() * Math.PI * 2);
+        g.add(mesh(ico(0.16 + rnd() * 0.14, 1), mat(CORAL[i % CORAL.length]), p.x, p.y, p.z));
+      }
+      if (r < 0.6) deco = EXTRA_SCENERY[rnd() < 0.5 ? 'coral' : 'seaweed'](rnd());
+    } else {
+      // moon rock: a few craters
+      const rim = mat(new THREE.Color(top).multiplyScalar(0.82).getStyle());
+      for (let i = 0; i < 3; i++) {
+        const [p, n] = onDome(0.35 + rnd() * 0.75, rnd() * Math.PI * 2);
+        const c = mesh(new THREE.TorusGeometry(0.11 + rnd() * 0.08, 0.035, 5, 12), rim, p.x, p.y, p.z);
+        c.lookAt(p.clone().add(n));
+        g.add(c);
+      }
+      if (r < 0.5) deco = EXTRA_SCENERY[rnd() < 0.6 ? 'crystal' : 'dish'](rnd());
+    }
+    if (deco) { deco.position.set((rnd() - 0.5) * 0.4, hgt - 0.12 + R * squash - 0.06, (rnd() - 0.5) * 0.4); deco.scale.setScalar(0.75); g.add(deco); }
+    return g;
+  }
   if (snowcap) {
     // a rocky peak with snow on top
     const ph = 0.9 + rnd() * 0.7;
