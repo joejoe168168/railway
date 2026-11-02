@@ -603,3 +603,8 @@ body.solo.land-short .toast { font-size: 16px; padding: 8px 14px; }
 body.solo.land-short #toast { max-width: 316px; }
 @media (max-width: 480px) { .toast { font-size: 19px; padding: 10px 16px; } .toast small { font-size: 14px; } }
 @media (orientation: landscape) and (max-height: 560px) { .title-card .big-btn.trip .hero-txt { overflow: hidden; } .title-card .big-btn.trip .hero-txt small { font-size: 12px; overflow: hidden; text-overflow: ellipsis; } }
+/* landscape phones: the control panel is docked on the right, so opponents' cards go top-left (they covered the panel's header) */
+body.land-short #opponents { right: auto; left: calc(10px + env(safe-area-inset-left)); width: 190px; }
+/* Super mode: while the "👀 3" countdown shows under the top bar, pop-ups sit below it (the level pop-up hid it) */
+body.solo:not(.menu-open):has(.dimmer .peek:not(:empty)) #toast { top: calc(124px + env(safe-area-inset-top)); }
+body.solo.land-short:has(.dimmer .peek:not(:empty)) #toast { top: calc(110px + env(safe-area-inset-top)); }

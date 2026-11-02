@@ -228,6 +228,7 @@ export const STICKER_GROUPS = [
     { id: 'sweet', icon: '🍬', name: 'Sweet tooth', how: 'Finish an Ultimate puzzle in Quick Play', test: (e) => e.quick === 'ultimate' },
     { id: 'comeback', icon: '💪', name: 'Never give up', how: 'Finish a level after crashing 3 times', test: (e) => e.crashes >= 3, secret: true },
     { id: 'cool', icon: '🧊', name: 'Cool as ice', how: 'Arrive while the Time freeze is on', test: (e) => e.frozen, secret: true },
+    { id: 'toot', icon: '📯', name: 'Toot toot!', how: 'Tap your train to sound its horn', ev: 'toot', secret: true },
   ]],
   ['💥 Oops', [
     { id: 'oops', icon: '💥', name: 'Oops!', how: 'Crash for the first time', ev: 'crash' },

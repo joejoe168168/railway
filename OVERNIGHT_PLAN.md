@@ -107,6 +107,12 @@ Screenshots taken with headless Chromium (Playwright) at 390×844, 844×390 and 
 - 3D: bigger confetti and a second shower of confetti and stars from high above the goal, so the win reads on a phone.
 - New: weather drifting over the board (not on low quality): maple leaves in Maple Hills, snowflakes in Snowy Peaks, embers rising at Lava Ridge (Blossom Garden's petals now use the same one-draw-call code). Two new stickers: 🚋 Ding ding! (buy the Tram) and 🚉 Engine shed (have all three engines): 50 stickers.
 
+### Round 5 (fifth night): online and Super mode on phones, stations, split screen, horns
+- Scripted an online room with two phones (host portrait, guest landscape), Super mode and the X-ray gadget. Fixed: in a landscape online race the opponent's card sat on top of the docked control panel's header (it now goes top-left, under the top bar); in Super mode the "👀 3" look-countdown was hidden behind the level pop-up (pop-ups now sit below it while it counts).
+- Portrait split screen: every row now has the same room for its board (the first row used to lose the top bar's height, so Player 1's board was smaller in a 3-player race), and wide, short rows use a lower camera so the board fills the width.
+- 3D: stations have window frames, a bench under the canopy, lamps at the platform ends (they light up at night), a rounded scalloped trim on the canopy, planters by the door, and hands on the goal clock. Each station is merged (only its flag waves), so draw calls went down: level 1 on medium 350 → 344.
+- New: tap your train to toot its horn. The steam engine whistles and puffs a big cloud, the 🚋 Tram rings its bell, the 🚄 Bullet train plays a station chime and sparkles; the engine hops and the passengers wave. Secret sticker 📯 Toot toot! (51 stickers). Tapping a gap still places a piece (smoke-tested).
+
 ## Notes for Joe (roadmap work kept apart from this branch)
 This branch (`overnight-upgrade`) has Phase 1 of the roadmap (sticker book, Rush; PR #7) plus tonight's work. It does **not** have:
 - **Phase 2** on local branch `phase2` (`b56aa21`, not pushed): switches, rivers, cows + whistle, night levels (levels 91–130), boss levels with two trains, engine shed, player cards, drone view, tilt, rumble, break reminder, ghost race, weekly cup, move to a new phone. Unit-tested after merging; the full browser pass was not finished.

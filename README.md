@@ -72,7 +72,7 @@ Rush has a mission too: *Solve 5 puzzles in one Rush*.
 
 ### 🏅 Sticker book
 
-50 stickers to collect, in six groups: Driving (a perfect run, under 15 seconds, Super mode…), Oops (your first crash, hitting a stone…), one for finishing each world, Collecting (stars, streaks, coins, the garage and its engines), Gadgets & voice, and Races & Rush. Each sticker gives 🪙 10. Four are secret and show as ❓ until you find them. Stickers you already earned before the book existed (finished worlds, streaks, a full Turbo) are handed out the first time you open the new version.
+51 stickers to collect, in six groups: Driving (a perfect run, under 15 seconds, Super mode…), Oops (your first crash, hitting a stone…), one for finishing each world, Collecting (stars, streaks, coins, the garage and its engines), Gadgets & voice, and Races & Rush. Each sticker gives 🪙 10. Five are secret and show as ❓ until you find them. Stickers you already earned before the book existed (finished worlds, streaks, a full Turbo) are handed out the first time you open the new version.
 
 ### 🏆 Rankings
 
@@ -90,7 +90,7 @@ Fastest times per Adventure level, for today's Daily Challenge, the most puzzles
 
 Extra keys: `H` hint (solo), `C` clear, `M` microphone, `Esc` pause.
 
-**Touch:** tap the big ↰ ⬆ ↱ buttons, tap a placed piece on the board to change it, or **swipe**: press on the glowing gap and drag towards the tile the track should go to. One long swipe along the route can fill several gaps. On the first Adventure levels a cartoon hand shows the swipe and the GO button, for children who can't read yet.
+**Touch:** tap the big ↰ ⬆ ↱ buttons, tap a placed piece on the board to change it, or **swipe**: press on the glowing gap and drag towards the tile the track should go to. One long swipe along the route can fill several gaps. On the first Adventure levels a cartoon hand shows the swipe and the GO button, for children who can't read yet. Tap your train to toot its horn (a steam whistle, the Tram's bell or the Bullet train's chime).
 
 **Left and right are from the train driver's point of view.** When the train is coming towards you, its left is your right. The yellow arrow on the next missing piece shows which way the train is heading.
 

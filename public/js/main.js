@@ -4,7 +4,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { generateLevel, campaignParams, randomParams, WORLDS, LEVELS_PER_WORLD, TOTAL_LEVELS, DIFFICULTY, CHOICE_ICONS, CHOICE_NAMES, opp, relTurn, turn, DX, DY } from './level.js';
 import { Board } from './world.js';
 import { quality, detectTier, fpsWatch } from './quality.js';
-import { sfx, setSound, unlockAudio } from './audio.js';
+import { horn, sfx, setSound, unlockAudio } from './audio.js';
 import { Voice, VOICE_LANGS } from './voice.js';
 import { OfflineVoice, prepareOfflineModel, preloadOfflineModel, connectionIsCheap, onModelProgress, getModelProgress, modelSaved } from './voice-offline.js';
 import { Net } from './net.js';
@@ -225,8 +225,10 @@ function layout() {
   const topBarH = $('#topbar').hidden ? 0 : $('#topbar').offsetHeight + 10 + safe.top;
   views.forEach((v, i) => {
     if (rows) {
-      const rowH = Math.floor(H / n);
-      v.rect = { x: 0, y: i * rowH + (i ? 2 : 0), w: W, h: rowH - (i ? 2 : 0) - (i < n - 1 ? 2 : 0) };
+      // the first row also holds the top bar, so it is taller by that much: every board gets the same room
+      const extra = Math.max(0, topBarH - 8), rowH = Math.floor((H - extra) / n);
+      const y0 = i ? extra + i * rowH : 0, h0 = rowH + (i ? 0 : extra);
+      v.rect = { x: 0, y: y0 + (i ? 2 : 0), w: W, h: h0 - (i ? 2 : 0) - (i < n - 1 ? 2 : 0) };
     } else {
       const colW = Math.floor(W / n);
       v.rect = { x: i * colW + (i ? 2 : 0), y: 0, w: colW - (i ? 2 : 0) - (i < n - 1 ? 2 : 0), h: H };
@@ -279,7 +281,9 @@ function layout() {
       // near edge widens less and the board can come closer, filling more of the screen.
       const freeW = v.rect.w - m.left - m.right, freeH = v.rect.h - m.top - m.bottom;
       const tall = n === 1 && freeH > freeW * 1.15;
-      const elevation = n === 1 ? (tall ? 64 : 52) : rows ? 42 : 58;
+      // stacked rows on a portrait phone are wide and short: a lower camera fills the width better
+      const wideRow = rows && freeW > freeH * 1.6;
+      const elevation = n === 1 ? (tall ? 64 : 52) : rows ? (wideRow ? 34 : 42) : 58;
       v.board.frame(v.rect.w / v.rect.h, { ...m, height: v.rect.h, elevation, tight: freeW < 700, valign: tall ? 'bottom' : 'middle' });
       if (v.controls) {
         v.controls.target.copy(v.board.camTarget);
@@ -1541,6 +1545,11 @@ canvas.addEventListener('pointerup', (e) => {
   if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 10 || drag.moved > 14) return;
   const v = viewAt(e.clientX, e.clientY);
   if (!v) return;
+  // tap your train (not a gap) to toot its horn
+  if (gapAt(cellAt(v, e.clientX, e.clientY)) < 0 && v.board.hitTrain(...ndcIn(v, e.clientX, e.clientY))) {
+    if (v.board.toot()) { horn(v.player?.skin?.engine); noteEvent('toot'); }
+    return;
+  }
   const p = v.player;
   if (!canBuild(p)) return;
   const gi = gapAt(cellAt(v, e.clientX, e.clientY));

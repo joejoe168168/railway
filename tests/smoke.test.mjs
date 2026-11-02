@@ -158,3 +158,25 @@ test('ponds match their world: ice in the snow, lava at the volcano (they were a
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('tapping your train toots its horn (and earns the secret sticker), tapping a gap still places a piece', { timeout: 120000 }, async () => {
+  const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
+  await page.evaluate(() => { window.__rq.timeScale = 4; window.__rq.save.settings.autoGo = false; window.__rq.save.settings.coach = false; window.__rq.startSingle({ campaign: 1 }); });
+  await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 60000 });
+  await page.evaluate(() => { window.__rq.timeScale = 1; });
+  const [x, y] = await page.evaluate(() => {
+    const v = window.__rq.views.find((w) => w.player), B = v.board, p = B.train.parts[0].getWorldPosition(B.camera.position.clone()).setY(0.6).project(B.camera);
+    return [v.rect.x + ((p.x + 1) / 2) * v.rect.w, v.rect.y + ((1 - p.y) / 2) * v.rect.h];
+  });
+  await page.touchscreen.tap(x, y);
+  await page.waitForTimeout(300);
+  const r = await page.evaluate(() => ({ tooted: window.__rq.game.players[0].board.tootAt !== undefined, sticker: !!window.__rq.save.stickers.toot, choices: window.__rq.game.players[0].choices.length }));
+  assert.deepEqual(r, { tooted: true, sticker: true, choices: 0 });
+  const g = await page.evaluate(() => window.__rq.game.level.gaps[0]);
+  const [gx, gy] = await page.evaluate(([a, b]) => window.__rq.cellScreen(a, b), [g.x, g.y]);
+  await page.touchscreen.tap(gx, gy);
+  await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(() => window.__rq.game.players[0].choices.length), 1);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

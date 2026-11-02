@@ -240,8 +240,11 @@ export class Board {
       // put the platform on the side with more room (towards the board centre)
       const toCentre = heading % 2 === 0 ? -Math.sign(p.x || 1) : Math.sign(p.z || 1);
       if (toCentre < 0) st.rotation.y += Math.PI;
-      st.traverse((o) => { if (o.userData.flag) this.animators.push((t) => { o.rotation.y = Math.sin(t * 3 + o.id) * 0.25; }); });
+      let flagObj = null;
+      st.traverse((o) => { if (o.userData.flag) { flagObj = o; this.animators.push((t) => { o.rotation.y = Math.sin(t * 3 + o.id) * 0.25; }); } });
       if (Q.outlines) addOutlines(st);
+      this.root.add(st);
+      mergeStill([st], st, flagObj); // one mesh per material; only the flag waves (passengers are added below)
       // passengers on the platform, facing the track
       const n = kind === 'goal' ? 4 : 3;
       const folks = [];
@@ -257,7 +260,7 @@ export class Board {
       }
       this.folks = this.folks || {};
       this.folks[kind] = folks;
-      this.animators.push((t, dt) => { for (const b of folks) b.userData.anim(t, dt, this.mood[kind]); });
+      this.animators.push((t, dt) => { const mood = t < (this.waveUntil || 0) && this.mood[kind] !== 'sad' ? 'wave' : this.mood[kind]; for (const b of folks) b.userData.anim(t, dt, mood); });
       this.root.add(st);
     };
     placeStation('start', L.start.ox, L.start.oy, sh);
@@ -807,6 +810,31 @@ export class Board {
     p.mesh.visible = true;
   }
 
+  /** Is the player's train under this normalised device coordinate? (tap the train to toot) */
+  hitTrain(ndcX, ndcY) {
+    if (!this.train?.group.visible) return false;
+    const ray = this._ray || (this._ray = new THREE.Raycaster());
+    ray.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.camera);
+    return ray.intersectObject(this.train.group, true).length > 0;
+  }
+
+  /** Toot! The engine hops, puffs a big cloud of steam (or sparkles, if electric) and the passengers wave. */
+  toot() {
+    if (this.time - (this.tootAt ?? -9) < 0.7) return false;
+    this.tootAt = this.time;
+    const loco = this.train.parts[0];
+    loco.updateMatrixWorld(true);
+    if (loco.userData.chimney) {
+      const c = loco.localToWorld(loco.userData.chimney.clone());
+      for (let i = 0; i < 5; i++) this.puff(c.x, c.y + i * 0.12, c.z, 0.7 + i * 0.12, '#ffffff');
+    } else {
+      const p = loco.getWorldPosition(new THREE.Vector3());
+      this.burstStars(p.x, 1.5, p.z, 12, 0.55);
+    }
+    this.waveUntil = this.time + 1.8;
+    return true;
+  }
+
   /** Lazily made instanced meshes: all confetti in one draw call, all sparkle stars in another. */
   fxPools() {
     if (this.pools) return this.pools;
@@ -898,6 +926,12 @@ export class Board {
     const t = this.time;
     fxTime.value = t;
     this.updateFxPools(dt);
+    // the little hop after a toot (not while the train lies crashed)
+    if (this.tootAt !== undefined && !this.runs.some((r) => r.state === 'crash' && !r.ghost)) {
+      const k = (t - this.tootAt) / 0.45, lb = this.train.parts[0].userData.body;
+      if (k < 1) lb.position.y = Math.sin(k * Math.PI) * 0.22;
+      else if (lb.position.y !== 0) lb.position.y = 0; // always land back on the rails, even after a slow frame
+    }
     if (this.train.driver) this.train.driver.userData.anim(t, dt, this.mood.driver);
     if (this.traps) {
       this.traps.mat.opacity = 0.35 + 0.3 * Math.abs(Math.sin(t * 6));

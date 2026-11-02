@@ -701,6 +701,35 @@ export function station(kind, color) {
     g.add(mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.5, 6), M.dark(), 0.7, 0.75, 0.95));
     g.add(flag(color || '#2fb36b').translateX(0.7).translateY(1.3).translateZ(0.95));
   }
+  // --- details: window frames, a bench under the canopy, lamps at the platform ends, a scalloped
+  // trim on the canopy and flower planters by the door
+  const trim = M.white(), wood = mat('#8b5a3c'), dark = M.dark();
+  for (const z of [-0.35, 0.35]) g.add(mesh(new THREE.BoxGeometry(0.015, 0.26, 0.28), trim, bx - 0.377, 0.42, z));
+  g.add(mesh(new THREE.BoxGeometry(0.2, 0.025, 0.46), wood, 1.0, 0.45, -0.58)); // bench seat
+  g.add(mesh(new THREE.BoxGeometry(0.03, 0.14, 0.46), wood, 1.09, 0.55, -0.58)); // bench back
+  for (const z of [-0.77, -0.39]) g.add(mesh(new THREE.BoxGeometry(0.16, 0.16, 0.03), dark, 1.0, 0.36, z)); // legs
+  const lampGlass = mat('#fff3b0', { emissive: '#ffd25a', emissiveIntensity: 0.5 });
+  for (const z of [-1.82, 1.82]) {
+    g.add(mesh(new THREE.CylinderGeometry(0.02, 0.03, 0.75, 6), dark, 1.2, 0.65, z));
+    g.add(mesh(new THREE.SphereGeometry(0.07, 10, 8), lampGlass, 1.2, 1.06, z));
+    g.add(mesh(new THREE.ConeGeometry(0.08, 0.06, 8), dark, 1.2, 1.14, z));
+  }
+  const scallops = [];
+  // rounded scallops (half discs hanging down) along the front edge of the canopy
+  for (let i = 0; i < 8; i++) scallops.push(new THREE.CylinderGeometry(0.07, 0.07, 0.025, 10, 1, false, 0, Math.PI).rotateZ(-Math.PI / 2).translate(0.58, 0.975, -0.7 + i * 0.2));
+  g.add(mesh(mergeGeometries(scallops), roof));
+  for (const z of [-0.22, 0.22]) { // planters on the platform, either side of the door
+    g.add(mesh(new THREE.BoxGeometry(0.12, 0.1, 0.12), wood, bx - 0.45, 0.33, z));
+    for (let i = 0; i < 3; i++) g.add(mesh(new THREE.IcosahedronGeometry(0.035, 0), mat(['#ff6b9a', '#ffd23f', '#ff8c42'][i]), bx - 0.45 + (i - 1) * 0.03, 0.41, z + (i % 2 ? 0.03 : -0.03)));
+  }
+  if (kind === 'goal') {
+    // clock hands at ten past ten
+    for (const [len, ang] of [[0.07, 0.95], [0.1, -0.95]]) {
+      const hand = mesh(new THREE.BoxGeometry(0.012, len, 0.014).translate(0, len / 2, 0), dark, bx - 0.232, 1.45, -0.75);
+      hand.rotation.x = ang;
+      g.add(hand);
+    }
+  }
   const sign = textSprite(kind === 'start' ? '🚉 START' : '🏁 GOAL', { bg: kind === 'start' ? '#2f9e5b' : '#d9483b', fg: '#fff', size: 1.15 });
   sign.position.set(bx, 2.35, 0);
   g.add(sign);
