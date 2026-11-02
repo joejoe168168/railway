@@ -470,8 +470,8 @@ function gumdrop(rnd) {
 /** A hill over one hidden tile. Neighbouring hills touch, so a tunnel looks like one ridge. */
 export function tunnelHill(theme, [side, top], snowcap, rnd) {
   const g = new THREE.Group();
-  // under the sea and in space the hills are round rocks: a low base with a dome on top
-  const round = theme === 'reef' || theme === 'space';
+  // hills are a low base with a round dome on top (city hills stay square, like blocks of houses)
+  const round = theme !== 'city';
   const hgt = round ? 1.15 + rnd() * 0.15 : 1.45 + rnd() * 0.35;
   const W = CELL * 1.02;
   g.add(mesh(new RoundedBoxGeometry(W, hgt, W, 2, 0.3), mat(side), 0, hgt / 2 - 0.02, 0));
@@ -496,6 +496,24 @@ export function tunnelHill(theme, [side, top], snowcap, rnd) {
         g.add(mesh(ico(0.16 + rnd() * 0.14, 1), mat(CORAL[i % CORAL.length]), p.x, p.y, p.z));
       }
       if (r < 0.6) deco = EXTRA_SCENERY[rnd() < 0.5 ? 'coral' : 'seaweed'](rnd());
+    } else if (snowcap) {
+      // a rocky peak with snow on top
+      const ph = 0.8 + rnd() * 0.6, px = (rnd() - 0.5) * 0.3, pz = (rnd() - 0.5) * 0.3, base = hgt - 0.12 + R * squash * 0.8;
+      g.add(mesh(new THREE.ConeGeometry(0.62, ph, 6), mat(side), px, base + ph / 2, pz));
+      g.add(mesh(new THREE.ConeGeometry(0.3, ph * 0.45, 6), mat('#f6f9ff'), px, base + ph * 0.78, pz));
+    } else if (theme === 'candy') {
+      // sprinkles all over a scoop of ice cream
+      for (let i = 0; i < 10; i++) {
+        const [p, n] = onDome(0.2 + rnd() * 1.0, rnd() * Math.PI * 2);
+        const sp = mesh(new THREE.CapsuleGeometry(0.025, 0.1, 2, 4), mat(CANDY[i % CANDY.length]), p.x, p.y, p.z);
+        sp.lookAt(p.clone().add(n));
+        sp.rotateX(Math.PI / 2);
+        sp.rotateY(rnd() * 3);
+        g.add(sp);
+      }
+      if (r < 0.5) deco = lollipop(rnd());
+    } else if (theme !== 'space') {
+      if (r < 0.7) deco = pine(false, rnd());
     } else {
       // moon rock: a few craters
       const rim = mat(new THREE.Color(top).multiplyScalar(0.82).getStyle());
