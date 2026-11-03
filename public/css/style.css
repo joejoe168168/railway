@@ -627,3 +627,9 @@ body.solo.land-short:has(.dimmer .peek:not(:empty)) #toast { top: calc(110px + e
 /* phones: coins, stars, streak and repair chips on one line */
 @media (max-width: 480px) { .wallet { gap: 5px; } .wallet span { padding: 4px 8px; font-size: 13.5px; white-space: nowrap; } }
 @media (max-width: 360px) { .wallet span { padding: 3px 6px; font-size: 12px; } }
+/* the narrowest phones (≤360 px): all six control buttons in one row, so Hint doesn't take a row of its own */
+@media (max-width: 360px) {
+  .panel:not(.side) .pbtn:not(.go) { flex: 1 1 40px; padding: 4px 1px 3px; font-size: 19px; }
+  .panel:not(.side) .pbtn small { font-size: 9.5px; }
+  .panel:not(.side) .btns { gap: 4px; }
+}

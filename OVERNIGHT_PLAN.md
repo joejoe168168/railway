@@ -125,6 +125,7 @@ Screenshots taken with headless Chromium (Playwright) at 390×844, 844×390 and 
 - Round 13: checked the new missions on the phone title screen (fit in both orientations). The coins/stars/streak/repair chips wrapped onto two lines on a portrait phone; they are on one row now at 390, 360 and 320 px.
 - Round 14: two new stickers (55): ✨ Stargazer for finishing a puzzle at night, 🧭 Day tripper for finishing all three stops of a Today's Trip.
 - Round 15: on a portrait phone the board sat right on the control panel, so a goal station in the bottom row touched it; a 12 px gap now keeps the near edge and its station clear.
+- Round 16: on the narrowest phones (≤360 px, e.g. 320×568) the Hint button wrapped onto a row of its own, so the panel took over half the screen; all six buttons now share one row and the board is bigger.
 
 ## Notes for Joe (roadmap work kept apart from this branch)
 This branch (`overnight-upgrade`) has Phase 1 of the roadmap (sticker book, Rush; PR #7) plus tonight's work. It does **not** have:
