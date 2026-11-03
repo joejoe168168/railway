@@ -116,6 +116,7 @@ Screenshots taken with headless Chromium (Playwright) at 390×844, 844×390 and 
 ### Round 6 (sixth night): Toy Town
 - Checked phone screenshots (levels 3, 47, 115 portrait/landscape) and draw calls: every board is ≤473 meshes on medium and ≤388 on low, so performance was already in budget.
 - New world 🧸 Toy Town, levels 121–130 (old levels 1–120 and all old Quick Play seeds checked unchanged; every new level and 300 random Toy Town puzzles have exactly one answer): a playroom with a mint play mat and a yellow toy-box border, block towers, teddy bears, spinning tops that twirl, balloons that float on their strings, paddling pools with a rubber duck going round, and pink play-dough tunnel hills topped with blocks. 5–6 pieces with a crossing and a tunnel, between Master and Ultimate in Today's Trip. In Quick Play, online rooms (server list and lobby), the world sticker (52 stickers), README. Also fixed: the world list had no colour for Blossom Garden (its level buttons fell back to the default) and no top-bar badge colour.
+- Round 7: checked Toy Town and Blossom Garden at sunset and night. Toy Town's bright yellow border turned heavy orange at sunset and olive at night; it is a paler butter yellow now. New: soap bubbles float up over Toy Town (one draw call, not on low quality, like the other weather).
 
 ## Notes for Joe (roadmap work kept apart from this branch)
 This branch (`overnight-upgrade`) has Phase 1 of the roadmap (sticker book, Rush; PR #7) plus tonight's work. It does **not** have:

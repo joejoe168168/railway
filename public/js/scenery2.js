@@ -626,8 +626,9 @@ const DRIFT = {
   leaves: { n: 36, color: '#ff9a3c', size: 1.25, fall: [0.45, 0.9], sway: 0.6, wind: 0.2, tex: () => leafTexture() },
   snow:   { n: 90, color: '#ffffff', size: 0.75, fall: [0.5, 0.9], sway: 0.2, wind: 0.05, tex: () => dotTexture() },
   embers: { n: 45, color: '#ff5a14', size: 0.6, fall: [-0.9, -0.5], sway: 0.3, wind: 0, tex: () => dotTexture(), glow: true },
+  soap:   { n: 28, color: '#f4fbff', size: 1.25, fall: [-0.45, -0.25], sway: 0.45, wind: 0.04, tex: () => bubbleTexture() }, // Toy Town: soap bubbles floating up
 };
-/** Petals, leaves, snowflakes (falling) or embers (rising) drifting about over the board. Returns animators. */
+/** Petals, leaves, snowflakes (falling) or embers and soap bubbles (rising) drifting about over the board. Returns animators. */
 export function drift(kind, root, rnd, R0, Q) {
   const D = DRIFT[kind];
   if (!D) return [];
