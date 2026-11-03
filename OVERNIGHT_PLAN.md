@@ -120,6 +120,7 @@ Screenshots taken with headless Chromium (Playwright) at 390×844, 844×390 and 
 - Round 8: with 13 worlds the Adventure screen on a phone was a whole screen of world cards, and the level buttons started below the bottom edge (976 px on an 844 px phone). On phones the worlds are now a sideways strip (the chosen world is wider, shows its description and stays in view), so the levels sit right under it; in landscape all ten levels are in one row. The whole screen fits at 390×844 and 844×390.
 - Round 9: tap a toy in Toy Town (teddy, spinning top, balloon) and it hops and spins with a squeaky boing; secret sticker 🧸 Big hug for tapping a teddy (53 stickers). Each tappable toy is merged inside itself, so Toy Town stays at ≤473 meshes on medium and ≤383 on low.
 - Round 10: How to play has a new card on tapping your train (horn) and the Toy Town toys. Checked the Garage on a phone with all three engines (fine).
+- Round 11: the 🚋 Tram pulled the steam train's coach and brown cargo wagon; it now has two matching tram sections (body colour, light stripe, window band, roof), like the Bullet train's matching coaches. Checked in the Garage and in a level (crash and win).
 
 ## Notes for Joe (roadmap work kept apart from this branch)
 This branch (`overnight-upgrade`) has Phase 1 of the roadmap (sticker book, Rush; PR #7) plus tonight's work. It does **not** have:

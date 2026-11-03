@@ -952,10 +952,25 @@ export function makeTrain(color, { ghost = false, skin = null, driver = false } 
     return car;
   };
 
+  // the tram's other sections, matching its engine (instead of the steam train's coach and cargo wagon)
+  const tramCar = () => {
+    const car = new THREE.Group(), cb = new THREE.Group();
+    car.add(cb);
+    part(new THREE.BoxGeometry(1.1, 0.14, 0.6), dark, 0, 0.3, 0, cb);
+    part(new RoundedBoxGeometry(1.14, 0.62, 0.7, 2, 0.1), body, 0, 0.68, 0, cb);
+    part(new THREE.BoxGeometry(1.16, 0.08, 0.72), m(light), 0, 0.5, 0, cb);
+    for (const x of [-0.33, 0, 0.33]) for (const z of [-0.352, 0.352]) part(new THREE.BoxGeometry(0.22, 0.2, 0.02), glass, x, 0.81, z, cb);
+    part(new RoundedBoxGeometry(1.0, 0.08, 0.62, 2, 0.03), m('#e9e6f2'), 0, 1.02, 0, cb);
+    addWheels(cb, [-0.32, 0.32], 0.13);
+    car.userData.body = cb;
+    return car;
+  };
+
   // passenger coach
-  const car1 = engine === 'bullet' ? sleekCar() : new THREE.Group();
+  const ownCars = engine === 'bullet' || engine === 'tram'; // these engines bring their own matching cars
+  const car1 = engine === 'bullet' ? sleekCar() : engine === 'tram' ? tramCar() : new THREE.Group();
   const c1b = new THREE.Group();
-  if (engine !== 'bullet') car1.add(c1b);
+  if (!ownCars) car1.add(c1b);
   part(new THREE.BoxGeometry(1.1, 0.12, 0.6), dark, 0, 0.28, 0, c1b);
   part(new THREE.BoxGeometry(1.02, 0.5, 0.66), paint.map ? body : m(light), 0, 0.6, 0, c1b);
   part(new THREE.BoxGeometry(1.04, 0.1, 0.68), body, 0, 0.42, 0, c1b);
@@ -965,17 +980,17 @@ export function makeTrain(color, { ghost = false, skin = null, driver = false } 
   roof.scale.set(0.42, 1, 1);
   part(new THREE.BoxGeometry(1.12, 0.05, 0.74), dark, 0, 0.85, 0, c1b); // eaves
   for (const x of [-0.3, 0, 0.3]) for (const z of [-0.335, 0.335]) part(new THREE.BoxGeometry(0.18, 0.18, 0.02), m('#bfe6ff', { emissive: '#ffe9a8', emissiveIntensity: 0.3 }), x, 0.66, z, c1b);
-  if (engine !== 'bullet') { addWheels(c1b, [-0.32, 0.32], 0.13); car1.userData.body = c1b; }
+  if (!ownCars) { addWheels(c1b, [-0.32, 0.32], 0.13); car1.userData.body = c1b; }
 
-  // cargo wagon with colourful boxes
-  const car2 = engine === 'bullet' ? sleekCar() : new THREE.Group();
+  // cargo wagon with colourful boxes (steam only)
+  const car2 = engine === 'bullet' ? sleekCar() : engine === 'tram' ? tramCar() : new THREE.Group();
   const c2b = new THREE.Group();
-  if (engine !== 'bullet') car2.add(c2b);
+  if (!ownCars) car2.add(c2b);
   part(new THREE.BoxGeometry(1.1, 0.12, 0.6), dark, 0, 0.28, 0, c2b);
   part(new THREE.BoxGeometry(1.0, 0.28, 0.64), m('#8b5a3c'), 0, 0.48, 0, c2b);
   const cargo = ['#ffd23f', '#3fa9e0', '#ff6b9a', '#6bd36b'];
   cargo.forEach((c, i) => part(new THREE.BoxGeometry(0.26, 0.24, 0.26), m(c), -0.3 + (i % 2) * 0.32 + (i > 1 ? 0.28 : 0), 0.74, (i % 2 ? 0.12 : -0.12), c2b).rotation.y = i * 0.4);
-  if (engine !== 'bullet') { addWheels(c2b, [-0.32, 0.32], 0.13); car2.userData.body = c2b; }
+  if (!ownCars) { addWheels(c2b, [-0.32, 0.32], 0.13); car2.userData.body = c2b; }
 
   const group = new THREE.Group();
   group.add(loco, car1, car2);
