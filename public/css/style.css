@@ -609,3 +609,18 @@ body.land-short #opponents { right: auto; left: calc(10px + env(safe-area-inset-
 /* Super mode: while the "👀 3" countdown shows under the top bar, pop-ups sit below it (the level pop-up hid it) */
 body.solo:not(.menu-open):has(.dimmer .peek:not(:empty)) #toast { top: calc(124px + env(safe-area-inset-top)); }
 body.solo.land-short:has(.dimmer .peek:not(:empty)) #toast { top: calc(110px + env(safe-area-inset-top)); }
+/* phones: 13 worlds as a sideways strip, so the level buttons sit right under them instead of a screen further down */
+@media (max-width: 640px), (orientation: landscape) and (max-height: 560px) {
+  .worlds { display: flex; overflow-x: auto; overflow-y: hidden; gap: 8px; padding: 2px 2px 8px; margin: 6px 0 10px; scroll-snap-type: x proximity; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .worlds::-webkit-scrollbar { display: none; }
+  .world { flex: 0 0 92px; scroll-snap-align: center; padding: 8px 4px; }
+  .world.on { flex-basis: 140px; }
+  .world b { font-size: 14px; }
+  .world i { font-size: 26px; }
+  .world small { font-size: 11px; }
+  .world:not(.on) .wb { display: none; }
+}
+@media (orientation: landscape) and (max-height: 560px) {
+  .level-grid { grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 6px; }
+  .lvl { font-size: 20px; border-radius: 12px; }
+}

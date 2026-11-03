@@ -1129,9 +1129,12 @@ function renderLevels() {
   const wc = ['#2fb36b', '#ff8a2a', '#2f7fe0', '#c2408a', '#6f7b88', '#c8361f', '#3a6fd8', '#4f8a5b', '#ff4f9a', '#0f8fb8', '#5b4aa8', '#e0567f', '#7b5cf0'];
   $('#worlds').innerHTML = WORLDS.map((w, i) => {
     const got = Array.from({ length: LEVELS_PER_WORLD }, (_, k) => save.stars[i * LEVELS_PER_WORLD + k + 1] || 0).reduce((a, b) => a + b, 0);
-    return `<button class="world ${i === worldTab ? 'on' : ''}" data-w="${i}" style="--wc:${wc[i]}"><i>${w.icon}</i><b>${w.name}</b><small>${w.blurb} · ★${got}</small></button>`;
+    return `<button class="world ${i === worldTab ? 'on' : ''}" data-w="${i}" style="--wc:${wc[i]}"><i>${w.icon}</i><b>${w.name}</b><small><span class="wb">${w.blurb} · </span>★${got}</small></button>`;
   }).join('');
   $$('#worlds .world').forEach((b) => b.addEventListener('click', () => { sfx.click(); worldTab = Number(b.dataset.w); renderLevels(); }));
+  // on phones the worlds are a sideways strip: keep the chosen one in view
+  const on = $('#worlds .world.on');
+  if (on && $('#worlds').scrollWidth > $('#worlds').clientWidth) $('#worlds').scrollLeft = on.offsetLeft - ($('#worlds').clientWidth - on.offsetWidth) / 2;
   let html = '';
   for (let k = 1; k <= LEVELS_PER_WORLD; k++) {
     const n = worldTab * LEVELS_PER_WORLD + k;
