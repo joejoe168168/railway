@@ -263,7 +263,7 @@ function layout() {
         st.width = W < 640 ? avail + 'px' : 'auto';
         st.maxWidth = avail + 'px';
         st.bottom = (10 + safe.bottom) + 'px';
-        m.bottom = panel.offsetHeight + 16 + safe.bottom;
+        m.bottom = panel.offsetHeight + 28 + safe.bottom; // a little gap so a station on the near edge clears the panel
         m.top = topBarH;
       } else {
         const edgeL = v.rect.x === 0 ? safe.left : 0, edgeR = v.rect.x + v.rect.w >= W - 1 ? safe.right : 0;
