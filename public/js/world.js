@@ -277,6 +277,7 @@ export class Board {
       obj.position.set(p.x + (big ? 0 : s.ox * CELL * 0.5), 0, p.z + (big ? 0 : s.oz * CELL * 0.5));
       obj.rotation.y = s.kind === 'house' || s.kind === 'windmill' ? Math.round(s.rot / (Math.PI / 2)) * (Math.PI / 2) * 0.25 : s.rot;
       obj.scale.setScalar((big ? 1.05 : s.scale) * 1.15);
+      if (POKEABLE.has(s.kind)) (this.pokeables || (this.pokeables = [])).push(obj); // tap a toy and it reacts
       // frozen ponds in the snow, lava pools at the volcano, pink syrup in Candy Land (they were all blue water)
       if (obj.userData.water && Q.water) obj.userData.water.material = waterMaterial(T.water || POND_STYLE[L.theme] || 'water');
       if (Q.outlines && Q.name === 'high' && s.kind !== 'flowers') addOutlines(obj);
@@ -291,7 +292,8 @@ export class Board {
       if (obj.userData.bob) { const k = obj.userData.bob; this.animators.push((t) => { obj.position.y = Math.abs(Math.sin(t * 2.2 * k + s.y)) * 0.05; obj.rotation.y = s.rot + Math.sin(t * 0.4 * k) * 0.6; }); }
       // a glow only changes its (shared) material, so a glowing crystal can still be merged
       const moves = obj.userData.sway || obj.userData.spin || obj.userData.bob || (extra && !obj.userData.glow);
-      if (!moves) still.push(obj); // a pond's water is skipped by the merge and stays its own mesh
+      if (POKEABLE.has(s.kind) && !moves) mergeStill([obj.children[0]], obj.children[0]); // a tappable toy hops as one piece
+      else if (!moves) still.push(obj); // a pond's water is skipped by the merge and stays its own mesh
       // sways or bobs as one piece, or a pond (its water stays its own mesh): merge inside it
       else if (!obj.userData.spin && !extra) mergeStill([obj], obj);
       // a windmill: the tower is merged, and the turning sails are merged inside their hub
@@ -819,6 +821,20 @@ export class Board {
     return ray.intersectObject(this.train.group, true).length > 0;
   }
 
+  /** Tap on a toy (Toy Town): it hops and spins. Returns the toy's kind, or null. */
+  poke(ndcX, ndcY) {
+    if (!this.pokeables?.length) return null;
+    const ray = this._ray || (this._ray = new THREE.Raycaster());
+    ray.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.camera);
+    const hit = ray.intersectObjects(this.pokeables, true)[0];
+    if (!hit) return null;
+    let obj = hit.object;
+    while (obj && !this.pokeables.includes(obj)) obj = obj.parent;
+    if (!obj || this.poked) return null; // one toy at a time
+    this.poked = { obj, at: this.time };
+    return obj.name;
+  }
+
   /** Toot! The engine hops, puffs a big cloud of steam (or sparkles, if electric) and the passengers wave. */
   toot() {
     if (this.time - (this.tootAt ?? -9) < 0.7) return false;
@@ -939,6 +955,12 @@ export class Board {
       if (t > this.traps.until) { this.root.remove(this.traps.group); this.traps = null; }
     }
     for (const a of this.animators) a(t, dt);
+    if (this.poked) {
+      // a poked toy hops and does a little spin (on its inner part, which no animator touches)
+      const { obj, at } = this.poked, inner = obj.children[0], k = (t - at) / 0.6;
+      if (k < 1) { inner.position.y = Math.sin(k * Math.PI) * 0.45; inner.rotation.y = k * Math.PI * 2; }
+      else { inner.position.y = 0; inner.rotation.y = 0; this.poked = null; }
+    }
     for (const run of this.runs) this.updateRun(run, dt);
     this.runs = this.runs.filter((r) => !r.dead);
 
@@ -1143,6 +1165,9 @@ function mulberry(a) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
+
+// Toy Town toys you can tap (their model is a wrapper with one inner part, see scenery2.js `bigger`)
+const POKEABLE = new Set(['teddy', 'spinTop', 'balloon']);
 
 /**
  * Draw calls are what slow phones down: merge the meshes of scenery that never moves into one

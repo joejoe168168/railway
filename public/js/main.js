@@ -1548,6 +1548,11 @@ canvas.addEventListener('pointerup', (e) => {
   if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 10 || drag.moved > 14) return;
   const v = viewAt(e.clientX, e.clientY);
   if (!v) return;
+  // tap a toy in Toy Town: it hops and squeaks
+  if (gapAt(cellAt(v, e.clientX, e.clientY)) < 0) {
+    const toy = v.board.poke(...ndcIn(v, e.clientX, e.clientY));
+    if (toy) { sfx.boing(); noteEvent('poke', { kind: toy }); return; }
+  }
   // tap your train (not a gap) to toot its horn
   if (gapAt(cellAt(v, e.clientX, e.clientY)) < 0 && v.board.hitTrain(...ndcIn(v, e.clientX, e.clientY))) {
     if (v.board.toot()) { horn(v.player?.skin?.engine); noteEvent('toot'); }
