@@ -624,3 +624,6 @@ body.solo.land-short:has(.dimmer .peek:not(:empty)) #toast { top: calc(110px + e
   .level-grid { grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 6px; }
   .lvl { font-size: 20px; border-radius: 12px; }
 }
+/* phones: coins, stars, streak and repair chips on one line */
+@media (max-width: 480px) { .wallet { gap: 5px; } .wallet span { padding: 4px 8px; font-size: 13.5px; white-space: nowrap; } }
+@media (max-width: 360px) { .wallet span { padding: 3px 6px; font-size: 12px; } }
