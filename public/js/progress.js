@@ -59,7 +59,7 @@ export const GADGETS = [
 export const GADGET_PACK = 3;
 
 // Daily missions: 3 a day from this list. `ev` is the event that counts, `test` filters it.
-// A win event: { stars, hints, crashes, gaps, time, tunnels, cross, traps, superSec, daily }.
+// A win event: { stars, hints, crashes, gaps, time, tunnels, cross, traps, superSec, daily, frozen, quick, night, trip }.
 export const MISSIONS = [
   { id: 'win3', text: 'Finish 3 levels', goal: 3, ev: 'win' },
   { id: 'stars2', text: 'Get ★★★ on 2 levels', goal: 2, ev: 'win', test: (e) => e.stars === 3 },
@@ -74,6 +74,9 @@ export const MISSIONS = [
   { id: 'gadget2', text: 'Use 2 gadgets', goal: 2, ev: 'gadget' },
   { id: 'voice10', text: 'Place 10 pieces by voice 🎤', goal: 10, ev: 'voice' },
   { id: 'rush5', text: 'Solve 5 puzzles in one Rush ⏱️', goal: 1, ev: 'rush', test: (e) => e.solved >= 5 },
+  { id: 'toot3', text: "Toot your train's horn 3 times 📯", goal: 3, ev: 'toot' },
+  { id: 'night1', text: 'Finish a puzzle under the stars ✨', goal: 1, ev: 'win', test: (e) => e.night },
+  { id: 'trip1', text: "Finish a Today's Trip stop 🧭", goal: 1, ev: 'win', test: (e) => e.trip },
 ];
 export const MISSION_COINS = 20;
 export const MISSION_BONUS = 50; // for finishing all three

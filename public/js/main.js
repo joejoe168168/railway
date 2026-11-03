@@ -893,7 +893,7 @@ function singleResult(p) {
   save.coins += coins;
   const t = g.traits;
   const win = { stars, hints: p.hints, crashes: p.crashes, gaps: g.level.gapCount, time, tunnels: t.tunnels, cross: t.cross, traps: t.rocks, superSec: g.superSec, daily: !!g.daily,
-    frozen: p.frozenAtArrival, quick: !n && !g.daily ? g.difficulty : null };
+    frozen: p.frozenAtArrival, quick: !n && !g.daily ? g.difficulty : null, night: g.level.params?.tod === 'night', trip: g.trip !== null && g.trip !== undefined };
   const done = missionEvent(save, 'win', win);
   const got = stickerEvent(save, 'win', win);
   persist();

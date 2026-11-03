@@ -121,6 +121,7 @@ Screenshots taken with headless Chromium (Playwright) at 390×844, 844×390 and 
 - Round 9: tap a toy in Toy Town (teddy, spinning top, balloon) and it hops and spins with a squeaky boing; secret sticker 🧸 Big hug for tapping a teddy (53 stickers). Each tappable toy is merged inside itself, so Toy Town stays at ≤473 meshes on medium and ≤383 on low.
 - Round 10: How to play has a new card on tapping your train (horn) and the Toy Town toys. Checked the Garage on a phone with all three engines (fine).
 - Round 11: the 🚋 Tram pulled the steam train's coach and brown cargo wagon; it now has two matching tram sections (body colour, light stripe, window band, roof), like the Bullet train's matching coaches. Checked in the Garage and in a level (crash and win).
+- Round 12: three new daily missions (16 in the pool): toot your train's horn 3 times, finish a puzzle under the stars (a night puzzle), finish a Today's Trip stop. The win event now says whether the puzzle was at night and part of the Trip.
 
 ## Notes for Joe (roadmap work kept apart from this branch)
 This branch (`overnight-upgrade`) has Phase 1 of the roadmap (sticker book, Rush; PR #7) plus tonight's work. It does **not** have:
