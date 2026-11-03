@@ -222,6 +222,8 @@ export const STICKER_GROUPS = [
     { id: 'brain', icon: '🧠', name: 'Brain power', how: 'Finish a level with 5+ pieces, no crash and no hint', test: (e) => e.gaps >= 5 && !e.crashes && !e.hints },
     { id: 'six', icon: '🧩', name: 'Big puzzle', how: 'Finish a level with 6 missing pieces', test: (e) => e.gaps >= 6 },
     { id: 'night', icon: '🌙', name: 'Night driver', how: 'Finish a level in Super mode', test: (e) => e.superSec > 0 },
+    { id: 'stargazer', icon: '✨', name: 'Stargazer', how: 'Finish a puzzle at night', test: (e) => e.night },
+    { id: 'tripper', icon: '🧭', name: 'Day tripper', how: "Finish all three stops of a Today's Trip", check: (s) => !!s.trip?.bonus },
     { id: 'owl', icon: '🦉', name: 'Owl eyes', how: 'Finish a level with 4+ pieces in 3-second Super mode', test: (e) => e.superSec === 3 && e.gaps >= 4 },
     { id: 'tunnel', icon: '⛰️', name: 'Through the hill', how: 'Finish a level with tunnels', test: (e) => e.tunnels },
     { id: 'cross', icon: '🚦', name: 'Crossing guard', how: 'Finish a level with crossings', test: (e) => e.cross },

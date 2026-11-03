@@ -123,6 +123,7 @@ Screenshots taken with headless Chromium (Playwright) at 390×844, 844×390 and 
 - Round 11: the 🚋 Tram pulled the steam train's coach and brown cargo wagon; it now has two matching tram sections (body colour, light stripe, window band, roof), like the Bullet train's matching coaches. Checked in the Garage and in a level (crash and win).
 - Round 12: three new daily missions (16 in the pool): toot your train's horn 3 times, finish a puzzle under the stars (a night puzzle), finish a Today's Trip stop. The win event now says whether the puzzle was at night and part of the Trip.
 - Round 13: checked the new missions on the phone title screen (fit in both orientations). The coins/stars/streak/repair chips wrapped onto two lines on a portrait phone; they are on one row now at 390, 360 and 320 px.
+- Round 14: two new stickers (55): ✨ Stargazer for finishing a puzzle at night, 🧭 Day tripper for finishing all three stops of a Today's Trip.
 
 ## Notes for Joe (roadmap work kept apart from this branch)
 This branch (`overnight-upgrade`) has Phase 1 of the roadmap (sticker book, Rush; PR #7) plus tonight's work. It does **not** have:

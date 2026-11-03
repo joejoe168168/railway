@@ -72,7 +72,7 @@ Rush has a mission too: *Solve 5 puzzles in one Rush*.
 
 ### 🏅 Sticker book
 
-53 stickers to collect, in six groups: Driving (a perfect run, under 15 seconds, Super mode…), Oops (your first crash, hitting a stone…), one for finishing each world, Collecting (stars, streaks, coins, the garage and its engines), Gadgets & voice, and Races & Rush. Each sticker gives 🪙 10. Five are secret and show as ❓ until you find them. Stickers you already earned before the book existed (finished worlds, streaks, a full Turbo) are handed out the first time you open the new version.
+55 stickers to collect, in six groups: Driving (a perfect run, under 15 seconds, Super mode…), Oops (your first crash, hitting a stone…), one for finishing each world, Collecting (stars, streaks, coins, the garage and its engines), Gadgets & voice, and Races & Rush. Each sticker gives 🪙 10. Five are secret and show as ❓ until you find them. Stickers you already earned before the book existed (finished worlds, streaks, a full Turbo) are handed out the first time you open the new version.
 
 ### 🏆 Rankings
 
