@@ -65,6 +65,8 @@ export const sfx = {
   click: () => tone(880, 0.06, { type: 'triangle', vol: 0.15 }),
   place: () => { tone(220, 0.12, { type: 'triangle', vol: 0.3, slide: -80 }); noise(0.08, { vol: 0.2, freq: 2500 }); tone(660, 0.1, { type: 'sine', vol: 0.12, at: 0.05 }); },
   undo: () => tone(500, 0.12, { type: 'triangle', vol: 0.18, slide: -250 }),
+  // a poked toy: a squeaky boing
+  boing: () => { tone(260, 0.18, { type: 'sine', vol: 0.22, slide: 520 }); tone(520, 0.14, { type: 'triangle', vol: 0.08, slide: -200, at: 0.12 }); },
   error: () => { tone(180, 0.2, { type: 'square', vol: 0.12 }); tone(140, 0.25, { type: 'square', vol: 0.1, at: 0.12 }); },
   chuff: () => noise(0.12, { vol: 0.14, freq: 700, q: 0.6 }),
   whistle: () => {
@@ -89,4 +91,10 @@ export const sfx = {
   ding: () => { tone(1320, 0.15, { type: 'sine', vol: 0.12 }); tone(1760, 0.2, { type: 'sine', vol: 0.08, at: 0.06 }); },
   roundWin: () => [392, 523, 659, 784].forEach((f, i) => tone(f, 0.2, { type: 'square', vol: 0.08, at: i * 0.09 })),
   tick: () => tone(1000, 0.04, { type: 'square', vol: 0.06 }),
+  // a tram's bell: ding ding!
+  bell: () => { for (const at of [0, 0.22]) { tone(1568, 0.35, { type: 'triangle', vol: 0.2, at }); tone(2350, 0.25, { type: 'sine', vol: 0.06, at }); } },
+  // a bullet train's station chime
+  chime: () => [659, 523, 392, 523].forEach((f, i) => tone(f, 0.3, { type: 'sine', vol: 0.16, at: i * 0.17 })),
 };
+/** Toot the horn of an engine shape (steam whistle, tram bell, bullet-train chime). */
+export const horn = (engine) => (engine === 'tram' ? sfx.bell() : engine === 'bullet' ? sfx.chime() : sfx.whistle());

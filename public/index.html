@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>Rail Quest</title>
   <meta name="description" content="Fix the missing railway pieces and steer the train to the station — by tapping, keys or your voice.">
   <link rel="manifest" href="manifest.webmanifest">
@@ -50,29 +50,60 @@
 
   <div id="toast"></div>
 
+  <!-- picture-only coach for children who can't read yet: a hand that shows what to do -->
+  <div id="coach" hidden aria-hidden="true">
+    <div class="coach-ring"></div>
+    <svg class="coach-hand" viewBox="0 0 64 84" width="64" height="84">
+      <g stroke="#4a2f22" stroke-width="7" stroke-linejoin="round" fill="#4a2f22">
+        <rect x="23" y="4" width="15" height="42" rx="7.5"/>
+        <rect x="13" y="34" width="40" height="40" rx="14"/>
+        <ellipse cx="13" cy="50" rx="7" ry="11" transform="rotate(-25 13 50)"/>
+      </g>
+      <g fill="#ffd9b8">
+        <rect x="23" y="4" width="15" height="42" rx="7.5"/>
+        <rect x="13" y="34" width="40" height="40" rx="14"/>
+        <ellipse cx="13" cy="50" rx="7" ry="11" transform="rotate(-25 13 50)"/>
+        <rect x="16" y="66" width="34" height="14" rx="5" fill="#6fc3ff" stroke="#4a2f22" stroke-width="3.5"/>
+      </g>
+      <g stroke="#e8b48f" stroke-width="2.5" stroke-linecap="round" fill="none">
+        <path d="M38 44v10M45 46v9"/>
+        <path d="M26.5 10h8" stroke="#fff3e6" stroke-width="3"/>
+      </g>
+    </svg>
+  </div>
+
   <!-- ============ TITLE ============ -->
   <section class="screen" id="scr-title">
     <div class="card title-card">
-      <div class="logo">
-        <span class="logo-train">🚂</span>
-        <h1>Rail<span>Quest</span></h1>
+      <div class="tc-left">
+        <div class="logo">
+          <span class="logo-train">🚂</span>
+          <h1>Rail<span>Quest</span></h1>
+        </div>
+        <p class="tagline">Fix the missing tracks and steer the train home!</p>
+        <div class="wallet" id="wallet"></div>
+        <div class="missions" id="missions"></div>
       </div>
-      <p class="tagline">Fix the missing tracks and steer the train home!</p>
-      <div class="wallet" id="wallet"></div>
-      <div class="missions" id="missions"></div>
-      <div class="menu-grid">
-        <button class="big-btn c-green" data-go="levels"><span>🗺️</span>Adventure<small>90 levels</small></button>
-        <button class="big-btn c-orange" data-go="quick"><span>🎲</span>Quick Play<small>Random puzzle</small></button>
-        <button class="big-btn c-blue" data-go="local"><span>👥</span>Same Computer<small>2–3 players</small></button>
-        <button class="big-btn c-purple" data-go="online"><span>🌐</span>Online<small>Play with friends</small></button>
-        <button class="big-btn c-red" id="btn-daily"><span>📅</span>Daily Challenge<small id="daily-sub">New puzzle every day</small></button>
-        <button class="big-btn c-teal" data-go="garage"><span>🎨</span>Garage<small>Paint · patterns · add-ons</small></button>
-      </div>
-      <div class="menu-row">
-        <button class="pill" data-go="ranks">🏆 Rankings</button>
-        <button class="pill" data-go="help">❓ How to play</button>
-        <button class="pill" data-go="settings">⚙️ Settings</button>
-        <button class="pill" id="btn-install" hidden>📲 Add to Home Screen</button>
+      <div class="tc-right">
+        <div class="hero-row">
+          <button class="big-btn hero" id="btn-play" aria-label="Play"><span>▶</span><span class="hero-txt">Play<small id="play-sub">Level 1</small></span><span>🚂</span></button>
+          <button class="big-btn trip" id="btn-trip" aria-label="Today's Trip"><span>🧭</span><span class="hero-txt">Today's Trip<small id="trip-sub">3 new puzzles</small></span><span class="trip-dots" id="trip-dots"></span></button>
+        </div>
+        <div class="menu-grid">
+          <button class="big-btn c-green" data-go="levels"><span>🗺️</span>Adventure<small id="adv-sub">130 levels</small></button>
+          <button class="big-btn c-orange" data-go="quick"><span>🎲</span>Quick Play<small>Random puzzle · ⏱️ Rush</small></button>
+          <button class="big-btn c-blue" data-go="local"><span>👥</span>Same Computer<small>2–3 players</small></button>
+          <button class="big-btn c-purple" data-go="online"><span>🌐</span>Online<small>Play with friends</small></button>
+          <button class="big-btn c-red" id="btn-daily"><span>📅</span>Daily Challenge<small id="daily-sub">New puzzle every day</small></button>
+          <button class="big-btn c-teal" data-go="garage"><span>🎨</span>Garage<small>Engines · paint · add-ons</small></button>
+        </div>
+        <div class="menu-row">
+          <button class="pill" data-go="stickers">🏅 Stickers <b id="sticker-count"></b></button>
+          <button class="pill" data-go="ranks">🏆 Rankings</button>
+          <button class="pill" data-go="help">❓ How to play</button>
+          <button class="pill" data-go="settings">⚙️ Settings</button>
+          <button class="pill" id="btn-install" hidden>📲 Add to Home Screen</button>
+        </div>
       </div>
     </div>
   </section>
@@ -91,7 +122,8 @@
   <section class="screen" id="scr-quick" hidden>
     <div class="card">
       <div class="card-head"><button class="back" data-go="title">←</button><h2>Quick Play</h2></div>
-      <p class="muted">Pick how many pieces are missing.</p>
+      <button class="big-btn c-red rush-btn" id="btn-rush"><span>⏱️</span>Rush<small id="rush-sub">2 minutes · how many can you solve?</small></button>
+      <p class="muted">Or pick how many pieces are missing.</p>
       <div class="diff-grid">
         <button class="diff-btn d-easy" data-diff="easy"><b>Easy</b><span>1 missing piece</span><i>🌳</i></button>
         <button class="diff-btn d-moderate" data-diff="moderate"><b>Moderate</b><span>2 missing pieces</span><i>🍁</i></button>
@@ -101,6 +133,10 @@
         <button class="diff-btn d-master" data-diff="master"><b>Master</b><span>5–6 pieces · long lures</span><i>🌋</i></button>
         <button class="diff-btn d-junction" data-diff="junction"><b>Junction</b><span>3–4 pieces · crossings</span><i>🏙️</i></button>
         <button class="diff-btn d-tunnel" data-diff="tunnel"><b>Tunnels</b><span>4 pieces · hidden track</span><i>⛰️</i></button>
+        <button class="diff-btn d-reef" data-diff="reef"><b>Reef</b><span>3–4 pieces · under the sea</span><i>🐠</i></button>
+        <button class="diff-btn d-space" data-diff="space"><b>Space</b><span>4–5 pieces · on the moon</span><i>🚀</i></button>
+        <button class="diff-btn d-garden" data-diff="garden"><b>Garden</b><span>4–5 pieces · blossoms</span><i>🌸</i></button>
+        <button class="diff-btn d-toy" data-diff="toy"><b>Toy Town</b><span>5–6 pieces · playroom</span><i>🧸</i></button>
         <button class="diff-btn d-ultimate" data-diff="ultimate"><b>Ultimate</b><span>5–6 pieces · everything</span><i>🍭</i></button>
       </div>
       <div class="super-row"><span>🌙 <b>Super mode</b> <small>the map goes dark — remember the track!</small></span><div class="seg super-seg"><button data-sec="0">Off</button><button data-sec="5">5 s</button><button data-sec="3">3 s</button></div></div>
@@ -128,6 +164,10 @@
             <option value="master">Master · 5–6 missing</option>
             <option value="junction">Junction · crossings</option>
             <option value="tunnel">Tunnels · hidden track</option>
+            <option value="reef">Reef · under the sea</option>
+            <option value="space">Space · on the moon</option>
+            <option value="garden">Garden · blossoms</option>
+            <option value="toy">Toy Town · playroom</option>
             <option value="ultimate">Ultimate · everything</option>
           </select>
         </label>
@@ -178,6 +218,10 @@
             <option value="master">Master · 5–6 missing</option>
             <option value="junction">Junction · crossings</option>
             <option value="tunnel">Tunnels · hidden track</option>
+            <option value="reef">Reef · under the sea</option>
+            <option value="space">Space · on the moon</option>
+            <option value="garden">Garden · blossoms</option>
+            <option value="toy">Toy Town · playroom</option>
             <option value="ultimate">Ultimate · everything</option>
           </select>
         </label>
@@ -209,6 +253,7 @@
       <label class="toggle"><input type="checkbox" id="set-autogo"> <span>Start the train automatically when the track is finished</span></label>
       <label class="toggle"><input type="checkbox" id="set-cross"> <span>Show ✖ before the train runs (easier: you see a wrong piece without crashing)</span></label>
       <label class="toggle"><input type="checkbox" id="set-sound"> <span>Sound effects</span></label>
+      <label class="field">Graphics <select id="set-gfx"><option value="auto">Auto (best for this device)</option><option value="high">High ✨</option><option value="medium">Medium</option><option value="low">Low (fastest)</option></select> <small class="muted" id="set-gfx-now"></small></label>
       <label class="toggle"><input type="checkbox" id="set-unlock"> <span>Unlock all levels</span></label>
       <button class="pill danger" id="set-reset">Reset progress</button>
     </div>
@@ -221,6 +266,8 @@
       <div class="garage">
         <div class="garage-view"><canvas id="garage-canvas"></canvas><div class="cond" id="garage-cond"></div></div>
         <div class="garage-shop">
+          <h3>🚂 Engine</h3>
+          <div class="patterns" id="g-engines"></div>
           <h3>🎨 Paint</h3>
           <div class="swatches" id="g-paints"></div>
           <h3>✨ Pattern</h3>
@@ -239,9 +286,18 @@
     <div class="card">
       <div class="card-head"><button class="back" data-go="title">←</button><h2>Rankings</h2></div>
       <label class="field">Your name on the board <input id="rank-name" maxlength="16" placeholder="Engineer"></label>
-      <div class="seg" id="rank-tabs"><button data-b="game" class="on">Whole game</button><button data-b="daily">Today</button><button data-b="level">Level</button></div>
+      <div class="seg" id="rank-tabs"><button data-b="game" class="on">Whole game</button><button data-b="daily">Today</button><button data-b="level">Level</button><button data-b="rush">⏱️ Rush</button></div>
       <label class="field" id="rank-level-row" hidden>Level <select id="rank-level"></select></label>
       <div id="rank-list"></div>
+    </div>
+  </section>
+
+  <!-- ============ STICKER BOOK ============ -->
+  <section class="screen" id="scr-stickers" hidden>
+    <div class="card wide">
+      <div class="card-head"><button class="back" data-go="title">←</button><h2>Sticker book</h2><span class="total-stars" id="sticker-total">🏅 0</span></div>
+      <p class="muted">Each sticker gives 🪙 10. Some are secret: you'll know them when you find them!</p>
+      <div id="sticker-book"></div>
     </div>
   </section>
 
@@ -256,14 +312,18 @@
         <div><h3>⭐ Stars</h3><p>Finish within the <b>★★★ time</b> shown at the top for 3 stars, or the ★★ time for 2. Each crash or hint also costs a star. Stars and wins give you 🪙 coins.</p></div>
         <div><h3>🪨 Tricks</h3><p>Some sidings look like the real line but end at a <b>stone</b> on the rails. Follow the track all the way to 🏁 before you choose!</p></div>
         <div><h3>🚦 Crossings &amp; ⛰️ tunnels</h3><p>Where two tracks <b>cross</b>, the train always goes straight across. Track can hide inside <b>hills</b>: a hill with two openings goes through, a hill with only one opening is a dead end.</p></div>
-        <div><h3>🧰 Gadgets</h3><p>Tap a gadget on your belt (top of the control panel), press <kbd>1</kbd>–<kbd>4</kbd>, or say its name: 🔭 <i>“periscope”</i> peeks at a dark map, 🕶️ <i>“x-ray”</i> sees inside hills, 📡 <i>“detector”</i> shows dead-end sidings, ⏸️ <i>“freeze”</i> stops the clock. ⏪ <b>Rewind</b> appears after a crash and keeps your right pieces.</p></div>
+        <div><h3>🧰 Gadgets</h3><p>Tap a gadget on your belt (top of the control panel), press <kbd>1</kbd>–<kbd>4</kbd>, or say its name: 🔭 <i>“periscope”</i> peeks at a dark map, 🕶️ <i>“x-ray”</i> sees inside hills, 📡 <i>“detector”</i> shows dead-end sidings, 🧊 <i>“freeze”</i> stops the clock. ⏪ <b>Rewind</b> appears after a crash and keeps your right pieces.</p></div>
         <div><h3>🎯 Daily missions</h3><p>Three small goals every day on the title screen. Each one gives 🪙 coins and a free gadget; finish all three for a bonus. You can swap one mission a day with ↻.</p></div>
+        <div><h3>⏱️ Rush</h3><p>In Quick Play: two minutes to solve as many puzzles as you can, and they get harder as you go. The clock stops while your train drives. A crash costs 5 seconds and a hint 10. Beat your friends on the Rush ranking!</p></div>
+        <div><h3>🏅 Stickers</h3><p>45 stickers to collect in the Sticker book, for things like a perfect run, finishing a world, or even your first crash. Each one gives 🪙 coins, and a few are secret.</p></div>
         <div><h3>🌙 Super mode</h3><p>The map goes dark after 5 or 3 seconds. Remember the track and place the pieces from memory. After a crash, you get another look.</p></div>
-        <div><h3>🔧 Garage &amp; repairs</h3><p>Spend coins on paint, patterns and add-ons like the ⚡ Turbo engine. Every crash damages your train; when it's broken, fix it with a quick repair job or 🪙.</p></div>
+        <div><h3>🔧 Garage &amp; repairs</h3><p>Spend coins on a new engine (🚋 Tram, or earn the 🚄 Bullet train), paint, patterns and add-ons like the ⚡ Turbo engine. Every crash damages your train; when it's broken, fix it with a quick repair job or 🪙.</p></div>
         <div><h3>📅 Every day</h3><p>Check in daily for coins (7 days in a row earns the 🌈 Rainbow pattern), and race everyone on the same <b>Daily Challenge</b> puzzle.</p></div>
         <div><h3>📲 On a phone</h3><p>Tap <b>Add to Home Screen</b> on the title screen (iPhone: Share ⬆️ → “Add to Home Screen”). Rail Quest then opens full screen like an app and works without internet.</p></div>
         <div><h3>⌨️ Keys</h3><p><kbd>↑</kbd>/<kbd>W</kbd> straight · <kbd>←</kbd>/<kbd>A</kbd> left · <kbd>→</kbd>/<kbd>D</kbd> right<br><kbd>↓</kbd>/<kbd>S</kbd> undo · <kbd>Enter</kbd>/<kbd>Space</kbd> go<br><kbd>H</kbd> hint · <kbd>C</kbd> clear · <kbd>M</kbd> mic · <kbd>Esc</kbd> menu</p></div>
-        <div><h3>🖱️ Tap</h3><p>Use the big ↰ ⬆ ↱ buttons, or tap a placed piece on the board to change it. Drag to look around, scroll to zoom.</p></div>
+        <div><h3>👆 Tap or swipe</h3><p>Use the big ↰ ⬆ ↱ buttons, or tap a placed piece on the board to change it. Or <b>swipe</b>: press on the glowing gap and drag towards the tile the track should go to. Drag to look around, pinch or scroll to zoom.</p></div>
+        <div><h3>📯 Toot toot!</h3><p>Tap your train to sound its horn: the steam engine whistles and puffs, the 🚋 Tram rings its bell and the 🚄 Bullet train chimes. In 🧸 Toy Town, tap a teddy, a spinning top or a balloon and watch it hop.</p></div>
+        <div><h3>🧭 Today's Trip</h3><p>Three new puzzles every day, picked for how well you play, in three different worlds: by day, at sunset and at night. Finish all three for a 🪙 40 bonus.</p></div>
         <div><h3>👥 Together</h3><p><b>Same computer:</b> P1 uses <kbd>W A S D</kbd> + <kbd>Space</kbd>, P2 uses arrows + <kbd>Enter</kbd>, P3 uses <kbd>I J K L</kbd> + <kbd>O</kbd>. Gamepads work too. <b>Online:</b> create a room and share the 4‑letter code.</p></div>
       </div>
     </div>

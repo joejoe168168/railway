@@ -85,7 +85,7 @@ export function createRooms() {
       }
       case 'settings':
         if (!isHost || room.state === 'playing') break;
-        if (['easy', 'moderate', 'hard', 'expert', 'tricky', 'master', 'junction', 'tunnel', 'ultimate'].includes(m.difficulty)) room.difficulty = m.difficulty;
+        if (['easy', 'moderate', 'hard', 'expert', 'tricky', 'master', 'junction', 'tunnel', 'reef', 'space', 'garden', 'toy', 'ultimate'].includes(m.difficulty)) room.difficulty = m.difficulty;
         if ([0, 3, 5].includes(m.superSec)) room.superSec = m.superSec;
         if ([3, 5, 7, 10].includes(m.rounds)) room.rounds = m.rounds;
         broadcast(room, roomState(room));

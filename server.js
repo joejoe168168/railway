@@ -17,7 +17,7 @@ const MIME = {
 };
 
 // ---------------- leaderboards (logic in scores.js), saved to data/scores.json ----------------
-const SCORES_FILE = join(ROOT, 'data', 'scores.json');
+const SCORES_FILE = process.env.SCORES_FILE || join(ROOT, 'data', 'scores.json');
 const scoreData = await readFile(SCORES_FILE, 'utf8').then(JSON.parse).catch(() => ({}));
 let saveTimer = null;
 const scores = createScores({

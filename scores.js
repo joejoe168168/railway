@@ -2,11 +2,13 @@
 // store: { get(key) -> Promise<value>, put(key, value) -> Promise }.
 //
 // Boards: "L<n>" = Adventure level n, "D<yyyy-mm-dd>" = daily challenge, "game" = whole Adventure
-// (total stars, then total of best times). Each board keeps its best 100 entries.
+// (total stars, then total of best times), "rush" = most puzzles solved in a 2-minute Rush (then
+// the clock time of the last one). Each board keeps its best 100 entries.
 const KEEP = 100;
-const BOARD = /^(L([1-9]|[1-9]\d)|D\d{4}-\d\d-\d\d)$/;
+const BOARD = /^(L([1-9]|[1-9]\d)|D\d{4}-\d\d-\d\d|rush)$/;
 const PLAYER = /^[a-z0-9]{8,32}$/;
-const better = (a, b) => b.stars - a.stars || a.time - b.time; // sort: more stars, then faster
+// sort: more puzzles (Rush), more stars, then faster
+const better = (a, b) => (b.solved || 0) - (a.solved || 0) || (b.stars || 0) - (a.stars || 0) || a.time - b.time;
 
 export function createScores(store) {
   const load = async (board) => (await store.get('b:' + board)) || [];
@@ -15,7 +17,7 @@ export function createScores(store) {
     if (board !== 'game' && !BOARD.test(board)) return { error: 'bad board' };
     const list = await load(board);
     const i = list.findIndex((e) => e.player === player);
-    const strip = ({ name, time, stars, levels }) => ({ name, time, stars, levels });
+    const strip = ({ name, time, stars, levels, solved }) => ({ name, time, stars, levels, solved });
     return { board, top: list.slice(0, 10).map(strip), me: i >= 0 ? { rank: i + 1, ...strip(list[i]) } : null, count: list.length };
   }
 
@@ -24,12 +26,15 @@ export function createScores(store) {
     const name = String(body?.name || 'Engineer').replace(/[<>]/g, '').trim().slice(0, 16) || 'Engineer';
     const time = Math.round(Number(body?.time) * 10) / 10;
     const stars = Number(body?.stars);
+    const solved = Number(body?.solved);
     if (!BOARD.test(board || '') || !PLAYER.test(player || '')) return { error: 'bad request' };
-    if (!(time >= 1 && time <= 3600) || ![1, 2, 3].includes(stars)) return { error: 'bad score' };
+    const rush = board === 'rush';
+    if (rush ? !(Number.isInteger(solved) && solved >= 1 && solved <= 200 && time > 0 && time <= 120)
+      : !(time >= 1 && time <= 3600) || ![1, 2, 3].includes(stars)) return { error: 'bad score' };
 
     const list = await load(board);
     const old = list.find((e) => e.player === player);
-    const entry = { player, name, time, stars };
+    const entry = rush ? { player, name, time, solved } : { player, name, time, stars };
     if (!old || better(entry, old) < 0) {
       const next = list.filter((e) => e.player !== player);
       next.push(entry);

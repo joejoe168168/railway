@@ -43,6 +43,10 @@ export const DIFFICULTY = {
   master:   { label: 'Master',   w: 9, h: 9, gaps: [5, 6], minLen: 20, maxLen: 44, decoy: 1.0,  consec: 0.8, rocks: 0.6,  lure: 5, theme: 'volcano' },
   junction: { label: 'Junction', w: 8, h: 8, gaps: [3, 4], minLen: 16, maxLen: 36, decoy: 0.7,  consec: 0.3, rocks: 0.35, lure: 4, cross: 2, theme: 'city' },
   tunnel:   { label: 'Tunnels',  w: 9, h: 8, gaps: [4, 4], minLen: 16, maxLen: 36, decoy: 0.85, consec: 0.4, rocks: 0.6,  lure: 4, tunnels: 2, theme: 'mountain' },
+  reef:     { label: 'Reef',     w: 8, h: 8, gaps: [3, 4], minLen: 14, maxLen: 32, decoy: 0.75, consec: 0.4, rocks: 0.45, lure: 4, tunnels: 1, theme: 'reef' },
+  space:    { label: 'Space',    w: 9, h: 9, gaps: [4, 5], minLen: 18, maxLen: 40, decoy: 0.9,  consec: 0.5, rocks: 0.5,  lure: 5, cross: 1, tunnels: 1, theme: 'space' },
+  garden:   { label: 'Garden',   w: 9, h: 9, gaps: [4, 5], minLen: 18, maxLen: 42, decoy: 0.95, consec: 0.6, rocks: 0.55, lure: 5, cross: 1, tunnels: 1, theme: 'garden' },
+  toy:      { label: 'Toy Town', w: 9, h: 9, gaps: [5, 6], minLen: 20, maxLen: 46, decoy: 1.0,  consec: 0.6, rocks: 0.6,  lure: 5, cross: 1, tunnels: 1, theme: 'toy' },
   ultimate: { label: 'Ultimate', w: 9, h: 9, gaps: [5, 6], minLen: 20, maxLen: 46, decoy: 1.0,  consec: 0.6, rocks: 0.7,  lure: 5, cross: 2, tunnels: 2, theme: 'candy' },
 };
 
@@ -59,6 +63,14 @@ export const WORLDS = [
     intro: ['⛰️ Tunnels!', 'Track hides inside the hills. A hill with only one opening is a dead end.'] },
   { theme: 'candy', name: 'Candy Land', difficulty: 'ultimate', icon: '🍭', blurb: '5–6 pieces · everything',
     intro: ['🍭 Candy Land', 'Crossings, tunnels and stones all together. Good luck!'] },
+  { theme: 'reef', name: 'Coral Reef', difficulty: 'reef', icon: '🐠', blurb: '3–4 pieces · sea caves',
+    intro: ['🐠 Coral Reef', 'A train under the sea! Rock caves hide some of the track.'] },
+  { theme: 'space', name: 'Star Station', difficulty: 'space', icon: '🚀', blurb: '4–5 pieces · crossings · craters',
+    intro: ['🚀 Star Station', 'Rails on the moon! Watch for crossings and crater caves.'] },
+  { theme: 'garden', name: 'Blossom Garden', difficulty: 'garden', icon: '🌸', blurb: '4–5 pieces · crossings · bamboo hills',
+    intro: ['🌸 Blossom Garden', 'Peach blossoms and red lanterns. Look for the crossing and the bamboo hill tunnel!'] },
+  { theme: 'toy', name: 'Toy Town', difficulty: 'toy', icon: '🧸', blurb: '5–6 pieces · crossings · toy-block hills',
+    intro: ['🧸 Toy Town', 'A train set in the playroom! Teddies, building blocks and balloons. Up to six pieces to find!'] },
 ];
 export const LEVELS_PER_WORLD = 10;
 export const TOTAL_LEVELS = WORLDS.length * LEVELS_PER_WORLD;
@@ -91,6 +103,9 @@ export function campaignParams(n) {
     theme: world.theme,
     difficulty: world.difficulty,
   };
+  // the middle of every world is at sunset and its last level at night
+  if (i === 4) p.tod = 'sunset';
+  if (i === 9) p.tod = 'night';
   // Gentle start: train comes from the south, so "left" really is left.
   if (wi === 0 && i < 4) p.startSide = S;
   if (wi === 0 && i < 3) p.forceChoices = [['S'], ['L'], ['R']][i];
@@ -118,6 +133,8 @@ export function randomParams(difficulty, seed) {
     tunnels: base.tunnels || 0,
     tunnelLures: base.tunnels ? 0.7 : 0,
     theme: base.theme,
+    // most puzzles are in daylight, some at sunset or at night
+    tod: ((r) => (r < 0.15 ? 'night' : r < 0.4 ? 'sunset' : 'day'))(rng()),
   };
 }
 
@@ -130,6 +147,10 @@ const SCENERY = {
   volcano: [['rock', 34], ['pine', 14], ['bush', 8], ['cactus', 6], ['pond', 6], ['tent', 6], ['house', 5]],
   city:   [['tower', 22], ['house', 18], ['tree', 20], ['bush', 10], ['flowers', 10], ['pond', 4], ['lamp', 10]],
   mountain: [['pine', 34], ['rock', 16], ['peak', 10], ['sheep', 8], ['house', 7], ['bush', 8], ['pond', 4]],
+  reef:   [['seaweed', 26], ['coral', 30], ['shell', 10], ['starfish', 10], ['rock', 8], ['chest', 3], ['anchor', 3], ['fishy', 8]],
+  space:  [['crater', 22], ['moonRock', 18], ['crystal', 16], ['rocket', 7], ['dish', 7], ['alien', 8]],
+  garden: [['blossomTree', 30], ['bamboo', 16], ['lantern', 12], ['pavilion', 5], ['koiPond', 6], ['flowers', 10], ['rock', 6], ['house', 5]],
+  toy:    [['toyBlocks', 18], ['teddy', 9], ['spinTop', 8], ['balloon', 10], ['duckPond', 5], ['tree', 18], ['house', 8], ['flowers', 8]],
   candy:  [['lollipop', 22], ['candyCane', 16], ['cupcake', 12], ['gumdrop', 22], ['pond', 5], ['house', 6]],
 };
 
@@ -372,6 +393,7 @@ function tryGenerate(rng, p, dropForced) {
       let kind = pickWeighted(rng, kinds);
       if (!inside && (kind === 'pond' || kind === 'house') && rng() < 0.5) kind = kinds[0][0];
       if (inside && (kind === 'tower' || kind === 'peak')) kind = kind === 'tower' ? 'house' : 'rock'; // tall things would hide the track
+      if (inside && kind === 'balloon') kind = 'toyBlocks'; // a balloon on its string would hang over the rails
       scenery.push({ x, y, kind, rot: rng() * Math.PI * 2, scale: 0.8 + rng() * 0.4, ox: (rng() - 0.5) * 0.5, oz: (rng() - 0.5) * 0.5, r: rng() });
     }
   }

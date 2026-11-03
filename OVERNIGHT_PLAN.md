@@ -1,0 +1,136 @@
+# Overnight upgrade plan: Rail Quest
+
+Branch: `overnight-upgrade`. Each step is committed on its own. Tests (`npm test`) must pass before every commit.
+
+## Audit (round 1, start)
+
+Screenshots taken with headless Chromium (Playwright) at 390×844, 844×390 and 1440×900.
+
+**What already works well**
+- Puzzle generator: seeded, solutions are checked, 9 worlds × 10 levels, Quick Play, Rush, Daily Challenge, missions, stickers, garage, gadgets.
+- Voice in Cantonese, English and Mandarin (browser and offline Vosk), keyboard, gamepad, local split screen, online rooms, Cloudflare worker.
+- Low-poly three.js diorama with PCF soft shadows, ACES tone mapping, steam puffs, confetti, swaying trees, windmills, bobbing sheep.
+
+**Problems found**
+| # | Area | Problem |
+|---|---|---|
+| 1 | Mobile landscape | At 844×390 the control panel covers about 60% of the screen height and the board is a small thumbnail. |
+| 2 | Mobile portrait | Clouds float in front of the board; a lot of empty sky above it; the title in the top bar is cut off. |
+| 3 | Mobile | No `viewport-fit=cover` or safe-area insets (notch, home bar). Some touch targets are under 48px. Pinch zoom is not fully blocked. |
+| 4 | Performance | 2048² shadow map and full effects on every device. No quality tiers, no FPS-based fallback. |
+| 5 | Split screen | Always side-by-side columns, so 2–3 players on a portrait phone get very thin slivers. |
+| 6 | Graphics | Flat 4-pixel gradient sky, no sun or horizon glow, still water, no outlines, the train has no character, no camera move at level start, small win effect. |
+| 7 | Touch | Pieces can only be placed with buttons or by tapping (which cycles through the options). No drag/swipe to draw track. |
+| 8 | Pre-readers | Onboarding is text toasts only. |
+| 9 | Tests | No automated tests at all. |
+
+## Plan (ordered by visible impact)
+
+### Round 1
+1. **Test harness**: `npm test` = node unit tests (generator determinism, one solution, simulate, campaign params for every level) + Playwright smoke test (loads, no page errors, a level starts and can be won, portrait/landscape/desktop). `tests/shots.mjs` saves screenshots for visual review.
+2. **Mobile layout**
+   - `viewport-fit=cover`, safe-area padding on the top bar, panels and menus.
+   - Landscape phones: the control panel docks to the side as a column; the board fills the rest.
+   - Split screen: stacked rows in portrait, side by side in landscape.
+   - Block pinch/double-tap zoom and overscroll; all buttons at least 48px.
+   - Orientation change re-lays out without restarting the game.
+3. **Quality tiers**: `high` / `medium` / `low` picked from device (touch, cores, memory, screen) and lowered automatically if FPS drops. Controls DPR cap (2 / 1.5 / 1), shadow map size, outlines, particle counts, antialias.
+4. **Graphics pass**
+   - Shader sky dome: soft gradient, sun glow, horizon haze; themed per world.
+   - Clouds kept behind and below the board so they never cover the track.
+   - Animated water shader (ripples and sparkles) for ponds; lava glows.
+   - Toon outlines (inverted hull) on the train, stations and houses (off on low tier).
+   - A cute train: eyes that blink and look around, little bounce when idle, cheeks.
+   - Passengers on the platforms who bob, wave and jump when the train arrives.
+   - Camera fly-in at the start of a level; gentle zoom on arrival.
+   - Win: sparkles and star burst plus confetti. Better steam that grows and drifts.
+   - Juicier UI: button pop, chip bounce when filled.
+5. **Swipe-to-draw**: drag from the glowing gap towards the next tile to lay that piece (straight / left / right worked out from the drag direction). Tap still works.
+
+### Round 2 (if time)
+6. **New worlds**: 🌊 Coral Reef (underwater: bubbles, seaweed, fish) and 🚀 Star Station (space: planets, stars, craters), each with 10 levels and new scenery.
+7. **Daily variety**: "Today's Trip" = 3 seeded puzzles a day, picked from the player's level (adaptive difficulty from recent wins, crashes and times).
+8. **Picture-only onboarding**: first launch shows an animated hand demo (tap or swipe the glowing tile, press the green train), no reading needed.
+9. **Day/night**: evening and night variants of themes with lit windows and lamps (night on some levels and in Daily).
+10. README and help screen updated.
+
+## Constraints kept
+- Voice (Cantonese / English / Mandarin), keyboard, gamepad, online rooms, Cloudflare `worker.js` deploy unchanged.
+- No large downloads; all new art is code (three.js geometry, canvas and inline SVG).
+- Saved progress format is extended only, never reset.
+
+## Progress log
+(updated after each commit)
+- Round 2: Coral Reef and Star Station tunnel hills are round rocks now (coral lumps under the sea, craters on the moon) instead of flat boxes. Phone portrait looks down more steeply (64° instead of 52°) so the board fills more of the tall screen.
+- Round 3: every world's tunnel hills (not the city's) are round domes now: green hills with snowy peaks in Misty Mountains, ice-cream scoops with sprinkles in Candy Land.
+- Round 4: Quick Play buttons on phones keep their labels readable on top of the pictures (they used to be covered); ranking tabs stay on one line.
+- Round 5: on a landscape phone (about 390 px tall) the whole title screen fits without scrolling: tighter buttons, one-line missions, the four small buttons on one row.
+- Round 6: checked turning the phone mid-level (portrait → landscape → portrait): the pieces, the level and the layout all survive, and the camera matches a fresh landscape start. Added this as a smoke test (14 tests).
+- Round 7: Lava Ridge ground is a lighter warm ash, so the brown track stands out (it was brown on dark brown, hard to follow, worst at sunset).
+- Round 8: on a landscape phone the level-complete window was taller than the screen (the Levels button was cut off). Result and crash windows are compact there now, with the buttons in one row (46 px tall), and scroll if ever needed.
+- Round 9: checked the check-in and repair windows on phones (both fit). On a portrait phone the seven check-in days wrapped unevenly; they are even one-line boxes now.
+- Round 10: played all three Today's Trip stops on phones (results fit, bonus paid). Fixed: in Rush on a portrait phone the 2-minute countdown was hidden (the compact top bar hides the clock); it shows during Rush now.
+- Round 11: Super mode with a full gadget belt and 3-player split screen look right on phones. The Time freeze gadget used ⏸️, which looks like a pause button on the belt; it is an ice cube 🧊 now (belt, frozen clock, help, README).
+- Round 12: scanned every phone screen for small tap targets. The GO button was only 30 px tall in portrait; it is 48 px now. Mission swap, Repair, ranking tabs and the on/off toggles are at least 40–44 px. (Settings checkboxes are small but their whole label row is tappable.)
+- Round 13: fewer draw calls. Still scenery is merged into one mesh per material, and swaying/bobbing objects are merged inside themselves. Trees sway on the high tier only. Meshes drawn per board: high 457–990 (was 694–1290), medium 356–709, low 262–597; most phone boards are now under the ~500 budget. Screenshots unchanged.
+- Round 14: on medium/low quality kelp and aliens stand still like trees (merged), and glowing crystals merge but keep glowing. Coral Reef and Star Station on medium went from ~600-700 meshes to 471-564; every board is now ≤564 on medium and ≤475 on low.
+- Round 15 (plan item 10): README and How to play updated for tonight's work: 110 levels / 11 worlds with Coral Reef and Star Station, Today's Trip, swipe-to-draw and the picture coach, phone portrait/landscape layouts, and the Graphics setting (what Medium/Low change).
+- Round 16: re-checked gadgets after the merge work (trap detector flashes the dead ends, X-ray shows inside hills); no new bugs.
+
+- Round 17: pop-up messages (hints, stickers, missions) used to appear over the middle of the board, covering the gaps; in a level they now sit under the top bar (in the empty sky on portrait phones, beside the panel in landscape).
+
+- Round 18: on a portrait phone the Online screen's card was 520 px wide on a 390 px screen, cutting off Create a room and Join. Cards are capped at the screen width now, and a new smoke test checks every menu card fits at 390 px (15 tests).
+
+- Round 19: small phones (360 and 320 px wide): the Today's Trip dots stuck out of the button and the title ran into them, and the level grid and world cards overflowed at 320 px. Grids shrink to fit now and the trip button is smaller there; every menu fits at 844×390, 360×740 and 320×568.
+
+- Round 20: on the smallest landscape phone (568×320, iPhone SE) the side control panel was too tall: the piece chips overlapped the buttons and GO was cut off. A tighter panel there fits everything; 320×568 portrait was already fine.
+
+- Round 21: on small landscape phones (568×320, 667×375) the Today's Trip button ran past the screen edge and the small buttons didn't fit; Play and Trip now share the row, the pills wrap, and the trip button is compact there (the title screen scrolls a little at 320 px tall).
+
+### Round 2 (second night): polish, phone bugs, performance, a new world
+- Phone screenshots (390×844, 844×390) fixed: the Today's Trip title ran into its dots on a 390 px phone; distant floating islands showed up behind the top bar or as a blurred smudge behind the control panel (now hidden for that camera framing); the gadget count badge was clipped in the landscape side panel; portrait levels sit the board right above the panel, with the sky (and pop-ups) above it, instead of an empty band between board and panel.
+- 3D models: the engine has a face (big shiny eyes that blink, rosy cheeks, a smile; the cow-catcher sits lower so it doesn't hide the smile). The passenger coach's roof was turned the wrong way (an arch across the coach); it is a proper arched roof along the coach with eaves now.
+- Phone performance: shadow maps are redrawn every other frame on medium/low (every frame on high); the menu background runs at 30 fps on medium/low; the low tier uses the cheaper shadow filter; the timer only touches the page when its number changes. Fewer draw calls: tunnel hills are merged (a bamboo hill was ~40 meshes), ponds join the merged scenery, rockets/dishes/koi merge everything but their moving part, and crystals are solid so they merge. Medium: every board measured is ≤ 493 drawn meshes (level 110 was 556).
+- New world 🌸 Blossom Garden, levels 111–120 (old levels unchanged; tested): peach blossom trees, bamboo, red lanterns that glow (and light up at night), hexagonal pavilions, koi ponds (the koi swim on high), bamboo-topped tunnel hills and blossom petals drifting over the board. 4–5 pieces with a crossing and a tunnel. Also in Quick Play, online rooms and Today's Trip.
+- Bug: online rooms silently refused Reef and Space puzzles (the server's list and the lobby menu were never updated). Fixed, plus Garden, with a unit test that every difficulty is accepted.
+
+### Round 3 (third night): scenery polish, framing, new engines
+- Phone screenshots fixed: in landscape the Today's Trip title was cut off by its dots; on a landscape (and portrait) phone the waiting train at the start could be cut off by the screen edge, since the tight framing only looked at the grid (the start and goal tracks are now part of the framing); pop-up messages were capped at half the screen width (left: 50%), so on a portrait phone they wrapped into narrow 3-line boxes.
+- 3D models: clouds have flat bellies and shade from a bright top to a cooler underside; the island's rocky underside was almost black and is now readable rock (and one mesh instead of 15; night mode no longer mistakes it for a lit window); houses have framed windows with crosses, flower boxes, side windows, a door frame with a brass knob and a step, and a roof ridge; windmills have lattice sails on wooden spars, a cap ring, a door and a window.
+- Performance: windmills are merged (tower in one go, the sails inside their turning hub), so the extra detail costs nothing: level 1 on medium went from 365 to 352 drawn meshes.
+- New content: two new engines in the Garage, 🚋 Tram (🪙 150: boxy, window band, pantograph, no steam) and 🚄 Bullet (earned with 100 stars: long smooth nose, windscreen, sleek matching coaches). All three engines share the blinking face. Saves gain `owned.engines` / `skin.engine` (old saves get Steam; unit-tested).
+
+### Round 4 (fourth night): phone flows, lighter celebrations, weather
+- Scripted more phone flows at 390×844 and 844×390 (every menu screen, a crash, the level-complete window, a night level, Rush). Fixed: on a landscape phone the crash window covered a "New sticker" pop-up that appeared at the same moment (half hidden behind it). Reward pop-ups (stickers, missions) now wait while a window is open and show when it closes; passing hints are not replayed.
+- Bug: the animated water shader has ice, lava and candy styles, but no world asked for them, so on medium/high quality frozen ponds, lava pools and candy ponds were all blue water (low quality, without the shader, was right). Fixed, with a smoke test.
+- Performance: confetti and sparkle stars were one mesh/sprite each (up to ~130 extra draw calls at the moment of winning). They are two instanced meshes now: a win adds ~7 draw calls. Measured on medium (390×844, 3× screen, DPR capped at 1.5): level 1 ≈ 350 calls idle and driving, 357 at the win; level 115 ≈ 402–412. `__rq.renderInfo` shows the live numbers.
+- 3D: bigger confetti and a second shower of confetti and stars from high above the goal, so the win reads on a phone.
+- New: weather drifting over the board (not on low quality): maple leaves in Maple Hills, snowflakes in Snowy Peaks, embers rising at Lava Ridge (Blossom Garden's petals now use the same one-draw-call code). Two new stickers: 🚋 Ding ding! (buy the Tram) and 🚉 Engine shed (have all three engines): 50 stickers.
+
+### Round 5 (fifth night): online and Super mode on phones, stations, split screen, horns
+- Scripted an online room with two phones (host portrait, guest landscape), Super mode and the X-ray gadget. Fixed: in a landscape online race the opponent's card sat on top of the docked control panel's header (it now goes top-left, under the top bar); in Super mode the "👀 3" look-countdown was hidden behind the level pop-up (pop-ups now sit below it while it counts).
+- Portrait split screen: every row now has the same room for its board (the first row used to lose the top bar's height, so Player 1's board was smaller in a 3-player race), and wide, short rows use a lower camera so the board fills the width.
+- 3D: stations have window frames, a bench under the canopy, lamps at the platform ends (they light up at night), a rounded scalloped trim on the canopy, planters by the door, and hands on the goal clock. Each station is merged (only its flag waves), so draw calls went down: level 1 on medium 350 → 344.
+- New: tap your train to toot its horn. The steam engine whistles and puffs a big cloud, the 🚋 Tram rings its bell, the 🚄 Bullet train plays a station chime and sparkles; the engine hops and the passengers wave. Secret sticker 📯 Toot toot! (51 stickers). Tapping a gap still places a piece (smoke-tested).
+
+### Round 6 (sixth night): Toy Town
+- Checked phone screenshots (levels 3, 47, 115 portrait/landscape) and draw calls: every board is ≤473 meshes on medium and ≤388 on low, so performance was already in budget.
+- New world 🧸 Toy Town, levels 121–130 (old levels 1–120 and all old Quick Play seeds checked unchanged; every new level and 300 random Toy Town puzzles have exactly one answer): a playroom with a mint play mat and a yellow toy-box border, block towers, teddy bears, spinning tops that twirl, balloons that float on their strings, paddling pools with a rubber duck going round, and pink play-dough tunnel hills topped with blocks. 5–6 pieces with a crossing and a tunnel, between Master and Ultimate in Today's Trip. In Quick Play, online rooms (server list and lobby), the world sticker (52 stickers), README. Also fixed: the world list had no colour for Blossom Garden (its level buttons fell back to the default) and no top-bar badge colour.
+- Round 7: checked Toy Town and Blossom Garden at sunset and night. Toy Town's bright yellow border turned heavy orange at sunset and olive at night; it is a paler butter yellow now. New: soap bubbles float up over Toy Town (one draw call, not on low quality, like the other weather).
+- Round 8: with 13 worlds the Adventure screen on a phone was a whole screen of world cards, and the level buttons started below the bottom edge (976 px on an 844 px phone). On phones the worlds are now a sideways strip (the chosen world is wider, shows its description and stays in view), so the levels sit right under it; in landscape all ten levels are in one row. The whole screen fits at 390×844 and 844×390.
+- Round 9: tap a toy in Toy Town (teddy, spinning top, balloon) and it hops and spins with a squeaky boing; secret sticker 🧸 Big hug for tapping a teddy (53 stickers). Each tappable toy is merged inside itself, so Toy Town stays at ≤473 meshes on medium and ≤383 on low.
+- Round 10: How to play has a new card on tapping your train (horn) and the Toy Town toys. Checked the Garage on a phone with all three engines (fine).
+- Round 11: the 🚋 Tram pulled the steam train's coach and brown cargo wagon; it now has two matching tram sections (body colour, light stripe, window band, roof), like the Bullet train's matching coaches. Checked in the Garage and in a level (crash and win).
+- Round 12: three new daily missions (16 in the pool): toot your train's horn 3 times, finish a puzzle under the stars (a night puzzle), finish a Today's Trip stop. The win event now says whether the puzzle was at night and part of the Trip.
+- Round 13: checked the new missions on the phone title screen (fit in both orientations). The coins/stars/streak/repair chips wrapped onto two lines on a portrait phone; they are on one row now at 390, 360 and 320 px.
+- Round 14: two new stickers (55): ✨ Stargazer for finishing a puzzle at night, 🧭 Day tripper for finishing all three stops of a Today's Trip.
+- Round 15: on a portrait phone the board sat right on the control panel, so a goal station in the bottom row touched it; a 12 px gap now keeps the near edge and its station clear.
+- Round 16: on the narrowest phones (≤360 px, e.g. 320×568) the Hint button wrapped onto a row of its own, so the panel took over half the screen; all six buttons now share one row and the board is bigger.
+- Round 18 (final): checked safe areas (top bar, menus, pop-ups and panels all use them; viewport-fit=cover), all 22 tests pass, deployed with `wrangler deploy` to https://railway.tszwing.net (HTTP 200; the live files include Toy Town and the new stickers and missions; /api/top answers 200). Not merged to main.
+
+## Notes for Joe (roadmap work kept apart from this branch)
+This branch (`overnight-upgrade`) has Phase 1 of the roadmap (sticker book, Rush; PR #7) plus tonight's work. It does **not** have:
+- **Phase 2** on local branch `phase2` (`b56aa21`, not pushed): switches, rivers, cows + whistle, night levels (levels 91–130), boss levels with two trains, engine shed, player cards, drone view, tilt, rumble, break reminder, ghost race, weekly cup, move to a new phone. Unit-tested after merging; the full browser pass was not finished.
+- **Phase 3**, unfinished (stopped at the usage limit), uncommitted in `.claude/worktrees/agent-*` (party mode/team play, track builder, story + portal/passenger worlds, replays/home station, reminder/toy train).
+- **Clash to sort out:** tonight added Coral Reef and Star Station as levels 91–110 and sunsets/nights; Phase 2 also adds worlds from level 91 and night levels. Later rounds appended Blossom Garden (levels 111–120) and Toy Town (121–130), so this branch now has 130 levels, the same count as Phase 2 but different worlds after level 90. Merging needs one level order (old levels must not change) and one night style.
+- `.claude/worktrees/*` were committed as gitlinks in `7203e4c` by the first overnight step; they should be removed from git and ignored.

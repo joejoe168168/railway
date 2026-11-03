@@ -1,0 +1,126 @@
+// Unit tests for the pure puzzle logic (no browser needed).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { generateLevel, campaignParams, randomParams, simulate, countSolutions, DIFFICULTY, TOTAL_LEVELS, WORLDS, LEVELS_PER_WORLD } from '../public/js/level.js';
+import { parTimes, starsFor, dailyChallenge, upgradeSave } from '../public/js/progress.js';
+
+const strip = (l) => JSON.stringify({ ...l, params: undefined });
+
+test('every campaign level generates, is deterministic and its solution wins', () => {
+  assert.equal(TOTAL_LEVELS, WORLDS.length * LEVELS_PER_WORLD);
+  for (let n = 1; n <= TOTAL_LEVELS; n++) {
+    const p = campaignParams(n);
+    const a = generateLevel(p);
+    assert.equal(simulate(a, a.solution).result, 'win', `level ${n} solution`);
+    assert.equal(a.solution.length, a.gapCount);
+    assert.ok(a.gapCount >= 1);
+    if (n % 7 === 0) assert.equal(strip(generateLevel(campaignParams(n))), strip(a), `level ${n} deterministic`);
+  }
+});
+
+test('levels with crossings or tunnels have exactly one solution', () => {
+  for (let n = 1; n <= TOTAL_LEVELS; n++) {
+    const p = campaignParams(n);
+    if (!p.cross && !p.tunnels) continue;
+    assert.equal(countSolutions(generateLevel(p)), 1, `level ${n}`);
+  }
+});
+
+test('random puzzles for every difficulty are solvable', () => {
+  for (const d of Object.keys(DIFFICULTY)) {
+    for (const seed of [1, 42, 99991]) {
+      const l = generateLevel(randomParams(d, seed));
+      assert.equal(simulate(l, l.solution).result, 'win', `${d} ${seed}`);
+    }
+  }
+});
+
+test('a wrong piece crashes, an incomplete set stops at the gap', () => {
+  const l = generateLevel(campaignParams(1));
+  const wrong = l.solution.map((c) => (c === 'S' ? 'L' : 'S'));
+  assert.equal(simulate(l, wrong).result, 'crash');
+  assert.equal(simulate(l, []).result, 'incomplete');
+});
+
+test('first Green Valley levels teach straight, left, right in order', () => {
+  assert.deepEqual([1, 2, 3].map((n) => generateLevel(campaignParams(n)).solution[0]), ['S', 'L', 'R']);
+});
+
+test('stars and par times', () => {
+  const l = generateLevel(campaignParams(5));
+  const par = parTimes(l);
+  assert.ok(par.par3 > 0 && par.par2 > par.par3);
+  assert.equal(starsFor({ crashes: 0, hints: 0, time: par.par3 - 1 }, par).stars, 3);
+  assert.ok(starsFor({ crashes: 2, hints: 0, time: par.par3 - 1 }, par).stars < 3);
+});
+
+test('daily challenge is the same all day and differs between days', () => {
+  const a = dailyChallenge(new Date(2026, 10, 2, 8)), b = dailyChallenge(new Date(2026, 10, 2, 20)), c = dailyChallenge(new Date(2026, 10, 3, 8));
+  assert.deepEqual(a, b);
+  assert.notDeepEqual(a, c);
+});
+
+test('an empty save upgrades to a usable save', () => {
+  const s = upgradeSave({ settings: {}, stars: {} }, {});
+  assert.equal(typeof s.coins, 'number');
+  assert.ok(s.stars && s.settings);
+});
+
+test("adaptive skill and Today's Trip", async () => {
+  const { skillOf, skillUpdate, todaysTrip, SKILL_LADDER } = await import('../public/js/progress.js');
+  const s = { stars: {} };
+  assert.equal(skillOf(s), 0);
+  for (let i = 0; i < 10; i++) skillUpdate(s, { won: true, stars: 3 });
+  assert.ok(s.skill > 3, 'clean wins raise the skill');
+  const hi = s.skill;
+  skillUpdate(s, { won: false, crashes: 3 });
+  assert.ok(s.skill < hi, 'crashes lower it');
+  for (let i = 0; i < 100; i++) skillUpdate(s, { won: true, stars: 3 });
+  assert.equal(s.skill, SKILL_LADDER.length - 1, 'capped');
+  const day = new Date(2026, 10, 2, 9);
+  const a = todaysTrip({ stars: {} }, day);
+  assert.equal(a.stops.length, 3);
+  assert.deepEqual(a.stops.map((x) => x.tod), ['day', 'sunset', 'night']);
+  assert.equal(new Set(a.stops.map((x) => x.theme)).size, 3, 'three different worlds');
+  const b = todaysTrip({ stars: {} }, new Date(2026, 10, 3, 9));
+  assert.notDeepEqual(a.stops.map((x) => x.seed), b.stops.map((x) => x.seed), 'new puzzles every day');
+  const kept = { stars: {}, trip: a };
+  assert.equal(todaysTrip(kept, new Date(2026, 10, 2, 20)), a, 'fixed for the day');
+  for (const st of a.stops) {
+    const l = generateLevel({ ...randomParams(st.difficulty, st.seed), theme: st.theme, tod: st.tod });
+    assert.equal(simulate(l, l.solution).result, 'win');
+    assert.equal(l.theme, st.theme);
+  }
+});
+
+test('online rooms accept every difficulty the game offers (Reef and Space were missing)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../rooms.js', import.meta.url), 'utf8');
+  const list = src.match(/\[([^\]]*)\]\.includes\(m\.difficulty\)/)[1];
+  for (const d of Object.keys(DIFFICULTY)) assert.ok(list.includes(`'${d}'`), `rooms.js does not accept '${d}'`);
+  const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  for (const d of Object.keys(DIFFICULTY)) assert.ok(html.includes(`<option value="${d}"`), `lobby has no '${d}' option`);
+});
+
+test('old campaign levels never change when worlds are added (levels 1–110 keep their seeds and themes)', () => {
+  assert.equal(campaignParams(101).theme, 'space');
+  assert.equal(campaignParams(110).theme, 'space');
+  assert.equal(campaignParams(111).theme, 'garden');
+  assert.equal(campaignParams(121).theme, 'toy');
+  assert.equal(campaignParams(120).theme, 'garden');
+  assert.equal(campaignParams(91).seed, 7919 * 91 + 12345);
+});
+
+test('engines: old saves get the steam engine, locked engines fall back to steam, the bullet train is earned', async () => {
+  const { skinOf, hasEngine } = await import('../public/js/progress.js');
+  const old = upgradeSave({ settings: {}, stars: {} }, { owned: { paints: ['red'], patterns: ['plain'] }, skin: { paint: 'red', pattern: 'plain' } });
+  assert.deepEqual(old.owned.engines, ['steam']);
+  assert.equal(skinOf(old).engine, 'steam');
+  old.skin.engine = 'tram'; // not bought: still steam
+  assert.equal(skinOf(old).engine, 'steam');
+  old.owned.engines.push('tram');
+  assert.equal(skinOf(old).engine, 'tram');
+  assert.equal(hasEngine(old, 'bullet'), false);
+  for (let n = 1; n <= 34; n++) old.stars[n] = 3; // 102 stars
+  assert.equal(hasEngine(old, 'bullet'), true);
+});

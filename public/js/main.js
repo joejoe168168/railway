@@ -1,15 +1,16 @@
 // Rail Quest — app shell: menus, game modes, input (tap / keys / gamepad / voice), HUD and rendering.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { generateLevel, campaignParams, randomParams, WORLDS, LEVELS_PER_WORLD, TOTAL_LEVELS, DIFFICULTY, CHOICE_ICONS, CHOICE_NAMES } from './level.js';
+import { generateLevel, campaignParams, randomParams, WORLDS, LEVELS_PER_WORLD, TOTAL_LEVELS, DIFFICULTY, CHOICE_ICONS, CHOICE_NAMES, opp, relTurn, turn, DX, DY } from './level.js';
 import { Board } from './world.js';
-import { sfx, setSound, unlockAudio } from './audio.js';
+import { quality, detectTier, fpsWatch } from './quality.js';
+import { horn, sfx, setSound, unlockAudio } from './audio.js';
 import { Voice, VOICE_LANGS } from './voice.js';
 import { OfflineVoice, prepareOfflineModel, preloadOfflineModel, connectionIsCheap, onModelProgress, getModelProgress, modelSaved } from './voice-offline.js';
 import { Net } from './net.js';
 import { makeTrain, patternTexture, trackGeoms, M } from './models.js';
-import { PAINTS, PATTERN_SHOP, ADDONS, CHECKIN_REWARDS, REPAIR_PRICE, upgradeSave, maxCondition, turboSpeed, skinOf, hasPattern, parTimes, starsFor, checkIn, checkInDue, dailyChallenge, totalStars, today,
-  GADGETS, GADGET_PACK, MISSION_COINS, MISSION_BONUS, todaysMissions, missionEvent, swapMission } from './progress.js';
+import { PAINTS, PATTERN_SHOP, ENGINES, hasEngine, ADDONS, CHECKIN_REWARDS, REPAIR_PRICE, upgradeSave, maxCondition, turboSpeed, skinOf, hasPattern, parTimes, starsFor, checkIn, checkInDue, dailyChallenge, totalStars, today,
+  GADGETS, GADGET_PACK, todaysTrip, skillUpdate, TRIP_BONUS, MISSION_COINS, MISSION_BONUS, todaysMissions, missionEvent, swapMission, STICKERS, STICKER_GROUPS, STICKER_COINS, stickerEvent } from './progress.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -26,7 +27,7 @@ const save = (() => {
   return upgradeSave({
     stars: d.stars || {},
     name: d.name || '',
-    settings: { lang: 'en-US', engine: 'auto', micOn: false, autoGo: true, preview: false, superSec: 0, sound: true, unlock: false, ...settings },
+    settings: { lang: 'en-US', engine: 'auto', gfx: 'auto', micOn: false, autoGo: true, preview: false, superSec: 0, sound: true, unlock: false, ...settings },
   }, d);
 })();
 function persist() {
@@ -37,15 +38,31 @@ setSound(save.settings.sound);
 // ---------------- renderer ----------------
 const canvas = $('#scene');
 let renderer;
+quality.tier = detectTier(save.settings.gfx);
 try {
-  renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: quality.t.antialias, powerPreference: 'high-performance' });
 } catch (err) {
   $('#loading').innerHTML = '<div class="card" style="text-align:center"><h2>😢 3D graphics are turned off</h2><p class="muted">Rail Quest needs WebGL. Try Chrome, Edge, Firefox or Safari, and make sure hardware acceleration is on.</p></div>';
   throw err;
 }
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+// Pixel ratio: never above 2, lower on weaker tiers, and lowered further by the FPS watchdog.
+let dprCap = quality.t.dpr;
+const applyDpr = () => renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, dprCap));
+applyDpr();
+quality.listeners.add((t) => { dprCap = Math.min(dprCap, t.dpr); applyDpr(); layout(); });
+const watchFps = fpsWatch({
+  active: () => !!game,
+  onSlow: () => {
+    if (save.settings.gfx !== 'auto') return;
+    if (dprCap > 1) { dprCap = Math.max(1, dprCap - 0.5); applyDpr(); layout(); }
+    else quality.lower();
+  },
+});
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// Soft shadows cost several texture reads per pixel; the low tier uses the plain filter.
+renderer.shadowMap.type = quality.tier === 'low' ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+// Shadow maps are redrawn by hand (see frame()): every frame on high, every other frame on phones.
+renderer.shadowMap.autoUpdate = false;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -92,12 +109,14 @@ const net = new Net();
 let online = null; // { code, hostId, players, difficulty, rounds, state, opp: {} }
 
 // ---------------- screens ----------------
-const SCREENS = ['title', 'levels', 'quick', 'local', 'online', 'lobby', 'settings', 'help', 'garage', 'ranks'];
+const SCREENS = ['title', 'levels', 'quick', 'local', 'online', 'lobby', 'settings', 'help', 'garage', 'ranks', 'stickers'];
 function show(name) {
   for (const s of SCREENS) $('#scr-' + s).hidden = s !== name;
-  if (name === 'title') renderWallet();
+  if (name === 'title') { renderWallet(); renderPlay(); if (checkInDue(save)) setTimeout(checkInModal, 600); }
   if (name === 'garage') renderGarage();
   if (name === 'ranks') renderRanks();
+  if (name === 'stickers') renderStickers();
+  if (name === 'quick') renderRushBest();
   if (name === 'levels' || name === 'quick' || name === 'local') renderSuper();
   if (name === 'levels') renderLevels();
   if (name === 'settings') renderSettings();
@@ -113,6 +132,8 @@ let modalButtons = [];
 let modalTimer = null;
 function showModal(html, buttons = [], { auto } = {}) {
   clearTimeout(modalTimer);
+  // pop-ups already on screen would end up behind the window: show them again once it closes
+  for (const box of [...$('#toast').children]) if (box.args) { if (heldToasts.length < 4) heldToasts.push(box.args); box.remove(); }
   $('#modal-body').innerHTML = html;
   const box = $('#modal-btns');
   box.innerHTML = '';
@@ -139,14 +160,23 @@ function showModal(html, buttons = [], { auto } = {}) {
     tick();
   }
 }
-function hideModal() { clearTimeout(modalTimer); $('#modal').hidden = true; modalButtons = []; }
+function hideModal() {
+  clearTimeout(modalTimer); $('#modal').hidden = true; modalButtons = [];
+  heldToasts.splice(0).forEach((a, i) => setTimeout(() => toast(...a), 300 + i * 900));
+}
 const modalOpen = () => !$('#modal').hidden;
 
-function toast(title, sub = '', cls = '', { life = 1.8, x = null } = {}) {
+// While a window (modal) is open, pop-ups wait and show when it closes: behind the window they
+// were half hidden (a crash sticker under the crash window on a landscape phone).
+const heldToasts = [];
+// Only rewards (stickers, missions) are held; passing hints are not worth showing late.
+function toast(title, sub = '', cls = '', { life = 1.8, x = null, hold = false } = {}) {
+  if (hold && x === null && !$('#modal').hidden) { if (heldToasts.length < 4) heldToasts.push([title, sub, cls, { life, hold }]); return; }
   const box = document.createElement('div');
   box.className = 'toast ' + cls;
   box.style.setProperty('--life', life + 's');
   box.innerHTML = esc(title) + (sub ? `<small>${esc(sub)}</small>` : '');
+  if (hold) box.args = [title, sub, cls, { life, hold }];
   let host = $('#toast');
   if (x !== null) {
     host = document.createElement('div');
@@ -164,35 +194,97 @@ function disposeViews() {
   views = [];
 }
 
+// Safe-area insets (notch, rounded corners, home bar) as numbers, read from CSS env().
+const safeProbe = document.createElement('div');
+safeProbe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
+document.body.appendChild(safeProbe);
+function safeArea() {
+  const cs = getComputedStyle(safeProbe);
+  return { top: parseFloat(cs.paddingTop) || 0, right: parseFloat(cs.paddingRight) || 0, bottom: parseFloat(cs.paddingBottom) || 0, left: parseFloat(cs.paddingLeft) || 0 };
+}
+
+/**
+ * Screen shape: phones in landscape dock the control panel at the side so the board keeps the
+ * full height; split screen stacks players in rows on a portrait screen and in columns otherwise.
+ */
+function screenShape(W, H) {
+  const landscape = W > H;
+  return { landscape, short: H < 560, narrow: W < 640, side: landscape && H < 560 };
+}
+
 function layout() {
   const W = window.innerWidth, H = window.innerHeight;
   renderer.setSize(W, H);
+  const shape = screenShape(W, H);
+  const safe = safeArea();
+  document.body.classList.toggle('land-short', shape.side);
+  document.body.classList.toggle('portrait', !shape.landscape);
   if (!views.length) return;
   const n = views.length;
-  const colW = Math.floor(W / n);
+  const rows = n > 1 && !shape.landscape; // stacked split screen on portrait screens
+  const topBarH = $('#topbar').hidden ? 0 : $('#topbar').offsetHeight + 10 + safe.top;
   views.forEach((v, i) => {
-    v.rect = { x: i * colW + (i ? 2 : 0), y: 0, w: colW - (i ? 2 : 0) - (i < n - 1 ? 2 : 0), h: H };
+    if (rows) {
+      // the first row also holds the top bar, so it is taller by that much: every board gets the same room
+      const extra = Math.max(0, topBarH - 8), rowH = Math.floor((H - extra) / n);
+      const y0 = i ? extra + i * rowH : 0, h0 = rowH + (i ? 0 : extra);
+      v.rect = { x: 0, y: y0 + (i ? 2 : 0), w: W, h: h0 - (i ? 2 : 0) - (i < n - 1 ? 2 : 0) };
+    } else {
+      const colW = Math.floor(W / n);
+      v.rect = { x: i * colW + (i ? 2 : 0), y: 0, w: colW - (i ? 2 : 0) - (i < n - 1 ? 2 : 0), h: H };
+    }
     const dim = v.player?.dimEl;
     if (dim) Object.assign(dim.style, { left: v.rect.x + 'px', top: v.rect.y + 'px', width: v.rect.w + 'px', height: v.rect.h + 'px' });
     const panel = v.player?.panel;
-    let bottom = 0, top = 0;
+    const m = { top: 0, bottom: 0, left: 0, right: 0 };
     if (panel) {
-      if (n === 1) {
-        panel.style.left = '50%';
-        panel.style.transform = 'translateX(-50%)';
-        panel.style.width = W < 640 ? (W - 20) + 'px' : 'auto';
-        panel.style.maxWidth = (W - 20) + 'px';
+      const side = shape.side && n === 1;
+      panel.classList.toggle('side', side);
+      panel.classList.toggle('short', shape.short || (rows && n > 1));
+      const st = panel.style;
+      st.transform = 'none'; st.top = st.bottom = st.left = st.right = st.width = st.maxWidth = st.maxHeight = '';
+      if (side) {
+        // docked on the right edge of this view, under the top bar
+        const pw = Math.min(n === 1 ? 300 : 210, Math.floor(v.rect.w * (n === 1 ? 0.4 : 0.46)));
+        const rightEdge = v.rect.x + v.rect.w - 8 - (i === n - 1 ? safe.right : 0);
+        st.left = (rightEdge - pw) + 'px';
+        st.width = pw + 'px';
+        const top = (i === 0 || n === 1 ? topBarH : topBarH) + 4;
+        st.top = top + 'px';
+        st.maxHeight = (H - top - 8 - safe.bottom) + 'px';
+        m.right = pw + 16 + (i === n - 1 ? safe.right : 0);
+        m.left = i === 0 ? safe.left : 0;
+        m.top = topBarH;
+        m.bottom = safe.bottom;
+      } else if (n === 1) {
+        const avail = W - 20 - safe.left - safe.right;
+        st.left = '50%';
+        st.transform = 'translateX(-50%)';
+        st.width = W < 640 ? avail + 'px' : 'auto';
+        st.maxWidth = avail + 'px';
+        st.bottom = (10 + safe.bottom) + 'px';
+        m.bottom = panel.offsetHeight + 28 + safe.bottom; // a little gap so a station on the near edge clears the panel
+        m.top = topBarH;
       } else {
-        panel.style.left = (v.rect.x + 8) + 'px';
-        panel.style.transform = 'none';
-        panel.style.width = (v.rect.w - 16) + 'px';
+        const edgeL = v.rect.x === 0 ? safe.left : 0, edgeR = v.rect.x + v.rect.w >= W - 1 ? safe.right : 0;
+        st.left = (v.rect.x + 8 + edgeL) + 'px';
+        st.width = (v.rect.w - 16 - edgeL - edgeR) + 'px';
+        const lastRow = !rows || i === n - 1;
+        const bottomPx = H - (v.rect.y + v.rect.h) + 8 + (lastRow ? safe.bottom : 0);
+        st.bottom = bottomPx + 'px';
+        m.bottom = panel.offsetHeight + 14 + (lastRow ? safe.bottom : 0);
+        m.top = !rows || i === 0 ? topBarH : 8;
       }
-      panel.style.bottom = '10px';
-      bottom = panel.offsetHeight + 16;
-      top = 64;
     }
     if (v.player) {
-      v.board.frame(v.rect.w / v.rect.h, { top, bottom, height: v.rect.h, elevation: n === 1 ? 52 : 58 });
+      // A tall free area (phone portrait) is limited by its width: look down more steeply so the
+      // near edge widens less and the board can come closer, filling more of the screen.
+      const freeW = v.rect.w - m.left - m.right, freeH = v.rect.h - m.top - m.bottom;
+      const tall = n === 1 && freeH > freeW * 1.15;
+      // stacked rows on a portrait phone are wide and short: a lower camera fills the width better
+      const wideRow = rows && freeW > freeH * 1.6;
+      const elevation = n === 1 ? (tall ? 64 : 52) : rows ? (wideRow ? 34 : 42) : 58;
+      v.board.frame(v.rect.w / v.rect.h, { ...m, height: v.rect.h, elevation, tight: freeW < 700, valign: tall ? 'bottom' : 'middle' });
       if (v.controls) {
         v.controls.target.copy(v.board.camTarget);
         v.controls.minDistance = v.board.camDist * 0.45;
@@ -202,7 +294,12 @@ function layout() {
     }
   });
 }
-window.addEventListener('resize', layout);
+// Phones fire resize (and orientationchange) when rotated; keep the game, only re-lay it out.
+let relayoutTimer = null;
+const relayout = () => { layout(); clearTimeout(relayoutTimer); relayoutTimer = setTimeout(layout, 250); };
+window.addEventListener('orientationchange', relayout);
+window.visualViewport?.addEventListener('resize', relayout);
+window.addEventListener('resize', relayout);
 
 // ---------------- menu background demo ----------------
 function startDemo() {
@@ -362,7 +459,7 @@ function useGadget(p, id) {
   persist();
   sfx.ding();
   toast(`${g.icon} ${g.name}`, `${save.gadgets[id]} left`, 'good', { life: 1.3 });
-  noteMission('gadget');
+  noteEvent('gadget', { id });
   renderPanel(p);
 }
 
@@ -383,7 +480,8 @@ function endGame() {
   $('#panels').innerHTML = '';
   $('#dimmers').innerHTML = '';
   $('#tb-par').hidden = $('#tb-cond').hidden = true;
-  $('#tb-timer').classList.remove('late', 'later');
+  $('#tb-timer').classList.remove('late', 'later', 'penalty');
+  document.body.classList.remove('rushing');
   $('#topbar').hidden = true;
   $('#opponents').hidden = true;
   $('#voice-bubble').hidden = !voice.active;
@@ -420,7 +518,10 @@ function beginMatch({ mode, level, players, title, roundLabel, campaign = null, 
     views.push(view);
   }
   $('#topbar').hidden = false;
-  $('#tb-level').textContent = title;
+  // "Level 3 · Green Valley 3": the part after the dot hides on narrow screens
+  const [head, ...rest] = String(title).split(' · ');
+  $('#tb-level').innerHTML = `<b>${esc(head)}</b>${rest.length ? `<span class="tb-sub"> · ${esc(rest.join(' · '))}</span>` : ''}`;
+  document.body.classList.toggle('solo', players.length === 1);
   const badge = $('#tb-diff');
   badge.textContent = DIFFICULTY[difficulty]?.label || '';
   badge.className = 'badge ' + difficulty;
@@ -435,24 +536,29 @@ function beginMatch({ mode, level, players, title, roundLabel, campaign = null, 
 // opts: { campaign } Adventure level, { difficulty } Quick Play, { daily } Daily Challenge,
 // { repair, after } the free repair job (an easy track), then `after` to carry on.
 function startSingle(opts = {}) {
-  const { campaign = null, difficulty = 'easy', daily = null, repair = false } = opts;
+  const { campaign = null, difficulty = 'easy', daily = null, repair = false, trip = null } = opts;
   if (!repair && save.condition <= 0) { repairPrompt(() => startSingle(opts)); return; }
-  const params = campaign ? campaignParams(campaign) : daily ? randomParams(daily.difficulty, daily.seed) : randomParams(difficulty, opts.seed ?? randSeed());
+  const stop = trip !== null ? todaysTrip(save).stops[trip] : null;
+  const params = campaign ? campaignParams(campaign) : daily ? randomParams(daily.difficulty, daily.seed)
+    : stop ? { ...randomParams(stop.difficulty, stop.seed), theme: stop.theme, tod: stop.tod, name: `Stop ${trip + 1} of 3` }
+    : randomParams(difficulty, opts.seed ?? randSeed());
   const level = generateLevel(params);
   const me = makePlayer(0, save.name || 'You', PLAYER_COLORS[0], 'solo', { skin: skinOf(save) });
-  const title = repair ? '🔧 Repair job' : daily ? `📅 Daily · ${daily.date}` : campaign ? `Level ${campaign} · ${params.name}` : params.name;
+  const title = repair ? '🔧 Repair job' : daily ? `📅 Daily · ${daily.date}` : campaign ? `Level ${campaign} · ${params.name}` : stop ? `🧭 Trip · ${params.name}` : params.name;
   beginMatch({ mode: 'single', level, players: [me], campaign, difficulty: params.difficulty, title, superSec: repair ? 0 : save.settings.superSec });
   game.daily = daily;
+  game.trip = trip;
   game.repair = repair;
   game.after = opts.after;
-  game.restart = { campaign, difficulty: params.difficulty, daily };
+  game.restart = { campaign, difficulty: params.difficulty, daily, trip };
   game.par = parTimes(level);
   renderPanel(me);
   $('#tb-par').hidden = false;
+  $('#tb-par').title = 'Finish within this time for 3 stars';
   renderCondition();
   const pieces = `${level.gapCount} missing piece${level.gapCount > 1 ? 's' : ''}`;
   if (repair) toast('🔧 Repair job', 'Finish this easy track to fix your train for free', 'good', { life: 2.6 });
-  else toast(campaign ? `Level ${campaign}` : daily ? '📅 Daily Challenge' : DIFFICULTY[params.difficulty].label, `${pieces} · ★★★ within ${game.par.par3}s`, 'good', { life: 2.4 });
+  else toast(campaign ? `Level ${campaign}` : daily ? '📅 Daily Challenge' : stop ? `🧭 Stop ${trip + 1} of 3` : DIFFICULTY[params.difficulty].label, `${pieces} · ★★★ within ${game.par.par3}s`, 'good', { life: 2.4 });
   // first level of a world with a new trick: explain it
   const world = campaign && WORLDS[Math.floor((campaign - 1) / LEVELS_PER_WORLD)];
   if (world?.intro && (campaign - 1) % LEVELS_PER_WORLD === 0) setTimeout(() => game?.level === level && toast(world.intro[0], world.intro[1], '', { life: 4 }), 2300);
@@ -560,8 +666,9 @@ function hint(p) {
   const sol = game.level.solution;
   let i = 0;
   while (i < p.choices.length && p.choices[i] === sol[i]) i++;
-  // The hint lamp add-on gives hints that cost no star.
-  if (save.addons.lamp > 0) { save.addons.lamp--; persist(); toast('🔦 Free hint', `${save.addons.lamp} left`, '', { life: 1.2 }); }
+  // In Rush a hint costs time. The hint lamp add-on gives hints that cost no star.
+  if (game.rush) rushPenalty(RUSH_HINT);
+  else if (save.addons.lamp > 0) { save.addons.lamp--; persist(); toast('🔦 Free hint', `${save.addons.lamp} left`, '', { life: 1.2 }); }
   else p.hints++;
   if (i < p.choices.length) {
     p.choices = p.choices.slice(0, i);
@@ -593,20 +700,25 @@ function launch(p) {
       if (game !== g) return;
       sfx.crash();
       p.state = 'crashed';
-      if (single) p.lastHit = damage(p);
+      if (g.rush) p.crashes++; // Rush costs time instead of train damage
+      else if (single) p.lastHit = damage(p);
       else {
         p.crashes++;
         toastFor(p, crashText(p, reason)[0], 'All pieces removed: try again!', 'bad', 2);
       }
       renderPanel(p);
       sendProgress(p);
+      if (g.mode !== 'local') noteEvent('crash', { reason, tunnel: crashText(p, reason) === TUNNEL_TEXT, shield: p.lastHit === 'shield' && !g.rush });
     },
     onArrive: () => { if (game === g) arrived(p); },
     onDone: (outcome, reason) => {
       if (game !== g) return;
       if (outcome === 'crash') {
-        if (single) crashPrompt(p, reason);
+        if (g.rush) rushCrash(p, reason);
+        else if (single) crashPrompt(p, reason);
         else retryRace(p);
+      } else if (g.rush) {
+        rushSolved(p);
       } else if (single) {
         singleResult(p);
       }
@@ -660,7 +772,7 @@ function crashPrompt(p, reason) {
       p.choices = p.choices.slice(0, ok);
       again(true);
       toast('⏪ Rewind', `Kept your first ${ok} right piece${ok > 1 ? 's' : ''}. Piece ${ok + 1} was wrong.`, 'good', { life: 2.6 });
-      noteMission('gadget');
+      noteEvent('gadget', { id: 'rewind' });
     } });
   }
   showModal(`<h2>💥 ${esc(t)}</h2><p>${esc(s)}</p>${note}<p class="muted">Try again: the pieces are cleared so you think the route through from the start.</p>`, btns);
@@ -725,6 +837,7 @@ const peekAll = () => game?.players.forEach(peek);
 
 function arrived(p) {
   const time = (performance.now() - game.startTime) / 1000;
+  p.frozenAtArrival = game.freezeUntil > performance.now();
   p.time = time;
   p.state = 'won';
   sfx.win();
@@ -735,6 +848,7 @@ function arrived(p) {
     p.score++;
     for (const q of game.players) { clearTimeout(q.autoTimer); if (q !== p && q.state === 'build') q.state = 'done'; renderPanel(q); }
     sfx.roundWin();
+    noteEvent('race');
     setTimeout(() => localRoundOver(p), 1600);
   } else if (game.mode === 'online') {
     sendProgress(p);
@@ -766,16 +880,24 @@ function singleResult(p) {
     best = save.daily.done[g.daily.date];
     coins = best ? 5 : 30;
     if (!best || time < best) save.daily.done[g.daily.date] = time;
+  } else if (g.trip !== null && g.trip !== undefined) {
+    const trip = todaysTrip(save);
+    coins = trip.done[g.trip] ? 3 : 15;
+    trip.done[g.trip] = true;
+    if (!trip.bonus && trip.done.every(Boolean)) { trip.bonus = true; coins += TRIP_BONUS; g.tripFinished = true; }
   } else {
     coins = 3 + g.level.gapCount * 2;
   }
+  skillUpdate(save, { won: true, crashes: p.crashes, hints: p.hints, stars });
   if (stars === 3 && save.condition < maxCondition(save)) save.condition++; // a perfect run fixes a little damage
   save.coins += coins;
   const t = g.traits;
-  const done = missionEvent(save, 'win', { stars, hints: p.hints, crashes: p.crashes, gaps: g.level.gapCount, time, tunnels: t.tunnels, cross: t.cross, traps: t.rocks, superSec: g.superSec, daily: !!g.daily });
+  const win = { stars, hints: p.hints, crashes: p.crashes, gaps: g.level.gapCount, time, tunnels: t.tunnels, cross: t.cross, traps: t.rocks, superSec: g.superSec, daily: !!g.daily,
+    frozen: p.frozenAtArrival, quick: !n && !g.daily ? g.difficulty : null, night: g.level.params?.tod === 'night', trip: g.trip !== null && g.trip !== undefined };
+  const done = missionEvent(save, 'win', win);
+  const got = stickerEvent(save, 'win', win);
   persist();
-  const missionHtml = done.map((m) => `<p class="mission-done">🎯 Mission done: ${esc(m.text)} <b>+🪙${m.coins} +1 ${m.gadget.icon}</b></p>`).join('')
-    + (done.bonus ? `<p class="mission-done">🏆 All 3 missions done! <b>+🪙${done.bonus}</b></p>` : '');
+  const missionHtml = missionLines(done) + stickerLines(got);
   const starHtml = `<div class="stars">${[0, 1, 2].map((i) => `<span class="${i < stars ? 'on' : ''}">★</span>`).join('')}</div>`;
   const msg = ['', 'You made it!', 'Great driving!', 'Perfect run!'][stars];
   const why = byTime < byMistakes ? `<p>⏱ Finish within <b>${byTime === 2 ? g.par.par3 : g.par.par2}s</b> for ${'★'.repeat(byTime + 1)}</p>` : '';
@@ -789,7 +911,15 @@ function singleResult(p) {
       if (el && r.me) el.textContent = `🏆 You're #${r.me.rank} of ${r.count} ${g.daily ? 'today' : 'on this level'}`;
     }).catch(() => { const el = $('#rank-line'); if (el) el.textContent = 'Rankings need the internet'; });
   }
-  if (g.daily) {
+  if (g.trip !== null && g.trip !== undefined) {
+    const trip = todaysTrip(save);
+    const next = trip.done.findIndex((d) => !d);
+    const dots = `<p class="trip-line">${trip.done.map((d) => (d ? '🟠' : '⚪')).join(' ')}</p>`;
+    const extra = g.tripFinished ? `<p class="coins-won">🧭 Trip complete! +🪙 ${TRIP_BONUS} bonus</p><p class="muted">A new trip is ready tomorrow.</p>` : '';
+    const btns = next >= 0 ? [{ label: `Next stop ${next + 1} ▶`, onClick: () => startSingle({ trip: next }) }] : [];
+    btns.push({ label: '🏠 Menu', cls: 'c-blue', onClick: () => goMenu() });
+    showModal(body + dots + extra, btns);
+  } else if (g.daily) {
     showModal(body, [
       { label: '🏆 Rankings', onClick: () => { rankTab = 'daily'; goMenu('ranks'); } },
       { label: '🏠 Menu', cls: 'c-blue', onClick: () => goMenu() },
@@ -958,7 +1088,7 @@ net.on('roundOver', (m) => {
   for (const p of game.players) { clearTimeout(p.autoTimer); if (p.state === 'build') p.state = 'done'; renderPanel(p); }
   renderOpponents();
   const youWon = m.winnerId === net.id;
-  if (youWon) sfx.roundWin();
+  if (youWon) { sfx.roundWin(); noteEvent('race'); }
   const host = online.hostId === net.id;
   setTimeout(() => {
     if (!game || game.mode !== 'online') return;
@@ -996,12 +1126,15 @@ function unlocked(n) {
 function renderLevels() {
   const total = Object.values(save.stars).reduce((a, b) => a + b, 0);
   $('#total-stars').textContent = `★ ${total} / ${TOTAL_LEVELS * 3}`;
-  const wc = ['#2fb36b', '#ff8a2a', '#2f7fe0', '#c2408a', '#6f7b88', '#c8361f', '#3a6fd8', '#4f8a5b', '#ff4f9a'];
+  const wc = ['#2fb36b', '#ff8a2a', '#2f7fe0', '#c2408a', '#6f7b88', '#c8361f', '#3a6fd8', '#4f8a5b', '#ff4f9a', '#0f8fb8', '#5b4aa8', '#e0567f', '#7b5cf0'];
   $('#worlds').innerHTML = WORLDS.map((w, i) => {
     const got = Array.from({ length: LEVELS_PER_WORLD }, (_, k) => save.stars[i * LEVELS_PER_WORLD + k + 1] || 0).reduce((a, b) => a + b, 0);
-    return `<button class="world ${i === worldTab ? 'on' : ''}" data-w="${i}" style="--wc:${wc[i]}"><i>${w.icon}</i><b>${w.name}</b><small>${w.blurb} · ★${got}</small></button>`;
+    return `<button class="world ${i === worldTab ? 'on' : ''}" data-w="${i}" style="--wc:${wc[i]}"><i>${w.icon}</i><b>${w.name}</b><small><span class="wb">${w.blurb} · </span>★${got}</small></button>`;
   }).join('');
   $$('#worlds .world').forEach((b) => b.addEventListener('click', () => { sfx.click(); worldTab = Number(b.dataset.w); renderLevels(); }));
+  // on phones the worlds are a sideways strip: keep the chosen one in view
+  const on = $('#worlds .world.on');
+  if (on && $('#worlds').scrollWidth > $('#worlds').clientWidth) $('#worlds').scrollLeft = on.offsetLeft - ($('#worlds').clientWidth - on.offsetWidth) / 2;
   let html = '';
   for (let k = 1; k <= LEVELS_PER_WORLD; k++) {
     const n = worldTab * LEVELS_PER_WORLD + k;
@@ -1058,7 +1191,16 @@ function renderSettings() {
   $('#set-cross').checked = s.preview;
   $('#set-sound').checked = s.sound;
   $('#set-unlock').checked = s.unlock;
+  $('#set-gfx').value = s.gfx || 'auto';
+  $('#set-gfx-now').textContent = s.gfx === 'auto' ? `(now: ${quality.tier})` : '';
 }
+$('#set-gfx').addEventListener('change', (e) => {
+  save.settings.gfx = e.target.value;
+  persist();
+  quality.set(detectTier(save.settings.gfx));
+  dprCap = quality.t.dpr; applyDpr(); layout();
+  renderSettings();
+});
 $('#set-lang').addEventListener('change', (e) => { save.settings.lang = e.target.value; persist(); restartMic(); renderEngineNote(); });
 $('#set-engine').addEventListener('change', (e) => {
   save.settings.engine = e.target.value;
@@ -1117,10 +1259,11 @@ function pauseMenu() {
   if (!game) return;
   const g = game;
   const btns = [{ label: '▶ Resume', onClick: hideModal }];
-  if (g.mode === 'single' && !g.repair) btns.push({ label: '↺ Restart', cls: 'c-orange', onClick: () => startSingle(g.restart) });
+  if (g.rush) btns.push({ label: '↺ Restart', cls: 'c-orange', onClick: startRush });
+  else if (g.mode === 'single' && !g.repair) btns.push({ label: '↺ Restart', cls: 'c-orange', onClick: () => startSingle(g.restart) });
   if (g.mode === 'online') btns.push({ label: 'Leave room', cls: 'c-red', onClick: leaveOnline });
-  else btns.push({ label: '🏠 Menu', cls: 'c-blue', onClick: () => goMenu(g.campaign ? 'levels' : 'title') });
-  showModal(`<h2>⏸ Paused</h2><p>${esc($('#tb-level').textContent)}</p>`, btns);
+  else btns.push({ label: '🏠 Menu', cls: 'c-blue', onClick: () => goMenu(g.campaign ? 'levels' : g.rush ? 'quick' : 'title') });
+  showModal(`<h2>⏸ Paused</h2><p>${esc($('#tb-level').textContent)}</p>${g.rush ? '<p class="muted">The Rush clock waits while you are paused.</p>' : ''}`, btns);
 }
 
 // ---------------- voice ----------------
@@ -1237,7 +1380,7 @@ function onVoiceDirection(c) {
   const p = voicePlayer();
   if (!p || p.state !== 'build' || modalOpen()) return;
   action(p, c);
-  noteMission('voice');
+  noteEvent('voice');
   navigator.vibrate?.(30);
   const span = `<span class="cmd">${CHOICE_ICONS[c]} ${CHOICE_NAMES[c]}</span>`;
   $('#vb-text').insertAdjacentHTML('beforeend', span);
@@ -1318,27 +1461,106 @@ function pollGamepads() {
   }
 }
 
-// ---------------- pointer picking ----------------
-let downAt = null;
+// ---------------- pointer: tap and swipe-to-draw ----------------
+// Tap the glowing gap to put a straight piece there (tap a placed piece to turn it).
+// Or draw: press on a gap and drag towards the tile the track should go to. The piece is laid as
+// soon as the finger leaves the tile, so one long swipe along the route can fill several gaps.
+// Each finger is tracked on its own, so two players can draw at once on a shared tablet.
+const drags = new Map(); // pointerId -> { v, x, y, gi, placed, moved }
 function viewAt(x, y) { return views.find((v) => v.player && x >= v.rect.x && x < v.rect.x + v.rect.w && y >= v.rect.y && y < v.rect.y + v.rect.h); }
-function cellAt(v, x, y) {
-  const nx = ((x - v.rect.x) / v.rect.w) * 2 - 1;
-  const ny = -((y - v.rect.y) / v.rect.h) * 2 + 1;
-  return v.board.pick(nx, ny);
+function ndcIn(v, x, y) { return [((x - v.rect.x) / v.rect.w) * 2 - 1, -((y - v.rect.y) / v.rect.h) * 2 + 1]; }
+function cellAt(v, x, y) { return v.board.pick(...ndcIn(v, x, y)); }
+const gapAt = (c) => (c ? game.level.gaps.findIndex((g) => g.x === c.x && g.y === c.y) : -1);
+const canBuild = (p) => p && p.state === 'build' && !game.locked && !game.roundOver;
+
+/** Lay a piece on gap gi so the track leaves through side d. Returns true if something was placed. */
+function drawPiece(p, gi, d) {
+  const gap = game.level.gaps[gi];
+  if (d === opp(gap.heading)) return false; // that is where the train comes from
+  const c = relTurn(gap.heading, d);
+  if (gi === p.choices.length) { action(p, c); return true; }
+  if (gi < p.choices.length) {
+    if (p.choices[gi] === c) return true;
+    p.choices[gi] = c;
+    sfx.place();
+    flashButton(p, c);
+    applyChoices(p);
+    return true;
+  }
+  toastFor(p, 'Not yet!', 'Fill the glowing piece first', '', 1.2);
+  return false;
 }
-canvas.addEventListener('pointerdown', (e) => { downAt = { x: e.clientX, y: e.clientY }; unlockAudio(); });
+
+canvas.addEventListener('pointerdown', (e) => {
+  unlockAudio();
+  const drag = { x: e.clientX, y: e.clientY, gi: -1, placed: false, moved: 0, v: null };
+  drags.set(e.pointerId, drag);
+  if (!game) return;
+  const v = viewAt(e.clientX, e.clientY);
+  if (!v || !canBuild(v.player)) return;
+  drag.v = v;
+  const gi = gapAt(cellAt(v, e.clientX, e.clientY));
+  if (gi >= 0 && gi <= v.player.choices.length) {
+    // pressing on a gap draws track instead of turning the camera
+    drag.gi = gi;
+    if (v.controls) v.controls.enabled = false;
+    canvas.setPointerCapture?.(e.pointerId);
+    v.board.dragHint?.(gi);
+  }
+});
+canvas.addEventListener('pointermove', (e) => {
+  const drag = drags.get(e.pointerId);
+  if (drag && game && drag.v) {
+    drag.moved = Math.max(drag.moved, Math.hypot(e.clientX - drag.x, e.clientY - drag.y));
+    const v = drag.v, p = v.player;
+    const f = v.board.pickPoint(...ndcIn(v, e.clientX, e.clientY));
+    if (!f || !canBuild(p)) return;
+    if (drag.gi < 0) {
+      // sliding onto the next gap (or a placed one) picks it up
+      const gi = gapAt({ x: Math.round(f.x), y: Math.round(f.y) });
+      if (gi >= 0 && gi <= p.choices.length) { drag.gi = gi; v.board.dragHint(gi); }
+      return;
+    }
+    const g = game.level.gaps[drag.gi];
+    const dx = f.x - g.x, dy = f.y - g.y;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < 0.62) return;
+    const d = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : 3) : (dy > 0 ? 2 : 0);
+    if (drawPiece(p, drag.gi, d)) drag.placed = true;
+    drag.gi = -1;
+    v.board.dragHint(-1);
+    return;
+  }
+  if (!game || e.buttons) return;
+  const v = viewAt(e.clientX, e.clientY);
+  canvas.style.cursor = v && gapAt(cellAt(v, e.clientX, e.clientY)) >= 0 ? 'pointer' : '';
+});
+function endDrag(e) {
+  const drag = drags.get(e.pointerId);
+  drags.delete(e.pointerId);
+  if (drag?.v?.controls) drag.v.controls.enabled = true;
+  drag?.v?.board.dragHint?.(-1);
+  return drag;
+}
+canvas.addEventListener('pointercancel', endDrag);
 canvas.addEventListener('pointerup', (e) => {
-  if (!downAt || !game) return;
-  const moved = Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y);
-  downAt = null;
-  if (moved > 6) return;
+  const drag = endDrag(e);
+  if (!drag || !game || drag.placed) return;
+  if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 10 || drag.moved > 14) return;
   const v = viewAt(e.clientX, e.clientY);
   if (!v) return;
-  const c = cellAt(v, e.clientX, e.clientY);
-  if (!c) return;
+  // tap a toy in Toy Town: it hops and squeaks
+  if (gapAt(cellAt(v, e.clientX, e.clientY)) < 0) {
+    const toy = v.board.poke(...ndcIn(v, e.clientX, e.clientY));
+    if (toy) { sfx.boing(); noteEvent('poke', { kind: toy }); return; }
+  }
+  // tap your train (not a gap) to toot its horn
+  if (gapAt(cellAt(v, e.clientX, e.clientY)) < 0 && v.board.hitTrain(...ndcIn(v, e.clientX, e.clientY))) {
+    if (v.board.toot()) { horn(v.player?.skin?.engine); noteEvent('toot'); }
+    return;
+  }
   const p = v.player;
-  if (p.state !== 'build' || game.locked || game.roundOver) return;
-  const gi = game.level.gaps.findIndex((g) => g.x === c.x && g.y === c.y);
+  if (!canBuild(p)) return;
+  const gi = gapAt(cellAt(v, e.clientX, e.clientY));
   if (gi < 0) return;
   if (gi < p.choices.length) {
     const order = ['S', 'L', 'R'];
@@ -1351,52 +1573,101 @@ canvas.addEventListener('pointerup', (e) => {
     toastFor(p, 'Not yet!', 'Fill the glowing piece first', '', 1.2);
   }
 });
-canvas.addEventListener('pointermove', (e) => {
-  if (!game || e.buttons) return;
-  const v = viewAt(e.clientX, e.clientY);
-  const c = v && cellAt(v, e.clientX, e.clientY);
-  const hot = c && game.level.gaps.some((g) => g.x === c.x && g.y === c.y);
-  canvas.style.cursor = hot ? 'pointer' : '';
-});
+
+// ---------------- picture coach ----------------
+// For children who can't read yet: on the first Adventure levels (until each is won) a cartoon hand
+// shows the swipe on the glowing gap, then taps GO. It follows the board if it is turned.
+let coachNext = 0;
+function coachTick(now) {
+  if (now < coachNext) return;
+  coachNext = now + 200;
+  const el = $('#coach');
+  const p = game?.players?.[0];
+  const on = game && game.mode === 'single' && game.campaign && game.campaign <= 3 && !save.stars[game.campaign]
+    && p.state === 'build' && !game.locked && !modalOpen() && p.board.time > 1.6 && !drags.size;
+  if (!on) { if (!el.hidden) { el.hidden = true; el.className = ''; } return; }
+  const L = game.level, i = p.choices.length;
+  if (i < L.gapCount) {
+    const g = L.gaps[i], d = turn(g.heading, L.solution[i]);
+    const [x, y] = window.__rq.cellScreen(g.x, g.y);
+    const [x1, y1] = window.__rq.cellScreen(g.x + DX[d], g.y + DY[d]);
+    el.style.cssText = `--x:${x}px;--y:${y}px;--x1:${x1}px;--y1:${y1}px`;
+    if (el.className !== 'swipe') el.className = 'swipe';
+  } else {
+    const r = p.panel.querySelector('.pbtn.go').getBoundingClientRect();
+    el.style.cssText = `--x:${r.left + r.width / 2}px;--y:${r.top + r.height / 2}px`;
+    if (el.className !== 'tap') el.className = 'tap';
+  }
+  el.hidden = false;
+}
 
 // ---------------- render loop ----------------
 let last = performance.now();
+const camSaved = { p: new THREE.Vector3(), q: new THREE.Quaternion() }, camSph = new THREE.Spherical(), tmpCam = new THREE.Vector3();
+let timeScale = 1; // tests run the world faster (software rendering is slow)
+let frameNo = 0, prevFrozen = null;
 function frame(now) {
   requestAnimationFrame(frame);
   const raw = now - last;
   const dt = Math.min(0.05, raw / 1000);
   last = now;
+  watchFps(raw);
+  frameNo++;
+  // Behind the menus the background diorama runs at 30 fps: it is mostly covered, and phones
+  // stay cooler. Skipping every GL call keeps the last picture on the canvas.
+  const menuSkip = !game && frameNo % 2 === 1 && quality.tier !== 'high';
+  const shadowNow = quality.tier === 'high' || frameNo % 2 === 0;
   // Time freeze gadget: the clock stands still
   const frozen = game?.freezeUntil > now;
   if (frozen) game.startTime += raw;
-  $('#tb-timer').classList.toggle('frozen', !!frozen);
+  if (frozen !== prevFrozen) { prevFrozen = frozen; $('#tb-timer').classList.toggle('frozen', !!frozen); }
   pollGamepads();
+  coachTick(now);
   const H = window.innerHeight;
-  renderer.setScissorTest(false);
-  renderer.setClearColor('#ffffff', 1);
-  renderer.clear();
-  renderer.setScissorTest(true);
+  if (!menuSkip) {
+    renderer.setScissorTest(false);
+    renderer.setClearColor('#ffffff', 1);
+    renderer.clear();
+    renderer.setScissorTest(true);
+  }
   for (const v of views) {
     if (!v.rect) continue;
-    v.board.update(dt);
+    for (let k = 0; k < timeScale; k++) v.board.update(dt);
     v.onFrame?.(dt);
     v.controls?.update();
+    if (menuSkip) continue;
     const { x, y, w, h } = v.rect;
     renderer.setViewport(x, H - y - h, w, h);
     renderer.setScissor(x, H - y - h, w, h);
     const cam = v.board.camera;
     const sh = v.board.shake;
-    const saved = sh > 0 ? cam.position.clone() : null;
-    if (sh > 0) cam.position.add(new THREE.Vector3((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh, 0));
+    // fly-in when a level starts: swoop down from high up and round to the side
+    const intro = v.player && v.board.camTarget ? Math.min(1, v.board.time / 1.5) : 1;
+    const moved = sh > 0 || intro < 1;
+    if (moved) { camSaved.p.copy(cam.position); camSaved.q.copy(cam.quaternion); }
+    if (intro < 1) {
+      const k = 1 - (1 - intro) ** 3, u = 1 - k;
+      const tgt = v.board.camTarget;
+      camSph.setFromVector3(tmpCam.copy(cam.position).sub(tgt));
+      camSph.theta += u * 1.2;
+      camSph.phi *= 1 - u * 0.6;
+      camSph.radius *= 1 + u * 1.1;
+      cam.position.setFromSpherical(camSph).add(tgt);
+      cam.lookAt(tgt);
+    }
+    if (sh > 0) cam.position.add(tmpCam.set((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh, 0));
+    renderer.shadowMap.needsUpdate = shadowNow || v.board.time < 0.1; // each board has its own sun
     renderer.render(v.board.scene, cam);
-    if (saved) cam.position.copy(saved);
+    if (moved) { cam.position.copy(camSaved.p); cam.quaternion.copy(camSaved.q); }
   }
-  if (game && !game.locked && !game.roundOver && game.mode !== 'menu') {
+  if (game?.rush && !game.locked) rushTick(game, game.players[0], frozen ? 0 : Math.min(raw, 250) / 1000);
+  else if (game && !game.locked && !game.roundOver && game.mode !== 'menu') {
     const p = game.players[0];
     if (p.state !== 'won') {
       const t = (now - game.startTime) / 1000;
       const el = $('#tb-timer');
-      el.textContent = (frozen ? '⏸ ' : '⏱ ') + t.toFixed(1);
+      const txt = (frozen ? '🧊 ' : '⏱ ') + t.toFixed(1);
+      if (el.textContent !== txt) el.textContent = txt; // a DOM write only when the tenth changes
       if (game.par) {
         const { par3, par2 } = game.par;
         el.classList.toggle('late', t > par3 && t <= par2);
@@ -1415,18 +1686,26 @@ function renderWallet() {
     + (save.daily.streak ? `<span>🔥 ${save.daily.streak}-day streak</span>` : '')
     + `<span class="${save.condition <= 0 ? 'broken' : ''}">🔧 ${save.condition <= 0 ? 'Needs repair' : `${save.condition}/${max}`}</span>`;
   renderMissions();
+  $('#sticker-count').textContent = `${Object.keys(save.stickers).length}/${STICKERS.length}`;
   const dc = dailyChallenge();
   const done = save.daily.done[dc.date];
   $('#daily-sub').textContent = done ? `✅ Done · best ${done}s` : `Today: ${DIFFICULTY[dc.difficulty].label}`;
 }
 // ---------------- daily missions ----------------
-function noteMission(ev, data) {
+// Count an event for missions and stickers, and pop up anything it finished.
+function noteEvent(ev, data) {
   const done = missionEvent(save, ev, data);
-  if (!done.length && !done.bonus) return;
+  const got = stickerEvent(save, ev, data);
   persist();
-  done.forEach((m, i) => setTimeout(() => toast('🎯 Mission done!', `${m.text} · +🪙${m.coins} +1 ${m.gadget.icon}`, 'good', { life: 3 }), i * 900));
-  if (done.bonus) setTimeout(() => toast('🏆 All missions done!', `+🪙 ${done.bonus}`, 'good', { life: 3 }), done.length * 900);
+  const pops = done.map((m) => ['🎯 Mission done!', `${m.text} · +🪙${m.coins} +1 ${m.gadget.icon}`]);
+  if (done.bonus) pops.push(['🏆 All missions done!', `+🪙 ${done.bonus}`]);
+  if (got.length > 2) pops.push([`🏅 ${got.length} new stickers! ${got.map((k) => k.icon).join('')}`, `+🪙${got.length * STICKER_COINS} · see them in the Sticker book`]);
+  else for (const k of got) pops.push([`🏅 New sticker: ${k.icon} ${k.name}`, `${k.how} · +🪙${STICKER_COINS}`]);
+  pops.forEach(([t, sub], i) => setTimeout(() => toast(t, sub, 'good', { life: 3, hold: true }), i * 900));
 }
+const missionLines = (done) => done.map((m) => `<p class="mission-done">🎯 Mission done: ${esc(m.text)} <b>+🪙${m.coins} +1 ${m.gadget.icon}</b></p>`).join('')
+  + (done.bonus ? `<p class="mission-done">🏆 All 3 missions done! <b>+🪙${done.bonus}</b></p>` : '');
+const stickerLines = (got) => got.map((k) => `<p class="mission-done sticker-got"><span class="stk mini">${k.icon}</span> New sticker: ${esc(k.name)} <b>+🪙${STICKER_COINS}</b></p>`).join('');
 function renderMissions() {
   const list = todaysMissions(save);
   persist();
@@ -1446,9 +1725,35 @@ function renderSuper() {
   $$('.super-seg button').forEach((b) => b.classList.toggle('on', Number(b.dataset.sec) === save.settings.superSec));
 }
 $$('.super-seg button').forEach((b) => b.addEventListener('click', () => { sfx.click(); save.settings.superSec = Number(b.dataset.sec); persist(); renderSuper(); }));
+// The big Play button: carry on with the first Adventure level that has no stars yet.
+function nextLevel() {
+  for (let n = 1; n <= TOTAL_LEVELS; n++) if (!save.stars[n] && unlocked(n)) return n;
+  return TOTAL_LEVELS;
+}
+function renderPlay() {
+  const n = nextLevel();
+  const w = WORLDS[Math.floor((n - 1) / LEVELS_PER_WORLD)];
+  $('#play-sub').textContent = `${w.icon} Level ${n}`;
+  $('#adv-sub').textContent = `${TOTAL_LEVELS} levels`;
+  const trip = todaysTrip(save);
+  persist();
+  const next = trip.done.findIndex((d) => !d);
+  $('#trip-dots').innerHTML = trip.done.map((d, i) => `<i class="${d ? 'on' : i === next ? 'next' : ''}"></i>`).join('');
+  $('#trip-sub').textContent = next < 0 ? 'All done! New trip tomorrow' : next === 0 ? '3 new puzzles for you' : `Stop ${next + 1} of 3`;
+  $('#btn-trip').classList.toggle('done', next < 0);
+}
+$('#btn-trip').addEventListener('click', () => {
+  sfx.click(); unlockAudio();
+  const trip = todaysTrip(save);
+  const next = trip.done.findIndex((d) => !d);
+  startSingle({ trip: next < 0 ? 2 : next });
+});
+$('#btn-play').addEventListener('click', () => { sfx.click(); unlockAudio(); startSingle({ campaign: nextLevel() }); });
 $('#btn-daily').addEventListener('click', () => { sfx.click(); unlockAudio(); startSingle({ daily: dailyChallenge() }); });
 
 function checkInModal() {
+  // Never over a level or another pop-up (a quick tap on Play beat the timer): it waits for the title.
+  if (game || modalOpen() || $('#scr-title').hidden) return;
   const r = checkIn(save);
   if (!r) return;
   persist();
@@ -1456,7 +1761,7 @@ function checkInModal() {
   const boxes = CHECKIN_REWARDS.map((c, i) => `<div class="${i + 1 < day ? 'got' : i + 1 === day ? 'today' : ''}">Day ${i + 1}<b>🪙${c}</b></div>`).join('');
   const extra = r.day === 7 ? '<p><b>🌈 Rainbow pattern unlocked in the Garage!</b></p>' : '<p class="muted">Come back tomorrow for more. 7 days in a row unlocks the 🌈 Rainbow pattern.</p>';
   showModal(`<h2>📅 Daily check-in</h2><p>Day ${r.day} in a row! <span class="coins-won">+🪙 ${r.reward}</span></p><div class="checkin">${boxes}</div>${extra}`,
-    [{ label: 'Collect ▶', onClick: () => { hideModal(); renderWallet(); } }]);
+    [{ label: 'Collect ▶', onClick: () => { hideModal(); noteEvent('check'); renderWallet(); } }]);
   sfx.ding();
 }
 
@@ -1513,6 +1818,7 @@ function previewSkin() {
   const skin = skinOf(save);
   if (garagePreview?.kind === 'paint') skin.color = PAINTS.find((p) => p.id === garagePreview.id).color;
   if (garagePreview?.kind === 'pattern') skin.pattern = garagePreview.id;
+  if (garagePreview?.kind === 'engine') skin.engine = garagePreview.id;
   return skin;
 }
 function renderGarage() {
@@ -1523,6 +1829,11 @@ function renderGarage() {
     const owned = save.owned.paints.includes(p.id);
     const on = skin.color === p.color && (garagePreview?.kind === 'paint' ? garagePreview.id === p.id : save.skin.paint === p.id);
     return `<button class="swatch ${on ? 'on' : ''} ${owned ? '' : 'locked'}" style="--sw:${p.color}" data-paint="${p.id}" title="${owned ? 'Use' : '🪙 ' + p.price}">${owned ? '' : p.price}</button>`;
+  }).join('');
+  $('#g-engines').innerHTML = ENGINES.map((e) => {
+    const owned = hasEngine(save, e.id);
+    const sub = owned ? (skinOf(save).engine === e.id ? 'In use' : 'Owned') : e.earn ? `🏅 ${e.earn}` : `🪙 ${e.price}`;
+    return `<button class="pat eng ${skin.engine === e.id ? 'on' : ''} ${owned ? '' : 'locked'}" data-engine="${e.id}"><i>${e.icon}</i>${e.name}<small>${sub}</small></button>`;
   }).join('');
   const base = skinOf(save).color;
   $('#g-patterns').innerHTML = PATTERN_SHOP.map((p) => {
@@ -1562,6 +1873,13 @@ $('#scr-garage').addEventListener('click', (e) => {
     else if (garagePreview?.kind === 'paint' && garagePreview.id === p.id) {
       if (buy(p.price)) { save.owned.paints.push(p.id); save.skin.paint = p.id; garagePreview = null; toast('New paint! 🎨', '', 'good'); }
     } else { garagePreview = { kind: 'paint', id: p.id }; sfx.click(); toast('Trying it on 👀', `Tap again to buy for 🪙 ${p.price}`, '', { life: 1.6 }); }
+  } else if (b.dataset.engine) {
+    const e = ENGINES.find((x) => x.id === b.dataset.engine);
+    if (hasEngine(save, e.id)) { save.skin.engine = e.id; garagePreview = null; sfx.click(); }
+    else if (e.earn) { garagePreview = { kind: 'engine', id: e.id }; sfx.click(); toast(`🏅 ${e.icon} ${e.name}`, `Earn it: ${e.earn}`, '', { life: 2.2 }); }
+    else if (garagePreview?.kind === 'engine' && garagePreview.id === e.id) {
+      if (buy(e.price)) { save.owned.engines = [...(save.owned.engines || ['steam']), e.id]; save.skin.engine = e.id; garagePreview = null; toast(`New engine! ${e.icon}`, '', 'good'); }
+    } else { garagePreview = { kind: 'engine', id: e.id }; sfx.click(); toast('Trying it on 👀', `Tap again to buy for 🪙 ${e.price}`, '', { life: 1.6 }); }
   } else if (b.dataset.pattern) {
     const p = PATTERN_SHOP.find((x) => x.id === b.dataset.pattern);
     if (hasPattern(save, p.id)) { save.skin.pattern = p.id; garagePreview = null; sfx.click(); }
@@ -1585,8 +1903,126 @@ $('#scr-garage').addEventListener('click', (e) => {
     if (buy(REPAIR_PRICE)) { fullRepair(); toast('Repaired! 🔧', '', 'good'); }
   } else return;
   persist();
+  noteEvent('check');
   renderGarage();
 });
+// ---------------- rush ----------------
+// Two minutes to solve as many puzzles as you can; they get harder as you go. The clock only runs
+// while you are building (not while the train drives or the game is paused). A crash or a hint
+// costs time instead of stars, and the train takes no damage.
+const RUSH_SECONDS = 120;
+const RUSH_CRASH = 5;
+const RUSH_HINT = 10;
+const RUSH_STEPS = ['easy', 'easy', 'moderate', 'moderate', 'hard', 'junction', 'hard', 'tricky', 'tunnel', 'expert', 'junction', 'master', 'tunnel', 'ultimate'];
+function startRush() {
+  unlockAudio();
+  rushPuzzle({ left: RUSH_SECONDS, solved: 0, lastSolve: 0 });
+}
+function rushPuzzle(rush) {
+  const difficulty = RUSH_STEPS[Math.min(rush.solved, RUSH_STEPS.length - 1)];
+  const level = generateLevel(randomParams(difficulty, randSeed()));
+  const me = makePlayer(0, save.name || 'You', PLAYER_COLORS[0], 'solo', { skin: skinOf(save) });
+  beginMatch({ mode: 'single', level, players: [me], difficulty, title: `⏱️ Rush · puzzle ${rush.solved + 1}` });
+  game.rush = rush;
+  document.body.classList.add('rushing'); // phones show the countdown even where the clock is normally hidden
+  renderPanel(me);
+  const tag = $('#tb-par');
+  tag.hidden = false;
+  tag.title = 'Puzzles solved in this Rush';
+  tag.textContent = `✅ ${rush.solved}`;
+  rushTick(game, me, 0);
+  if (!rush.solved) toast('⏱️ Rush!', `Solve as many as you can in ${RUSH_SECONDS / 60} minutes`, 'good', { life: 2.6 });
+}
+function rushTick(g, p, dt) {
+  const rush = g.rush;
+  if (p.state === 'build' && !modalOpen()) rush.left -= dt;
+  const el = $('#tb-timer');
+  const left = Math.max(0, rush.left);
+  const text = `⏱ ${Math.floor(Math.ceil(left) / 60)}:${String(Math.ceil(left) % 60).padStart(2, '0')}`;
+  if (el.textContent !== text) el.textContent = text;
+  el.classList.toggle('late', left <= 30 && left > 10);
+  el.classList.toggle('later', left <= 10);
+  if (rush.left <= 0 && p.state === 'build') rushOver(g);
+}
+function rushPenalty(sec) {
+  game.rush.left -= sec;
+  const el = $('#tb-timer');
+  el.classList.remove('penalty');
+  void el.offsetWidth;
+  el.classList.add('penalty');
+  el.dataset.pen = `−${sec}s`;
+}
+function rushCrash(p, reason) {
+  const g = game;
+  p.board.stopRuns();
+  p.choices = [];
+  p.state = 'build';
+  p.board.setChoices([]);
+  renderPanel(p);
+  rushPenalty(RUSH_CRASH);
+  toast(crashText(p, reason)[0], `−${RUSH_CRASH} seconds · pieces cleared`, 'bad', { life: 1.6 });
+  if (g.rush.left <= 0) rushOver(g);
+}
+function rushSolved(p) {
+  const g = game;
+  const rush = g.rush;
+  rush.solved++;
+  rush.lastSolve = Math.round((RUSH_SECONDS - rush.left) * 10) / 10;
+  $('#tb-par').textContent = `✅ ${rush.solved}`;
+  const next = RUSH_STEPS[Math.min(rush.solved, RUSH_STEPS.length - 1)];
+  const harder = next !== g.difficulty ? `Next: ${DIFFICULTY[next].label}` : '';
+  toast(`✅ ${rush.solved} solved!`, harder, 'good', { life: 1.2 });
+  setTimeout(() => { if (game === g) rushPuzzle(rush); }, 700);
+}
+function rushOver(g) {
+  const rush = g.rush;
+  g.locked = true;
+  const p = g.players[0];
+  clearTimeout(p.autoTimer);
+  renderPanel(p);
+  const n = rush.solved;
+  const coins = n * 4;
+  const best = save.rushBest;
+  save.coins += coins;
+  if (n > best) save.rushBest = n;
+  const done = missionEvent(save, 'rush', { solved: n });
+  const got = stickerEvent(save, 'rush', { solved: n });
+  persist();
+  n ? sfx.win() : sfx.error();
+  const record = n > best && best ? ' · 🎯 new best!' : best ? ` · best ${best}` : '';
+  const body = `<h2>⏱️ Time's up!</h2><div class="rush-score">${n}</div><p>puzzle${n === 1 ? '' : 's'} solved${record}</p>`
+    + `<p class="coins-won">+🪙 ${coins}</p>${missionLines(done)}${stickerLines(got)}${n ? '<p class="muted" id="rank-line">Checking the rankings…</p>' : ''}`;
+  if (n) {
+    api('/api/score', { board: 'rush', player: save.player, name: save.name || 'Engineer', solved: n, time: Math.max(0.1, rush.lastSolve) }).then((r) => {
+      const el = $('#rank-line');
+      if (el && r.me) el.textContent = `🏆 You're #${r.me.rank} of ${r.count} in Rush`;
+    }).catch(() => { const el = $('#rank-line'); if (el) el.textContent = 'Rankings need the internet'; });
+  }
+  showModal(body, [
+    { label: '↺ Rush again', onClick: startRush },
+    { label: '🏆 Rankings', cls: 'c-orange', onClick: () => { rankTab = 'rush'; goMenu('ranks'); } },
+    { label: '🏠 Menu', cls: 'c-blue', onClick: () => goMenu('quick') },
+  ]);
+}
+$('#btn-rush').addEventListener('click', () => { sfx.click(); startRush(); });
+function renderRushBest() {
+  $('#rush-sub').textContent = save.rushBest ? `2 minutes · your best: ${save.rushBest}` : '2 minutes · how many can you solve?';
+}
+
+// ---------------- sticker book ----------------
+function renderStickers() {
+  const have = Object.keys(save.stickers).length;
+  $('#sticker-total').textContent = `🏅 ${have}/${STICKERS.length}`;
+  let i = 0;
+  $('#sticker-book').innerHTML = STICKER_GROUPS.map(([title, list]) => `<h3>${esc(title)}</h3><div class="sticker-grid">` + list.map((k) => {
+    const when = save.stickers[k.id];
+    const hidden = !when && k.secret;
+    const tilt = ((i++ * 37) % 11) - 5; // a little wonky, like real stickers
+    return `<div class="sticker ${when ? 'got' : 'locked'}" title="${esc(hidden ? 'Secret sticker' : k.how)}">`
+      + `<span class="stk" style="--tilt:${tilt}deg">${hidden ? '❓' : k.icon}</span>${when === today() ? '<i class="new">NEW</i>' : ''}`
+      + `<b>${esc(hidden ? 'Secret sticker' : k.name)}</b><small>${esc(hidden ? 'Keep playing to find it!' : k.how)}</small></div>`;
+  }).join('') + '</div>').join('');
+}
 
 // ---------------- rankings ----------------
 async function api(path, body) {
@@ -1604,17 +2040,20 @@ async function renderRanks() {
   const sel = $('#rank-level');
   if (!sel.options.length) sel.innerHTML = Array.from({ length: TOTAL_LEVELS }, (_, i) => `<option value="${i + 1}">${i + 1} · ${campaignParams(i + 1).name}</option>`).join('');
   sel.value = String(rankLevel);
-  const board = rankTab === 'game' ? 'game' : rankTab === 'daily' ? 'D' + today() : 'L' + rankLevel;
+  const boardNow = () => ({ game: 'game', daily: 'D' + today(), rush: 'rush' }[rankTab] || 'L' + rankLevel);
+  const board = boardNow();
   const list = $('#rank-list');
-  const mine = rankTab === 'game' ? `⭐ ${totalStars(save)} stars` : rankTab === 'daily' ? (save.daily.done[today()] ? `${save.daily.done[today()]}s` : 'not played yet') : (save.best[rankLevel] ? `${save.best[rankLevel]}s` : 'not finished yet');
+  const mine = rankTab === 'game' ? `⭐ ${totalStars(save)} stars` : rankTab === 'daily' ? (save.daily.done[today()] ? `${save.daily.done[today()]}s` : 'not played yet')
+    : rankTab === 'rush' ? (save.rushBest ? `best ${save.rushBest} solved` : 'not played yet') : (save.best[rankLevel] ? `${save.best[rankLevel]}s` : 'not finished yet');
   list.innerHTML = '<p class="muted">Loading…</p>';
   try {
     const r = await api(`/api/top?board=${board}&player=${save.player}`);
-    if (board !== (rankTab === 'game' ? 'game' : rankTab === 'daily' ? 'D' + today() : 'L' + rankLevel)) return; // tab changed meanwhile
-    const val = (e) => (board === 'game' ? `★${e.stars} · ${e.levels} lv · ${e.time}s` : `${'★'.repeat(e.stars)} ${e.time}s`);
+    if (board !== boardNow()) return; // tab changed meanwhile
+    const val = (e) => (board === 'game' ? `★${e.stars} · ${e.levels} lv · ${e.time}s` : board === 'rush' ? `✅ ${e.solved} · ${e.time}s` : `${'★'.repeat(e.stars)} ${e.time}s`);
     const rows = r.top.map((e, i) => `<tr class="${r.me && r.me.rank === i + 1 ? 'me' : ''}"><td>${['🥇', '🥈', '🥉'][i] || i + 1}</td><td>${esc(e.name)}</td><td>${val(e)}</td></tr>`);
     if (r.me && r.me.rank > 10) rows.push(`<tr class="me"><td>${r.me.rank}</td><td>${esc(r.me.name)} (you)</td><td>${val(r.me)}</td></tr>`);
-    const intro = board === 'game' ? 'Total stars across Adventure, then total time.' : board.startsWith('D') ? 'Fastest on today’s Daily Challenge.' : 'Fastest on this level (more stars first).';
+    const intro = board === 'game' ? 'Total stars across Adventure, then total time.' : board === 'rush' ? 'Most puzzles solved in a 2-minute Rush, then the quickest.'
+      : board.startsWith('D') ? 'Fastest on today’s Daily Challenge.' : 'Fastest on this level (more stars first).';
     list.innerHTML = `<p class="muted">${intro} You: ${mine}</p>` + (rows.length ? `<table class="rank-table">${rows.join('')}</table>` : '<p>No one yet. Be the first! 🚂</p>');
   } catch {
     list.innerHTML = `<p class="muted">Rankings need the internet. Your record: ${mine}</p>`;
@@ -1629,7 +2068,9 @@ startDemo();
 show('title');
 const roomParam = new URLSearchParams(location.search).get('room');
 if (roomParam) { show('online'); $('#online-code').value = roomParam.toUpperCase().slice(0, 4); }
-else if (checkInDue(save)) setTimeout(checkInModal, 700);
+// (the daily check-in is scheduled by show('title') above)
+// Stickers for things done before the sticker book existed (stars, worlds, streaks, coins…)
+setTimeout(() => { noteEvent('check'); renderWallet(); }, 1200);
 requestAnimationFrame(frame);
 setTimeout(() => $('#loading').classList.add('gone'), 300);
 // On a fast link, fetch the voice archive in the background as soon as the title screen is up.
@@ -1668,4 +2109,17 @@ $('#btn-install').addEventListener('click', async () => {
 });
 window.addEventListener('appinstalled', () => { $('#btn-install').hidden = true; });
 
-window.__rq = { get game() { return game; }, get views() { return views; }, action, startSingle, get voice() { return voice; }, engines, save, persist, show };
+window.__rq = {
+  // test helper: screen position (CSS px) of the centre of grid cell x, y on player i's board
+  cellScreen(x, y, i = 0) {
+    const v = views.filter((w) => w.player)[i];
+    const p = v.board.cellPos(x, y).project(v.board.camera);
+    return [v.rect.x + ((p.x + 1) / 2) * v.rect.w, v.rect.y + ((1 - p.y) / 2) * v.rect.h];
+  },
+  startLocal(n = 2) { localCfg.n = n; startLocalRound(); },
+  set timeScale(k) { timeScale = k; }, quality, get renderInfo() { return { ...renderer.info.render, dpr: renderer.getPixelRatio() }; }, get game() { return game; }, get views() { return views; }, action, startSingle, startRush, get voice() { return voice; }, engines, save, persist, show };
+
+// No pinch-zoom or double-tap zoom on phones (iOS ignores user-scalable=no).
+for (const ev of ['gesturestart', 'gesturechange']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
+document.addEventListener('touchmove', (e) => { if (e.touches.length > 1 && !e.target.closest?.('#scene')) e.preventDefault(); }, { passive: false });

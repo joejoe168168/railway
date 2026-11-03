@@ -1,6 +1,6 @@
-// Progression: par times and stars, coins, daily check-in, the garage (paints, patterns, add-ons)
-// and train repairs. Pure logic on the saved data object; the UI lives in main.js.
-import { TOTAL_LEVELS, mulberry32 } from './level.js';
+// Progression: par times and stars, coins, daily check-in, the garage (paints, patterns, add-ons),
+// train repairs, gadgets, daily missions and the sticker book. Pure logic on the saved data object; the UI lives in main.js.
+import { TOTAL_LEVELS, WORLDS, LEVELS_PER_WORLD, mulberry32 } from './level.js';
 
 export const PAINTS = [
   { id: 'red', color: '#e8453c', price: 0 },
@@ -27,8 +27,17 @@ export const PATTERN_SHOP = [
   { id: 'rainbow', name: 'Rainbow', earn: '7-day check-in streak', check: (s) => (s.daily.best || 0) >= 7 },
   { id: 'galaxy', name: 'Galaxy', earn: 'Collect 60 stars', check: (s) => totalStars(s) >= 60 },
   { id: 'candy', name: 'Candy', earn: 'Collect 150 stars', check: (s) => totalStars(s) >= 150 },
-  { id: 'gold', name: 'Gold', earn: `Finish all ${TOTAL_LEVELS} levels`, check: (s) => Object.keys(s.stars).length >= TOTAL_LEVELS },
+  // 90 = the first nine worlds, so adding worlds never takes Gold away from anyone
+  { id: 'gold', name: 'Gold', earn: 'Finish 90 levels', check: (s) => Object.keys(s.stars).length >= 90 },
 ];
+
+// Engine shapes: the steam engine everyone starts with, a tram bought with coins, a bullet train earned.
+export const ENGINES = [
+  { id: 'steam', icon: '🚂', name: 'Steam', price: 0 },
+  { id: 'tram', icon: '🚋', name: 'Tram', price: 150 },
+  { id: 'bullet', icon: '🚄', name: 'Bullet', earn: 'Collect 100 stars', check: (s) => totalStars(s) >= 100 },
+];
+export const hasEngine = (s, id) => (s.owned.engines || []).includes(id) || !!ENGINES.find((e) => e.id === id)?.check?.(s) || id === 'steam';
 
 // Add-ons only work in single-player games, so races stay fair.
 export const ADDONS = [
@@ -44,13 +53,13 @@ export const GADGETS = [
   { id: 'periscope', icon: '🔭', name: 'Periscope', desc: 'Super mode: see the map again for 2 seconds.', price: 25, when: 'super' },
   { id: 'xray', icon: '🕶️', name: 'X-ray specs', desc: 'See inside every hill for 3 seconds.', price: 30, when: 'tunnels' },
   { id: 'detector', icon: '📡', name: 'Trap detector', desc: 'Every dead-end siding flashes red for 2 seconds.', price: 30, when: 'traps' },
-  { id: 'freeze', icon: '⏸️', name: 'Time freeze', desc: 'Stops the star clock for 10 seconds.', price: 40, when: 'always' },
+  { id: 'freeze', icon: '🧊', name: 'Time freeze', desc: 'Stops the star clock for 10 seconds.', price: 40, when: 'always' },
   { id: 'rewind', icon: '⏪', name: 'Rewind', desc: 'After a crash, take out only the wrong piece and keep the right ones.', price: 35, when: 'crash' },
 ];
 export const GADGET_PACK = 3;
 
 // Daily missions: 3 a day from this list. `ev` is the event that counts, `test` filters it.
-// A win event: { stars, hints, crashes, gaps, time, tunnels, cross, traps, superSec, daily }.
+// A win event: { stars, hints, crashes, gaps, time, tunnels, cross, traps, superSec, daily, frozen, quick, night, trip }.
 export const MISSIONS = [
   { id: 'win3', text: 'Finish 3 levels', goal: 3, ev: 'win' },
   { id: 'stars2', text: 'Get ★★★ on 2 levels', goal: 2, ev: 'win', test: (e) => e.stars === 3 },
@@ -64,6 +73,10 @@ export const MISSIONS = [
   { id: 'daily1', text: 'Play the Daily Challenge 📅', goal: 1, ev: 'win', test: (e) => e.daily },
   { id: 'gadget2', text: 'Use 2 gadgets', goal: 2, ev: 'gadget' },
   { id: 'voice10', text: 'Place 10 pieces by voice 🎤', goal: 10, ev: 'voice' },
+  { id: 'rush5', text: 'Solve 5 puzzles in one Rush ⏱️', goal: 1, ev: 'rush', test: (e) => e.solved >= 5 },
+  { id: 'toot3', text: "Toot your train's horn 3 times 📯", goal: 3, ev: 'toot' },
+  { id: 'night1', text: 'Finish a puzzle under the stars ✨', goal: 1, ev: 'win', test: (e) => e.night },
+  { id: 'trip1', text: "Finish a Today's Trip stop 🧭", goal: 1, ev: 'win', test: (e) => e.trip },
 ];
 export const MISSION_COINS = 20;
 export const MISSION_BONUS = 50; // for finishing all three
@@ -77,12 +90,15 @@ export const today = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth
 /** Fill in missing fields on an old save. */
 export function upgradeSave(s, d) {
   s.coins = d.coins ?? 0;
-  s.owned = { paints: ['red', 'blue', 'green', 'yellow'], patterns: ['plain'], ...(d.owned || {}) };
-  s.skin = { paint: 'red', pattern: 'plain', ...(d.skin || {}) };
+  s.owned = { paints: ['red', 'blue', 'green', 'yellow'], patterns: ['plain'], engines: ['steam'], ...(d.owned || {}) };
+  s.skin = { paint: 'red', pattern: 'plain', engine: 'steam', ...(d.skin || {}) };
   s.addons = { turbo: 0, frame: 0, shield: 0, lamp: 0, ...(d.addons || {}) };
   // one of each gadget to start with, so players find out what they do
   s.gadgets = d.gadgets || Object.fromEntries(GADGETS.map((g) => [g.id, 1]));
   s.missions = d.missions || { date: '', list: [], bonus: false };
+  s.stickers = d.stickers || {}; // sticker id -> date earned
+  s.tally = { crash: 0, voice: 0, gadgets: [], ...(d.tally || {}) }; // running counts for stickers
+  s.rushBest = d.rushBest || 0;
   s.condition = d.condition ?? maxCondition(s);
   s.daily = { last: '', streak: 0, best: 0, done: {}, ...(d.daily || {}) };
   s.best = d.best || {}; // level number -> best time in seconds
@@ -94,7 +110,7 @@ export const maxCondition = (s) => (s.addons?.frame ? 8 : 5);
 export const turboSpeed = (s) => ADDONS[0].speeds[s.addons.turbo || 0];
 export function skinOf(s) {
   const paint = PAINTS.find((p) => p.id === s.skin.paint) || PAINTS[0];
-  return { color: paint.color, pattern: s.skin.pattern };
+  return { color: paint.color, pattern: s.skin.pattern, engine: hasEngine(s, s.skin.engine) ? s.skin.engine : 'steam' };
 }
 export const hasPattern = (s, id) => s.owned.patterns.includes(id) || !!PATTERN_SHOP.find((p) => p.id === id)?.check?.(s);
 
@@ -189,4 +205,131 @@ export function missionEvent(s, ev, data = {}, rnd = Math.random) {
     out.bonus = MISSION_BONUS;
   }
   return out;
+}
+
+// Sticker book. A sticker either waits for an event (`ev`, default 'win', with an optional `test`
+// on the event data) or is a `check` on the save that is looked at after every event.
+// Events: 'win' { stars, hints, crashes, gaps, time, tunnels, cross, traps, superSec, daily, frozen, quick },
+// 'crash' { reason, tunnel, shield }, 'gadget' { id }, 'voice', 'race', 'rush' { solved }, 'check'.
+// Secret stickers show as ❓ until you find them.
+export const STICKER_COINS = 10;
+const worldDone = (s, w) => Array.from({ length: LEVELS_PER_WORLD }, (_, i) => w * LEVELS_PER_WORLD + i + 1).every((n) => s.stars[n]);
+export const STICKER_GROUPS = [
+  ['🚂 Driving', [
+    { id: 'first', icon: '🚂', name: 'First trip', how: 'Finish any level' },
+    { id: 'perfect', icon: '⭐', name: 'Perfect run', how: 'Get ★★★ on a level', test: (e) => e.stars === 3 },
+    { id: 'speedy', icon: '⚡', name: 'Speedy', how: 'Finish a level in under 15 seconds', test: (e) => e.time < 15 },
+    { id: 'brain', icon: '🧠', name: 'Brain power', how: 'Finish a level with 5+ pieces, no crash and no hint', test: (e) => e.gaps >= 5 && !e.crashes && !e.hints },
+    { id: 'six', icon: '🧩', name: 'Big puzzle', how: 'Finish a level with 6 missing pieces', test: (e) => e.gaps >= 6 },
+    { id: 'night', icon: '🌙', name: 'Night driver', how: 'Finish a level in Super mode', test: (e) => e.superSec > 0 },
+    { id: 'stargazer', icon: '✨', name: 'Stargazer', how: 'Finish a puzzle at night', test: (e) => e.night },
+    { id: 'tripper', icon: '🧭', name: 'Day tripper', how: "Finish all three stops of a Today's Trip", check: (s) => !!s.trip?.bonus },
+    { id: 'owl', icon: '🦉', name: 'Owl eyes', how: 'Finish a level with 4+ pieces in 3-second Super mode', test: (e) => e.superSec === 3 && e.gaps >= 4 },
+    { id: 'tunnel', icon: '⛰️', name: 'Through the hill', how: 'Finish a level with tunnels', test: (e) => e.tunnels },
+    { id: 'cross', icon: '🚦', name: 'Crossing guard', how: 'Finish a level with crossings', test: (e) => e.cross },
+    { id: 'stones', icon: '🪨', name: 'Stone dodger', how: 'Finish a level with stone traps without crashing', test: (e) => e.traps && !e.crashes },
+    { id: 'daily', icon: '📅', name: 'Daily driver', how: 'Finish a Daily Challenge', test: (e) => e.daily },
+    { id: 'daily7', icon: '🗓️', name: 'Week of dailies', how: 'Finish 7 Daily Challenges', check: (s) => Object.keys(s.daily.done).length >= 7 },
+    { id: 'sweet', icon: '🍬', name: 'Sweet tooth', how: 'Finish an Ultimate puzzle in Quick Play', test: (e) => e.quick === 'ultimate' },
+    { id: 'comeback', icon: '💪', name: 'Never give up', how: 'Finish a level after crashing 3 times', test: (e) => e.crashes >= 3, secret: true },
+    { id: 'cool', icon: '🧊', name: 'Cool as ice', how: 'Arrive while the Time freeze is on', test: (e) => e.frozen, secret: true },
+    { id: 'toot', icon: '📯', name: 'Toot toot!', how: 'Tap your train to sound its horn', ev: 'toot', secret: true },
+    { id: 'hug', icon: '🧸', name: 'Big hug', how: 'Tap a teddy bear in Toy Town', ev: 'poke', test: (e) => e.kind === 'teddy', secret: true },
+  ]],
+  ['💥 Oops', [
+    { id: 'oops', icon: '💥', name: 'Oops!', how: 'Crash for the first time', ev: 'crash' },
+    { id: 'bonk', icon: '🤕', name: 'Bonk!', how: 'Hit a stone on the rails', ev: 'crash', test: (e) => e.reason === 'rock' },
+    { id: 'bumper', icon: '🧲', name: 'Saved by the bumper', how: 'Let a Bumper take a crash for you', ev: 'crash', test: (e) => e.shield },
+    { id: 'bumpy', icon: '🩹', name: 'Bumpy ride', how: 'Crash 25 times in all', check: (s) => s.tally.crash >= 25 },
+    { id: 'dark', icon: '🙈', name: 'Dead-end tunnel', how: 'Crash inside a hill', ev: 'crash', test: (e) => e.tunnel, secret: true },
+    { id: 'circles', icon: '🔄', name: 'Round and round', how: 'Drive the train in a circle', ev: 'crash', test: (e) => e.reason === 'loop', secret: true },
+  ]],
+  ['🗺️ Worlds', WORLDS.map((w, i) => ({ id: 'w' + (i + 1), icon: w.icon, name: w.name, how: `Finish all ${LEVELS_PER_WORLD} levels of ${w.name}`, check: (s) => worldDone(s, i) }))],
+  ['🌟 Collecting', [
+    { id: 'stars100', icon: '🌟', name: 'Star collector', how: 'Collect 100 stars', check: (s) => totalStars(s) >= 100 },
+    { id: 'stars-all', icon: '👑', name: 'All the stars', how: `Collect all ${TOTAL_LEVELS * 3} stars`, check: (s) => totalStars(s) >= TOTAL_LEVELS * 3 },
+    { id: 'streak3', icon: '🔥', name: 'On fire', how: 'Check in 3 days in a row', check: (s) => (s.daily.best || 0) >= 3 },
+    { id: 'streak7', icon: '🌈', name: 'Super streak', how: 'Check in 7 days in a row', check: (s) => (s.daily.best || 0) >= 7 },
+    { id: 'piggy', icon: '🐷', name: 'Piggy bank', how: 'Have 500 coins at once', check: (s) => s.coins >= 500 },
+    { id: 'painter', icon: '🎨', name: 'Painter', how: 'Buy a new paint or pattern', check: (s) => s.owned.paints.length > 4 || s.owned.patterns.length > 1 },
+    { id: 'turbo', icon: '🏎️', name: 'Top speed', how: 'Fit the Turbo engine at full power', check: (s) => (s.addons.turbo || 0) >= 3 },
+    { id: 'tram', icon: '🚋', name: 'Ding ding!', how: 'Buy the Tram in the Garage', check: (s) => (s.owned.engines || []).includes('tram') },
+    { id: 'engines', icon: '🚉', name: 'Engine shed', how: 'Have all three engines', check: (s) => ENGINES.every((e) => hasEngine(s, e.id)) },
+  ]],
+  ['🧰 Gadgets & voice', [
+    { id: 'gadget', icon: '🧰', name: 'Gadgeteer', how: 'Use a gadget', ev: 'gadget' },
+    { id: 'toolbox', icon: '🛠️', name: 'Full toolbox', how: 'Use every kind of gadget', check: (s) => GADGETS.every((g) => s.tally.gadgets.includes(g.id)) },
+    { id: 'voice', icon: '🎤', name: 'Talking train', how: 'Place 50 pieces by voice', check: (s) => s.tally.voice >= 50 },
+    { id: 'missions', icon: '🎯', name: 'Mission complete', how: 'Finish all 3 daily missions in one day', check: (s) => s.missions.bonus },
+  ]],
+  ['🏁 Races & Rush', [
+    { id: 'race', icon: '🏆', name: 'Race winner', how: 'Win a round in a race with friends', ev: 'race' },
+    { id: 'rush5', icon: '⏱️', name: 'Rush hour', how: 'Solve 5 puzzles in one Rush', ev: 'rush', test: (e) => e.solved >= 5 },
+    { id: 'rush10', icon: '🚄', name: 'Express', how: 'Solve 10 puzzles in one Rush', ev: 'rush', test: (e) => e.solved >= 10 },
+    { id: 'rush15', icon: '🚀', name: 'Rocket train', how: 'Solve 15 puzzles in one Rush', ev: 'rush', test: (e) => e.solved >= 15 },
+  ]],
+];
+export const STICKERS = STICKER_GROUPS.flatMap(([, list]) => list);
+
+/** Count an event and hand out any stickers it earns (+coins each). Returns the new stickers. */
+export function stickerEvent(s, ev, d = {}) {
+  if (ev === 'crash') s.tally.crash++;
+  if (ev === 'voice') s.tally.voice++;
+  if (ev === 'gadget' && d.id && !s.tally.gadgets.includes(d.id)) s.tally.gadgets.push(d.id);
+  const out = [];
+  for (const k of STICKERS) {
+    if (s.stickers[k.id]) continue;
+    const ok = k.check ? k.check(s) : (k.ev || 'win') === ev && (!k.test || k.test(d));
+    if (!ok) continue;
+    s.stickers[k.id] = today();
+    s.coins += STICKER_COINS;
+    out.push(k);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- adaptive difficulty & Today's Trip
+/** Puzzle kinds from gentle to hard. A player's skill (0-10) is a position on this ladder. */
+export const SKILL_LADDER = ['easy', 'moderate', 'hard', 'reef', 'junction', 'expert', 'tricky', 'tunnel', 'space', 'garden', 'master', 'toy', 'ultimate'];
+export const TRIP_THEMES = ['meadow', 'autumn', 'snow', 'desert', 'quarry', 'volcano', 'city', 'mountain', 'candy', 'reef', 'space', 'garden', 'toy'];
+export const TRIP_BONUS = 40;
+
+/** Starting skill for a save that has none yet: from how far they got in Adventure. */
+export function skillOf(s) {
+  if (typeof s.skill === 'number') return s.skill;
+  const done = Object.keys(s.stars || {}).length;
+  return Math.min(6, done / 12);
+}
+
+/**
+ * Move the skill after a single-player puzzle. A clean, quick win moves it up; crashes and hints
+ * move it down a little, so the Trip settles where the child wins most of the time.
+ */
+export function skillUpdate(s, { won = true, crashes = 0, hints = 0, stars = 0 } = {}) {
+  let k = skillOf(s);
+  if (won) k += stars === 3 ? 0.45 : stars === 2 ? 0.2 : 0.05;
+  k -= crashes * 0.2 + hints * 0.1;
+  s.skill = Math.round(Math.max(0, Math.min(SKILL_LADDER.length - 1, k)) * 100) / 100;
+  return s.skill;
+}
+
+const ladder = (k) => SKILL_LADDER[Math.max(0, Math.min(SKILL_LADDER.length - 1, Math.floor(k)))];
+
+/**
+ * Today's Trip: three fresh puzzles a day, picked for this player's skill: a warm-up, one at their
+ * level and a slightly harder one. Each stop is in a different world and time of day. The trip is
+ * fixed when first opened that day, so it does not shift while playing.
+ */
+export function todaysTrip(s, now = new Date()) {
+  const t = today(now);
+  if (s.trip?.date === t) return s.trip;
+  const day = Number(t.replace(/-/g, ''));
+  const rnd = mulberry32(day * 31 + 11);
+  const k = skillOf(s);
+  const themes = TRIP_THEMES.slice();
+  for (let i = themes.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [themes[i], themes[j]] = [themes[j], themes[i]]; }
+  const tods = ['day', 'sunset', 'night'];
+  const stops = [k - 1, k, k + 0.7].map((x, i) => ({ difficulty: ladder(x), seed: day * 10 + i + 1 + Math.floor(rnd() * 1e6) * 100, theme: themes[i], tod: tods[i] }));
+  s.trip = { date: t, stops, done: [false, false, false], bonus: false };
+  return s.trip;
 }

@@ -5,36 +5,37 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { DX, DY, opp, turn, simulate } from './level.js';
 import { CELL, M, mat, tileSampler, trackGeoms, trackPiece, bufferStop, makeScenery, station, makeTrain, textSprite, tunnelHill, tunnelPortal } from './models.js';
+import { fxTime, skyDome, waterMaterial, addOutlines, bean, starTexture, miniIsland, puffyCloud } from './fx.js';
+import { quality } from './quality.js';
+import { worldExtras, extraAnimator, drift } from './scenery2.js';
 
 export const RIM = 2;
+const POND_STYLE = { snow: 'ice', volcano: 'lava', candy: 'candy' };
 
 export const THEMES = {
   meadow: { sky: ['#6ec3f4', '#dff4ff'], ground: ['#86d462', '#78c856'], rim: ['#69b84b', '#62b046'], dirt: '#9a6a43', rock: '#7c6a5d', fog: '#d4efff', sun: '#fff1d6', sunI: 2.6, hemi: ['#d6f0ff', '#5d7d3c'], hemiI: 1.1, cloud: '#ffffff' },
-  autumn: { sky: ['#f5a26f', '#ffe9cf'], ground: ['#b8c46a', '#adba60'], rim: ['#9caa50', '#94a24a'], dirt: '#8e5a3a', rock: '#6f5a4e', fog: '#ffe3c4', sun: '#ffd9a8', sunI: 2.5, hemi: ['#ffe0c2', '#7a5a2c'], hemiI: 1.05, cloud: '#fff5ea' },
-  snow:   { sky: ['#8cb8e6', '#eef5ff'], ground: ['#f5f8fc', '#e9f0f8'], rim: ['#dce7f3', '#d3e0ee'], dirt: '#7d6e68', rock: '#5f6670', fog: '#e8f1fb', sun: '#f4f8ff', sunI: 2.2, hemi: ['#e6f0ff', '#8090a8'], hemiI: 1.15, cloud: '#ffffff' },
+  autumn: { drift: 'leaves', sky: ['#f5a26f', '#ffe9cf'], ground: ['#b8c46a', '#adba60'], rim: ['#9caa50', '#94a24a'], dirt: '#8e5a3a', rock: '#6f5a4e', fog: '#ffe3c4', sun: '#ffd9a8', sunI: 2.5, hemi: ['#ffe0c2', '#7a5a2c'], hemiI: 1.05, cloud: '#fff5ea' },
+  snow:   { drift: 'snow', sky: ['#8cb8e6', '#eef5ff'], ground: ['#f5f8fc', '#e9f0f8'], rim: ['#dce7f3', '#d3e0ee'], dirt: '#7d6e68', rock: '#5f6670', fog: '#e8f1fb', sun: '#f4f8ff', sunI: 2.2, hemi: ['#e6f0ff', '#8090a8'], hemiI: 1.15, cloud: '#ffffff' },
   desert: { sky: ['#ff9f6b', '#ffe6b5'], ground: ['#f0cd8c', '#e7c27d'], rim: ['#dcae67', '#d4a55f'], dirt: '#b3703d', rock: '#93583a', fog: '#ffe0b5', sun: '#ffe2b0', sunI: 2.8, hemi: ['#ffe8c8', '#9a6a3a'], hemiI: 1.0, cloud: '#fff8ee' },
   quarry: { sky: ['#9fb7c9', '#eef1f2'], ground: ['#c9c2a8', '#bfb89d'], rim: ['#aaa38a', '#a19a82'], dirt: '#857565', rock: '#6f6a64', fog: '#e7eaea', sun: '#fff4e0', sunI: 2.5, hemi: ['#eef2f5', '#6f6a5a'], hemiI: 1.1, cloud: '#ffffff' },
-  volcano: { sky: ['#5a3a6e', '#ff9e6b'], ground: ['#7a6660', '#71605a'], rim: ['#5e4c47', '#574541'], dirt: '#4a3530', rock: '#3d3230', fog: '#c98a7a', sun: '#ffc39a', sunI: 2.6, hemi: ['#ffd0b5', '#4a2a2a'], hemiI: 1.0, cloud: '#e8d6d6' },
+  volcano: { drift: 'embers', sky: ['#5a3a6e', '#ff9e6b'], ground: ['#a8907f', '#9f8776'], rim: ['#7f6a60', '#776258'], dirt: '#4a3530', rock: '#3d3230', fog: '#c98a7a', sun: '#ffc39a', sunI: 2.6, hemi: ['#ffd0b5', '#4a2a2a'], hemiI: 1.0, cloud: '#e8d6d6' },
   city:   { sky: ['#5fa8f0', '#e3f1ff'], ground: ['#b4dc8c', '#a9d282'], rim: ['#b9b4ae', '#afaaa4'], dirt: '#7d7068', rock: '#6c6a70', fog: '#dcecfb', sun: '#fff3dc', sunI: 2.6, hemi: ['#e2f0ff', '#5f7050'], hemiI: 1.1, cloud: '#ffffff', hill: ['#6fae55', '#8a8378'] },
   mountain: { sky: ['#7aa9d8', '#eef5fb'], ground: ['#9acb72', '#90c169'], rim: ['#7fae5c', '#77a655'], dirt: '#6e5b4c', rock: '#6a6f74', fog: '#e4edf5', sun: '#fff6e6', sunI: 2.4, hemi: ['#e6f0fb', '#56704a'], hemiI: 1.15, cloud: '#ffffff', hill: ['#7f8a78', '#6a9a50'], snowcap: true },
+  reef:   { sky: ['#0f6fae', '#8ee6ee'], skyLow: '#0a3f73', ground: ['#f2dfb0', '#ecd6a2'], rim: ['#e3cb93', '#dbc28a'], dirt: '#a8865a', rock: '#5d7380', fog: '#6cc8dc', sun: '#d8fbff', sunI: 2.1, hemi: ['#c4f6ff', '#2a6a7a'], hemiI: 1.3, cloud: '#ffffff', hill: ['#6f8fa0', '#f0dca8'], water: 'goo', noClouds: true, noIslands: true, extras: 'reef' },
+  space:  { sky: ['#2a1f66', '#5b4aa8'], skyLow: '#0d0b2e', ground: ['#d6d0e6', '#ccc5de'], rim: ['#ada3c8', '#a59bc0'], dirt: '#5b4f80', rock: '#4a4068', fog: '#2b2266', sun: '#fff4e8', sunI: 2.5, hemi: ['#d4ccff', '#3a2a5a'], hemiI: 1.05, cloud: '#ffffff', stars: 1, hill: ['#8a7fb0', '#dcd5ee'], water: 'goo', noClouds: true, noIslands: true, extras: 'space' },
+  garden: { sky: ['#7cc4ee', '#fff0f4'], ground: ['#a6d97c', '#9bd172'], rim: ['#8cc466', '#84bb5f'], dirt: '#8a5a44', rock: '#7a7068', fog: '#ffe9f1', sun: '#fff0e6', sunI: 2.5, hemi: ['#fff0f6', '#5d7d3c'], hemiI: 1.12, cloud: '#ffffff', hill: ['#6aa84a', '#8fcf63'], islandTree: '#ffb7d5', extras: 'garden' },
+  toy:    { drift: 'soap', sky: ['#8fd3ff', '#fff4d6'], ground: ['#cdeccf', '#bfe5c2'], rim: ['#ffe7ad', '#ffe09a'], dirt: '#e58b6a', rock: '#9c89b8', fog: '#fff1e0', sun: '#fff6e8', sunI: 2.6, hemi: ['#fffaf0', '#7a9a8a'], hemiI: 1.15, cloud: '#ffffff', hill: ['#ff8fab', '#ffc2d1'], islandTree: '#5cd17a' },
   candy:  { sky: ['#ff9fd0', '#fff2fa'], ground: ['#ffe4f1', '#ffd9ec'], rim: ['#ffc2df', '#ffb9da'], dirt: '#8a4b33', rock: '#6b3a28', fog: '#ffe6f3', sun: '#fff0f6', sunI: 2.5, hemi: ['#fff0fa', '#b0688a'], hemiI: 1.15, cloud: '#ffffff', hill: ['#a8653f', '#fff7fb'] },
 };
 
-const tmpV = new THREE.Vector3();
-
-function gradientTexture(top, bottom) {
-  const c = document.createElement('canvas');
-  c.width = 4; c.height = 256;
-  const ctx = c.getContext('2d');
-  const g = ctx.createLinearGradient(0, 0, 0, 256);
-  g.addColorStop(0, top);
-  g.addColorStop(1, bottom);
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 4, 256);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
+/** Sunset and night versions of any theme. */
+export function timeOfDay(T, tod) {
+  if (tod === 'sunset') return { ...T, tod, sky: ['#ff9566', '#ffd9a8'], skyLow: '#8a5a9a', fog: '#f7c0a0', sun: '#ffb27a', sunI: T.sunI * 0.85, hemi: ['#ffd2b8', '#5a3a50'], hemiI: T.hemiI * 0.9, cloud: '#ffd6c4' };
+  if (tod === 'night') return { ...T, tod, sky: ['#26306a', '#4a5aa0'], skyLow: '#0b1030', fog: '#1d2550', sun: '#b8c8ff', sunI: T.sunI * 0.5, hemi: ['#8094d8', '#1c1830'], hemiI: T.hemiI * 0.75, cloud: '#7d8cc0', stars: 1 };
+  return { ...T, tod: 'day' };
 }
+
+const tmpV = new THREE.Vector3();
 
 let gapTex = null, arrowTex = null;
 function gapTexture() {
@@ -67,26 +68,13 @@ function arrowTexture() {
   return arrowTex;
 }
 
-function makeCloud(color, rnd) {
-  const geos = [];
-  const n = 4 + Math.floor(rnd() * 3);
-  for (let i = 0; i < n; i++) {
-    const g = new THREE.IcosahedronGeometry(0.8 + rnd() * 0.7, 1);
-    g.translate((i - n / 2) * 0.9, rnd() * 0.4, (rnd() - 0.5) * 0.8);
-    geos.push(g);
-  }
-  const m = new THREE.Mesh(mergeGeometries(geos), new THREE.MeshStandardMaterial({ color, roughness: 1, flatShading: true, transparent: true, opacity: 0.95 }));
-  m.scale.y = 0.7;
-  return m;
-}
-
 export class Board {
   constructor(level, { color = '#e8453c', pieceColor, skin = null } = {}) {
     this.level = level;
     this.color = color;
     this.skin = skin;
     this.pieceColor = pieceColor || color;
-    this.theme = THEMES[level.theme] || THEMES.meadow;
+    this.theme = timeOfDay(THEMES[level.theme] || THEMES.meadow, level.params?.tod);
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(38, 1, 0.1, 500);
     this.root = new THREE.Group();
@@ -96,7 +84,6 @@ export class Board {
     this.shake = 0;
     this.runs = [];
     this.puffs = [];
-    this.confetti = [];
     this.pieces = new Map();
     this.choices = [];
     this.build();
@@ -110,8 +97,10 @@ export class Board {
   build() {
     const L = this.level, T = this.theme;
     const rnd = mulberry(L.seed * 31 + 7);
-    this.scene.background = gradientTexture(T.sky[0], T.sky[1]);
-    this.scene.fog = new THREE.Fog(T.fog, 70, 180);
+    const Q = quality.t;
+    this.q = Q;
+    this.scene.background = new THREE.Color(T.sky[1]);
+    this.scene.fog = new THREE.Fog(T.fog, 70, 190);
 
     const hemi = new THREE.HemisphereLight(T.hemi[0], T.hemi[1], T.hemiI);
     this.scene.add(hemi);
@@ -119,7 +108,7 @@ export class Board {
     const ext = Math.max(L.w, L.h) / 2 + RIM + 1;
     sun.position.set(-ext * CELL * 0.6, ext * CELL * 1.4, ext * CELL * 0.8);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.mapSize.set(Q.shadow, Q.shadow);
     const sc = sun.shadow.camera;
     sc.left = sc.bottom = -ext * CELL * 1.2;
     sc.right = sc.top = ext * CELL * 1.2;
@@ -127,6 +116,11 @@ export class Board {
     sun.shadow.bias = -0.0006;
     sun.shadow.normalBias = 0.02;
     this.scene.add(sun, sun.target);
+    this.sun = sun;
+    const glowDir = new THREE.Vector3(sun.position.x, 0, sun.position.z).normalize();
+    glowDir.y = -0.18;
+    this.sky = skyDome({ top: T.sky[0], horizon: T.sky[1], bottom: T.skyLow || T.sky[0], sun: T.sun, sunDir: glowDir, stars: T.stars || 0, wisps: Q.name !== 'low' });
+    this.scene.add(this.sky);
 
     // ---- terrain ----
     const W = L.w + RIM * 2, H = L.h + RIM * 2;
@@ -154,26 +148,28 @@ export class Board {
     this.ground = ground;
 
     const sx = W * CELL, sz = H * CELL;
-    const dirt = new THREE.Mesh(new RoundedBoxGeometry(sx + 0.3, 1.2, sz + 0.3, 3, 0.25), mat(T.dirt));
+    const dirt = new THREE.Mesh(new RoundedBoxGeometry(sx + 0.3, 1.2, sz + 0.3, 3, 0.25), mat(T.dirt, { emissive: T.dirt, emissiveIntensity: 0.15 }));
     dirt.position.y = -0.85;
+    dirt.userData.noNight = true;
     dirt.receiveShadow = true;
     this.root.add(dirt);
     const lip = new THREE.Mesh(new RoundedBoxGeometry(sx + 0.5, 0.35, sz + 0.5, 3, 0.15), mat(T.rim[1]));
     lip.position.y = -0.32;
     this.root.add(lip);
-    const rockMat = mat(T.rock);
-    const frustum = new THREE.Mesh(new THREE.CylinderGeometry(Math.SQRT1_2, 0.18, 1, 4, 1), rockMat);
-    frustum.rotation.y = Math.PI / 4;
-    frustum.scale.set(sx * 1.0, 4.5, sz * 1.0);
-    frustum.position.y = -1.45 - 2.25;
-    this.root.add(frustum);
+    // the rocky underside of the floating island: it faces away from the sun, so it glows a little
+    // from within (it was almost black), and it is one mesh instead of fifteen
+    const rockMat = mat(T.rock, { emissive: T.rock, emissiveIntensity: 0.32 });
+    const under = [new THREE.CylinderGeometry(Math.SQRT1_2, 0.18, 1, 4, 1).toNonIndexed().rotateY(Math.PI / 4).scale(sx, 4.5, sz).translate(0, -1.45 - 2.25, 0)];
     for (let i = 0; i < 14; i++) {
-      const r = new THREE.Mesh(new THREE.DodecahedronGeometry(0.8 + rnd() * 1.4, 0), rockMat);
-      const a = rnd() * Math.PI * 2;
-      r.position.set(Math.cos(a) * sx * 0.32, -2.2 - rnd() * 2.4, Math.sin(a) * sz * 0.32);
-      r.rotation.set(rnd() * 3, rnd() * 3, 0);
-      this.root.add(r);
+      const a = rnd() * Math.PI * 2, rx = rnd() * 3, ry = rnd() * 3, y = -2.2 - rnd() * 2.4;
+      const g = new THREE.DodecahedronGeometry(0.8 + rnd() * 1.4, 0);
+      g.rotateX(rx).rotateY(ry).translate(Math.cos(a) * sx * 0.32, y, Math.sin(a) * sz * 0.32);
+      under.push(g);
     }
+    for (const g of under) { g.deleteAttribute('uv'); }
+    const underside = new THREE.Mesh(mergeGeometries(under), rockMat);
+    underside.userData.noNight = true; // not a window: night mode must not light it up
+    this.root.add(underside);
 
     // playable-area border
     const bw = L.w * CELL, bh = L.h * CELL;
@@ -245,33 +241,103 @@ export class Board {
       // put the platform on the side with more room (towards the board centre)
       const toCentre = heading % 2 === 0 ? -Math.sign(p.x || 1) : Math.sign(p.z || 1);
       if (toCentre < 0) st.rotation.y += Math.PI;
-      st.traverse((o) => { if (o.userData.flag) this.animators.push((t) => { o.rotation.y = Math.sin(t * 3 + o.id) * 0.25; }); });
+      let flagObj = null;
+      st.traverse((o) => { if (o.userData.flag) { flagObj = o; this.animators.push((t) => { o.rotation.y = Math.sin(t * 3 + o.id) * 0.25; }); } });
+      if (Q.outlines) addOutlines(st);
+      this.root.add(st);
+      mergeStill([st], st, flagObj); // one mesh per material; only the flag waves (passengers are added below)
+      // passengers on the platform, facing the track
+      const n = kind === 'goal' ? 4 : 3;
+      const folks = [];
+      // the canopy covers the middle of the platform, so people stand at the open ends
+      const spots = [-1.62, 1.62, -1.08, 1.08];
+      for (let k = 0; k < n; k++) {
+        const b = bean(rnd(), { scale: 1.35 });
+        b.position.set(0.95 + (rnd() - 0.5) * 0.12, 0.28, spots[k] + (rnd() - 0.5) * 0.1);
+        b.rotation.y = -Math.PI / 2 + (rnd() - 0.5) * 0.5;
+        if (Q.outlines) addOutlines(b, { minSize: 0.2 });
+        st.add(b);
+        folks.push(b);
+      }
+      this.folks = this.folks || {};
+      this.folks[kind] = folks;
+      this.animators.push((t, dt) => { const mood = t < (this.waveUntil || 0) && this.mood[kind] !== 'sad' ? 'wave' : this.mood[kind]; for (const b of folks) b.userData.anim(t, dt, mood); });
       this.root.add(st);
     };
     placeStation('start', L.start.ox, L.start.oy, sh);
     placeStation('goal', L.dest.ox, L.dest.oy, dh);
 
     // ---- scenery ----
+    const still = []; // scenery with nothing animated, merged below
     for (const s of L.scenery) {
       const obj = makeScenery(s.kind, L.theme, s.r);
+      obj.name = s.kind;
       const p = this.cellPos(s.x, s.y, tmpV);
       const big = s.kind === 'pond' || s.kind === 'house' || s.kind === 'windmill' || s.kind === 'igloo' || s.kind === 'tower';
       obj.position.set(p.x + (big ? 0 : s.ox * CELL * 0.5), 0, p.z + (big ? 0 : s.oz * CELL * 0.5));
       obj.rotation.y = s.kind === 'house' || s.kind === 'windmill' ? Math.round(s.rot / (Math.PI / 2)) * (Math.PI / 2) * 0.25 : s.rot;
       obj.scale.setScalar((big ? 1.05 : s.scale) * 1.15);
+      if (POKEABLE.has(s.kind)) (this.pokeables || (this.pokeables = [])).push(obj); // tap a toy and it reacts
+      // frozen ponds in the snow, lava pools at the volcano, pink syrup in Candy Land (they were all blue water)
+      if (obj.userData.water && Q.water) obj.userData.water.material = waterMaterial(T.water || POND_STYLE[L.theme] || 'water');
+      if (Q.outlines && Q.name === 'high' && s.kind !== 'flowers') addOutlines(obj);
       this.root.add(obj);
+      // trees sway on the high tier only; on phones they are merged as still scenery (fewer draw calls)
+      if (obj.userData.sway && !Q.sway) obj.userData.sway = 0;
       if (obj.userData.sway) { const k = obj.userData.sway; this.animators.push((t) => { obj.rotation.z = Math.sin(t * 1.3 * k + s.x) * 0.03; }); }
       if (obj.userData.spin) { const hub = obj.userData.spin; this.animators.push((t, dt) => { hub.rotation.z -= dt * 1.4; }); }
+      // kelp and aliens wave on the high tier only, like tree sway
+      const extra = (obj.userData.kelp || obj.userData.alien || obj.userData.koi) && !Q.sway ? null : extraAnimator(obj, s.x * 3.1 + s.y);
+      if (extra) this.animators.push(extra);
       if (obj.userData.bob) { const k = obj.userData.bob; this.animators.push((t) => { obj.position.y = Math.abs(Math.sin(t * 2.2 * k + s.y)) * 0.05; obj.rotation.y = s.rot + Math.sin(t * 0.4 * k) * 0.6; }); }
+      // a glow only changes its (shared) material, so a glowing crystal can still be merged
+      const moves = obj.userData.sway || obj.userData.spin || obj.userData.bob || (extra && !obj.userData.glow);
+      if (POKEABLE.has(s.kind) && !moves) mergeStill([obj.children[0]], obj.children[0]); // a tappable toy hops as one piece
+      else if (!moves) still.push(obj); // a pond's water is skipped by the merge and stays its own mesh
+      // sways or bobs as one piece, or a pond (its water stays its own mesh): merge inside it
+      else if (!obj.userData.spin && !extra) mergeStill([obj], obj);
+      // a windmill: the tower is merged, and the turning sails are merged inside their hub
+      else if (obj.userData.spin && !extra && !obj.userData.sway && !obj.userData.bob) { mergeStill([obj], obj, obj.userData.spin); mergeStill([obj.userData.spin], obj.userData.spin); }
+      // only one part moves (a rocket's flame, a dish's head, the koi): merge everything else
+      else if (extra && !obj.userData.sway && !obj.userData.bob && (obj.userData.flame || obj.userData.dish || obj.userData.koi)) mergeStill([obj], obj, obj.userData.flame || obj.userData.dish || obj.userData.koi);
     }
+    mergeStill(still, this.root);
 
-    // ---- clouds ----
-    for (let i = 0; i < 7; i++) {
-      const c = makeCloud(T.cloud, rnd);
-      const r = Math.max(sx, sz) * (0.85 + rnd() * 0.4);
-      const a0 = rnd() * Math.PI * 2, y = i < 3 ? -4 - rnd() * 3 : 10 + rnd() * 5, sp = 0.015 + rnd() * 0.02;
+    // ---- sky scenery: clouds and little islands, kept off the board ----
+    // High clouds only on the far side, low ones well below the island, so none ever covers the track.
+    const R0 = Math.max(sx, sz) * 0.5;
+    const nClouds = T.noClouds ? 0 : Q.clouds;
+    if (T.extras) this.animators.push(...worldExtras(T.extras, this.scene, this.root, rnd, R0, Q));
+    // falling leaves, snow or rising embers in some worlds (not on the low tier)
+    if (T.drift && Q.name !== 'low') this.animators.push(...drift(T.drift, this.root, rnd, R0, Q));
+    for (let i = 0; i < nClouds; i++) {
+      const c = puffyCloud(T.cloud, rnd, Q.name === 'low' ? 1 : 2);
+      const low = i % 2 === 0;
+      const r = R0 + (low ? 6 : 8) + rnd() * 14;
+      const a0 = low ? rnd() * Math.PI * 2 : Math.PI + (rnd() - 0.5) * 2.2; // far side = -z
+      const y = low ? -9 - rnd() * 7 : 4 + rnd() * 6, sp = (0.01 + rnd() * 0.012) * (rnd() < 0.5 ? 1 : -1);
+      c.scale.multiplyScalar(low ? 1.6 + rnd() : 1 + rnd() * 0.6);
       this.scene.add(c);
-      this.animators.push((t) => { const a = a0 + t * sp; c.position.set(Math.cos(a) * r, y + Math.sin(t * 0.3 + i) * 0.3, Math.sin(a) * r); });
+      const swing = low ? Math.PI * 2 : 0.5;
+      this.animators.push((t) => {
+        const a = low ? a0 + t * sp : a0 + Math.sin(t * Math.abs(sp) * 3 + i) * swing;
+        c.position.set(Math.sin(a) * r, y + Math.sin(t * 0.3 + i) * 0.3, Math.cos(a) * r);
+      });
+    }
+    this.islands = [];
+    if (!T.noIslands) {
+      const fol = T.islandTree || '#5fb34a';
+      for (let i = 0; i < (Q.name === 'low' ? 2 : 4); i++) {
+        const isl = miniIsland(rnd, T.rim[0], T.dirt, fol);
+        const a = Math.PI + (i - 1.5) * 0.75 + (rnd() - 0.5) * 0.3;
+        const r = R0 + 30 + rnd() * 16, y = -14 - rnd() * 10;
+        isl.position.set(Math.sin(a) * r, y, Math.cos(a) * r);
+        isl.scale.setScalar(0.7 + rnd() * 0.5);
+        this.scene.add(isl);
+        this.islands.push(isl);
+        const ph = rnd() * 6;
+        this.animators.push((t) => { isl.position.y = y + Math.sin(t * 0.5 + ph) * 0.4; });
+      }
     }
 
     // ---- missing-piece markers ----
@@ -303,11 +369,62 @@ export class Board {
     this.root.add(this.piecesGroup);
 
     // ---- train ----
-    this.train = makeTrain(this.color, { skin: this.skin });
+    this.train = makeTrain(this.color, { skin: this.skin, driver: true });
+    if (Q.outlines) addOutlines(this.train.group);
     this.root.add(this.train.group);
+    this.mood = { start: 'wave', goal: 'idle', driver: 'idle' };
     this.resetTrain();
 
     this.trackExtent = { x: sx / 2, z: sz / 2 };
+    if (T.tod === 'night') this.nightLights(rnd, R0);
+  }
+
+  /** Night: windows and lamps glow, fireflies drift about, the train turns its headlight on. */
+  nightLights(rnd, R0) {
+    const lit = new Map();
+    this.root.traverse((o) => {
+      const m = o.material;
+      if (!o.isMesh || !m || Array.isArray(m) || !m.emissive || o.userData.isOutline || o.userData.noNight) return;
+      if (!(m.emissiveIntensity > 0 && m.emissiveIntensity < 1.3) || m.emissive.getHex() === 0) return;
+      if (!lit.has(m)) { const c = m.clone(); c.emissiveIntensity = 1.7; c.emissive.set('#ffd27a'); lit.set(m, c); }
+      o.material = lit.get(m);
+    });
+    if (this.theme.extras !== 'space' && this.theme.extras !== 'reef') {
+      const n = Math.round(40 * this.q.particles);
+      const pos = new Float32Array(n * 3), ph = [];
+      for (let i = 0; i < n; i++) { pos[i * 3] = (rnd() - 0.5) * R0 * 2; pos[i * 3 + 1] = 0.4 + rnd() * 1.6; pos[i * 3 + 2] = (rnd() - 0.5) * R0 * 2; ph.push(rnd() * 6.3); }
+      const base = pos.slice();
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      const pm = new THREE.PointsMaterial({ color: '#fff27a', size: 0.32, map: starTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+      this.root.add(new THREE.Points(geo, pm));
+      this.animators.push((t) => {
+        for (let i = 0; i < n; i++) {
+          pos[i * 3] = base[i * 3] + Math.sin(t * 0.6 + ph[i]) * 0.6;
+          pos[i * 3 + 1] = base[i * 3 + 1] + Math.sin(t * 1.3 + ph[i] * 2) * 0.25;
+          pos[i * 3 + 2] = base[i * 3 + 2] + Math.cos(t * 0.5 + ph[i]) * 0.6;
+        }
+        geo.attributes.position.needsUpdate = true;
+        pm.opacity = 0.7 + Math.sin(t * 3) * 0.3;
+      });
+    }
+    // the engine blinks every few seconds (sometimes twice)
+    const eyes = this.train.parts[0].userData.eyes;
+    if (eyes) {
+      let next = 1.5;
+      this.animators.push((t) => {
+        const k = t - next;
+        eyes.scale.y = (k > 0 && k < 0.12) || (k > 0.24 && k < 0.34 && Math.floor(next) % 3 === 0) ? 0.12 : 1;
+        if (k > 0.4) next = t + 2.2 + ((next * 7.3) % 1) * 2.5;
+      });
+    }
+    if (this.q.name !== 'low') {
+      const loco = this.train.parts[0];
+      const head = new THREE.SpotLight('#fff1c4', 30, 10, 0.55, 0.7, 1.6);
+      head.position.set(0.8, 0.9, 0);
+      head.target.position.set(4, 0, 0);
+      loco.userData.body.add(head, head.target);
+    }
   }
 
   /**
@@ -327,6 +444,9 @@ export class Board {
       const hill = tunnelHill(L.theme, colors, !!T.snowcap, rnd);
       hill.position.set(p.x, 0, p.z);
       this.root.add(hill);
+      // one mesh per material inside the hill (a bamboo hill was ~40 little meshes); see-through
+      // reveal still works, since it walks the hill and finds the merged meshes too
+      mergeStill([hill], hill);
       this.hills.set(x + ',' + y, hill);
       for (const d of sides(t)) {
         const nx = x + DX[d], ny = y + DY[d];
@@ -416,6 +536,7 @@ export class Board {
         this.cellPos(g.x, g.y, piece.position);
         piece.userData.born = this.time;
         piece.scale.setScalar(0.01);
+        if (this.time > 0.1) this.burstStars(piece.position.x, 0.4, piece.position.z, 10, 0.45);
         this.piecesGroup.add(piece);
         this.pieces.set(key, piece);
       }
@@ -513,6 +634,7 @@ export class Board {
 
   resetTrain() {
     this.hideHills();
+    if (this.mood) Object.assign(this.mood, { start: 'wave', goal: 'idle', driver: 'idle' });
     const route = this.buildRoute({ steps: [], result: 'crash', reason: 'none', crash: { x: this.level.start.x, y: this.level.start.y, heading: this.level.start.heading } });
     for (const part of this.train.parts) {
       part.userData.body.rotation.set(0, 0, 0);
@@ -539,6 +661,7 @@ export class Board {
       this.resetTrain();
     }
     const run = { train, route, s: route.startS, v: 0, state: 'moving', t: 0, ghost: !!opts.ghost, opts, sim, chuff: 0 };
+    if (!opts.ghost) Object.assign(this.mood, { start: 'wave', goal: 'wave', driver: 'wave' });
     this.runs.push(run);
     return run;
   }
@@ -579,10 +702,20 @@ export class Board {
         if (!run.ghost && this.level.tiles[c.y]?.[c.x]?.hidden) this.revealHill(c.x, c.y);
         const p = run.train.parts[0].position;
         this.impact(p.x, p.z, run.route.reason);
+        if (!run.ghost) Object.assign(this.mood, { start: 'sad', goal: 'sad', driver: 'sad' });
         run.opts.onCrash?.(run.route.reason);
       } else if (justStopped === 'win') {
         const p = run.train.parts[0].position;
-        if (!run.ghost) this.burstConfetti(p.x, p.z);
+        if (!run.ghost) {
+          this.burstConfetti(p.x, p.z);
+          this.burstStars(p.x, 1.2, p.z, 40);
+          // a moment later, a second shower falls from high above the goal (reads on a small phone)
+          let later = this.time + 0.35;
+          const gx = p.x, gz = p.z;
+          this.animators.push((t) => { if (later > 0 && t > later) { this.burstConfetti(gx, gz, 4.5, 70); this.burstStars(gx, 3.5, gz, 24, 1.3); later = -1; } });
+          Object.assign(this.mood, { start: 'cheer', goal: 'cheer', driver: 'cheer' });
+          for (const b of this.folks.goal) b.userData.jump();
+        }
         run.opts.onArrive?.();
       }
       // wheels and smoke
@@ -591,8 +724,10 @@ export class Board {
       if (run.chuff > 0.55) {
         run.chuff = 0;
         const loco = run.train.parts[0];
-        const c = loco.localToWorld(loco.userData.chimney.clone());
-        this.puff(c.x, c.y, c.z, 0.5, run.ghost ? '#dddddd' : '#f4f4f4');
+        if (loco.userData.chimney) { // electric engines make no steam
+          const c = loco.localToWorld(loco.userData.chimney.clone());
+          this.puff(c.x, c.y, c.z, 0.5, run.ghost ? '#dddddd' : '#f4f4f4');
+        }
         run.opts.onChuff?.();
       }
     } else if (run.state === 'crash') {
@@ -678,36 +813,154 @@ export class Board {
     p.mesh.visible = true;
   }
 
-  burstConfetti(x, z) {
-    const colors = ['#ff5d5d', '#ffd23f', '#3fa9e0', '#6bd36b', '#c57bff', '#ff8c42'];
-    for (let i = 0; i < 90; i++) {
-      let c = this.confetti.find((q) => !q.alive);
-      if (!c) {
-        const m = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 0.09), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
-        c = { mesh: m };
-        this.confetti.push(c);
-        this.root.add(m);
-      }
-      c.alive = true;
-      c.life = 0;
-      c.mesh.material.color.set(colors[i % colors.length]);
-      c.mesh.position.set(x, 1, z);
-      const a = Math.random() * Math.PI * 2, sp = 1.5 + Math.random() * 3;
-      c.vel = new THREE.Vector3(Math.cos(a) * sp, 5 + Math.random() * 4, Math.sin(a) * sp);
-      c.spin = new THREE.Vector3(Math.random() * 10, Math.random() * 10, Math.random() * 10);
-      c.mesh.visible = true;
+  /** Is the player's train under this normalised device coordinate? (tap the train to toot) */
+  hitTrain(ndcX, ndcY) {
+    if (!this.train?.group.visible) return false;
+    const ray = this._ray || (this._ray = new THREE.Raycaster());
+    ray.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.camera);
+    return ray.intersectObject(this.train.group, true).length > 0;
+  }
+
+  /** Tap on a toy (Toy Town): it hops and spins. Returns the toy's kind, or null. */
+  poke(ndcX, ndcY) {
+    if (!this.pokeables?.length) return null;
+    const ray = this._ray || (this._ray = new THREE.Raycaster());
+    ray.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.camera);
+    const hit = ray.intersectObjects(this.pokeables, true)[0];
+    if (!hit) return null;
+    let obj = hit.object;
+    while (obj && !this.pokeables.includes(obj)) obj = obj.parent;
+    if (!obj || this.poked) return null; // one toy at a time
+    this.poked = { obj, at: this.time };
+    return obj.name;
+  }
+
+  /** Toot! The engine hops, puffs a big cloud of steam (or sparkles, if electric) and the passengers wave. */
+  toot() {
+    if (this.time - (this.tootAt ?? -9) < 0.7) return false;
+    this.tootAt = this.time;
+    const loco = this.train.parts[0];
+    loco.updateMatrixWorld(true);
+    if (loco.userData.chimney) {
+      const c = loco.localToWorld(loco.userData.chimney.clone());
+      for (let i = 0; i < 5; i++) this.puff(c.x, c.y + i * 0.12, c.z, 0.7 + i * 0.12, '#ffffff');
+    } else {
+      const p = loco.getWorldPosition(new THREE.Vector3());
+      this.burstStars(p.x, 1.5, p.z, 12, 0.55);
     }
+    this.waveUntil = this.time + 1.8;
+    return true;
+  }
+
+  /** Lazily made instanced meshes: all confetti in one draw call, all sparkle stars in another. */
+  fxPools() {
+    if (this.pools) return this.pools;
+    const mk = (geo, mat, n) => {
+      const im = new THREE.InstancedMesh(geo, mat, n);
+      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      im.count = 0;
+      im.frustumCulled = false;
+      im.setColorAt(0, new THREE.Color());
+      this.root.add(im);
+      return im;
+    };
+    const conf = mk(new THREE.PlaneGeometry(0.24, 0.15), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), 220);
+    const star = mk(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: starTexture(), transparent: true, depthWrite: false }), 160);
+    this.pools = { conf, star, confs: [], stars: [] };
+    return this.pools;
+  }
+
+  burstConfetti(x, z, y = 1, n = 90) {
+    const P = this.fxPools();
+    const colors = ['#ff5d5d', '#ffd23f', '#3fa9e0', '#6bd36b', '#c57bff', '#ff8c42'];
+    for (let i = 0; i < Math.round(n * this.q.particles); i++) {
+      if (P.confs.length >= P.conf.instanceMatrix.count) break;
+      const a = Math.random() * Math.PI * 2, sp = 1.5 + Math.random() * 3;
+      P.confs.push({
+        life: 0, color: new THREE.Color(colors[i % colors.length]),
+        pos: new THREE.Vector3(x, y, z), vel: new THREE.Vector3(Math.cos(a) * sp, 5 + Math.random() * 4, Math.sin(a) * sp),
+        rot: new THREE.Euler(Math.random() * 6, Math.random() * 6, Math.random() * 6), spin: new THREE.Vector3(Math.random() * 10, Math.random() * 10, Math.random() * 10),
+      });
+    }
+  }
+
+  /** Golden twinkling stars that fly up and out (a win, a placed piece). */
+  burstStars(x, y, z, count = 12, spread = 1) {
+    const P = this.fxPools();
+    count = Math.max(4, Math.round(count * this.q.particles));
+    const cols = ['#ffd23f', '#ffb020', '#ff7eb6', '#5fd3ff', '#ffe98a', '#b98bff'];
+    for (let i = 0; i < count; i++) {
+      if (P.stars.length >= P.star.instanceMatrix.count) break;
+      const a = Math.random() * Math.PI * 2, v = (1 + Math.random() * 3) * spread;
+      P.stars.push({
+        life: 0, max: 0.9 + Math.random() * 0.8, size: (0.35 + Math.random() * 0.4) * (spread > 0.5 ? 1.5 : 1),
+        color: new THREE.Color(cols[i % cols.length]), pos: new THREE.Vector3(x, y, z),
+        vel: new THREE.Vector3(Math.cos(a) * v, (2 + Math.random() * 4) * spread, Math.sin(a) * v),
+      });
+    }
+  }
+
+  /** Move the confetti and stars and write them into their instanced meshes. */
+  updateFxPools(dt) {
+    const P = this.pools;
+    if (!P || (!P.confs.length && !P.stars.length && !P.conf.count && !P.star.count)) return;
+    const m4 = this._m4 || (this._m4 = new THREE.Matrix4()), q = this._q || (this._q = new THREE.Quaternion()), sc = this._sc || (this._sc = new THREE.Vector3());
+    P.confs = P.confs.filter((c) => (c.life += dt) < 3.5 && c.pos.y > 0);
+    P.confs.forEach((c, i) => {
+      c.vel.y -= 9 * dt;
+      c.vel.multiplyScalar(1 - dt * 1.2);
+      c.pos.addScaledVector(c.vel, dt);
+      c.rot.x += c.spin.x * dt; c.rot.y += c.spin.y * dt; c.rot.z += c.spin.z * dt;
+      P.conf.setMatrixAt(i, m4.compose(c.pos, q.setFromEuler(c.rot), sc.set(1, 1, 1)));
+      P.conf.setColorAt(i, c.color);
+    });
+    P.conf.count = P.confs.length;
+    P.conf.instanceMatrix.needsUpdate = true;
+    if (P.conf.instanceColor) P.conf.instanceColor.needsUpdate = true;
+    // stars face the camera, twinkle, and fade out by shrinking and darkening
+    const camQ = this.camera.quaternion, roll = this._roll || (this._roll = new THREE.Quaternion()), fwd = this._fwd || (this._fwd = new THREE.Vector3(0, 0, 1));
+    P.stars = P.stars.filter((p) => (p.life += dt) < p.max);
+    const col = this._col || (this._col = new THREE.Color());
+    P.stars.forEach((p, i) => {
+      const k = p.life / p.max;
+      p.vel.y -= 4 * dt;
+      p.vel.multiplyScalar(1 - dt * 1.4);
+      p.pos.addScaledVector(p.vel, dt);
+      const tw = 0.75 + 0.25 * Math.sin(p.life * 30 + p.max * 10);
+      const size = Math.max(0.001, p.size * Math.sin(Math.min(1, k * 4) * Math.PI / 2) * tw * (1 - k * 0.5) * (1 - k * k * 0.6));
+      q.copy(camQ).multiply(roll.setFromAxisAngle(fwd, p.life * 2));
+      P.star.setMatrixAt(i, m4.compose(p.pos, q, sc.set(size, size, size)));
+      P.star.setColorAt(i, col.copy(p.color).lerp(new THREE.Color('#ffffff'), 0.15));
+    });
+    P.star.count = P.stars.length;
+    P.star.instanceMatrix.needsUpdate = true;
+    if (P.star.instanceColor) P.star.instanceColor.needsUpdate = true;
   }
 
   // ---------- frame ----------
   update(dt) {
     this.time += dt;
     const t = this.time;
+    fxTime.value = t;
+    this.updateFxPools(dt);
+    // the little hop after a toot (not while the train lies crashed)
+    if (this.tootAt !== undefined && !this.runs.some((r) => r.state === 'crash' && !r.ghost)) {
+      const k = (t - this.tootAt) / 0.45, lb = this.train.parts[0].userData.body;
+      if (k < 1) lb.position.y = Math.sin(k * Math.PI) * 0.22;
+      else if (lb.position.y !== 0) lb.position.y = 0; // always land back on the rails, even after a slow frame
+    }
+    if (this.train.driver) this.train.driver.userData.anim(t, dt, this.mood.driver);
     if (this.traps) {
       this.traps.mat.opacity = 0.35 + 0.3 * Math.abs(Math.sin(t * 6));
       if (t > this.traps.until) { this.root.remove(this.traps.group); this.traps = null; }
     }
     for (const a of this.animators) a(t, dt);
+    if (this.poked) {
+      // a poked toy hops and does a little spin (on its inner part, which no animator touches)
+      const { obj, at } = this.poked, inner = obj.children[0], k = (t - at) / 0.6;
+      if (k < 1) { inner.position.y = Math.sin(k * Math.PI) * 0.45; inner.rotation.y = k * Math.PI * 2; }
+      else { inner.position.y = 0; inner.rotation.y = 0; this.poked = null; }
+    }
     for (const run of this.runs) this.updateRun(run, dt);
     this.runs = this.runs.filter((r) => !r.dead);
 
@@ -721,16 +974,6 @@ export class Board {
       p.mesh.scale.setScalar(p.size * (0.6 + k * 2.2));
       p.mesh.material.opacity = 0.85 * (1 - k);
     }
-    for (const c of this.confetti) {
-      if (!c.alive) continue;
-      c.life += dt;
-      if (c.life > 3.5 || c.mesh.position.y < 0) { c.alive = false; c.mesh.visible = false; continue; }
-      c.vel.y -= 9 * dt;
-      c.vel.multiplyScalar(1 - dt * 1.2);
-      c.mesh.position.addScaledVector(c.vel, dt);
-      c.mesh.rotation.x += c.spin.x * dt; c.mesh.rotation.y += c.spin.y * dt; c.mesh.rotation.z += c.spin.z * dt;
-    }
-
     for (const piece of this.piecesGroup.children) {
       const k = Math.min(1, (t - piece.userData.born) / 0.35);
       const s = k < 1 ? 1 + Math.sin(k * Math.PI) * 0.25 - (1 - k) * 0.9 : 1;
@@ -742,6 +985,11 @@ export class Board {
       gm.mat.opacity = gm.next ? 0.7 + pulse * 0.3 : 0.55;
       gm.q.position.y = 1.2 + Math.sin(t * 2.5 + gm.i) * 0.15;
     }
+    if (this.dragArrows) for (const m of this.dragArrows) {
+      if (!m.visible) continue;
+      const k = (Math.sin(t * 8) + 1) * 0.08 * CELL;
+      m.position.set(m.userData.base.x + DX[m.userData.d] * k, 0.06, m.userData.base.z + DY[m.userData.d] * k);
+    }
     if (this.pointer.visible && this.pointerBase) {
       this.pointer.position.y = 2.6 + Math.abs(Math.sin(t * 3.5)) * 0.5;
       this.pointer.rotation.y = t * 2;
@@ -750,46 +998,129 @@ export class Board {
     this.shake = Math.max(0, this.shake - dt);
   }
 
-  /** Position the camera so the whole board fits the viewport (with pixel margins). */
-  frame(aspect, { top = 0, bottom = 0, height = 800, elevation = 54, azimuth = 0 } = {}) {
+  /**
+   * Position the camera so the whole board fits the free part of the viewport.
+   * Margins (top/bottom/left/right) are in pixels of a viewport `width` × `height`; the board is
+   * lens-shifted into the middle of what is left. Returns the camera target and distance.
+   */
+  frame(aspect, { top = 0, bottom = 0, left = 0, right = 0, height = 800, elevation = 54, azimuth = 0, zoom = 1, tight = false, valign = 'middle' } = {}) {
     const cam = this.camera;
     cam.aspect = aspect;
     cam.clearViewOffset();
     cam.updateProjectionMatrix();
-    const ex = this.trackExtent.x + 0.3, ez = this.trackExtent.z + 0.3;
-    const corners = [];
+    const width = Math.round(aspect * height);
+    // tight: frame the playable grid plus the stations (cropping some of the decorative rim)
+    const ex = tight ? (this.level.w / 2 + 1.35) * CELL : this.trackExtent.x + 0.3;
+    const ez = tight ? (this.level.h / 2 + 1.35) * CELL : this.trackExtent.z + 0.3;
+    const corners = this._corners || (this._corners = []);
+    corners.length = 0;
     for (const x of [-ex, ex]) for (const z of [-ez, ez]) for (const y of [0, 1.2]) corners.push(new THREE.Vector3(x, y, z));
+    if (tight) {
+      // the waiting train sits two tiles outside the grid: keep all of it (and the goal) on screen
+      const L = this.level, sh = L.start.heading, dh = L.dest.heading;
+      for (const [cx, cy] of [[L.start.ox - DX[sh] * 1.4, L.start.oy - DY[sh] * 1.4], [L.dest.ox + DX[dh], L.dest.oy + DY[dh]]]) {
+        const p = this.cellPos(cx, cy, new THREE.Vector3());
+        corners.push(p.clone().setY(0), p.clone().setY(1.2));
+      }
+    }
     const el = THREE.MathUtils.degToRad(elevation), az = THREE.MathUtils.degToRad(azimuth);
     const dir = new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
-    const free = Math.max(0.2, 1 - (top + bottom) / height); // fraction of height available
+    const freeY = Math.max(0.2, 1 - (top + bottom) / height);
+    const freeX = Math.max(0.2, 1 - (left + right) / width);
     const target = new THREE.Vector3(0, 0, 0);
     const bounds = (d) => {
       cam.position.copy(target).addScaledVector(dir, d);
       cam.lookAt(target);
       cam.updateMatrixWorld();
-      let minY = 9, maxY = -9, maxX = 0;
+      let minY = 9, maxY = -9, minX = 9, maxX = -9;
       for (const c of corners) {
         tmpV.copy(c).project(cam);
-        minY = Math.min(minY, tmpV.y); maxY = Math.max(maxY, tmpV.y); maxX = Math.max(maxX, Math.abs(tmpV.x));
+        minY = Math.min(minY, tmpV.y); maxY = Math.max(maxY, tmpV.y);
+        minX = Math.min(minX, tmpV.x); maxX = Math.max(maxX, tmpV.x);
       }
-      return { minY, maxY, maxX };
+      return { minY, maxY, minX, maxX };
     };
     let lo = 5, hi = 250;
     for (let i = 0; i < 30; i++) {
       const d = (lo + hi) / 2;
       const b = bounds(d);
-      if (b.maxX < 0.95 && b.maxY - b.minY < 2 * free * 0.95) hi = d; else lo = d;
+      if (b.maxX - b.minX < 2 * freeX * 0.95 && b.maxY - b.minY < 2 * freeY * 0.95) hi = d; else lo = d;
     }
+    hi /= zoom;
     const b = bounds(hi);
     // lens-shift so the board sits in the middle of the free area
-    const w = Math.round(aspect * height);
-    const freeCentre = top + (height - top - bottom) / 2; // px from top
-    const midN = 1 - (freeCentre / height) * 2;
-    const oy = ((midN - (b.minY + b.maxY) / 2) * height) / 2;
-    if (Math.abs(oy) > 0.5) cam.setViewOffset(w, height, 0, oy, w, height);
+    const midY = 1 - ((top + (height - top - bottom) / 2) / height) * 2;
+    const midX = ((left + (width - left - right) / 2) / width) * 2 - 1;
+    // valign bottom: the board sits just above the bottom margin (the control panel), sky above it
+    const botY = 1 - ((height - bottom - 6) / height) * 2;
+    const oy = valign === 'bottom' ? ((botY - b.minY) * height) / 2 : ((midY - (b.minY + b.maxY) / 2) * height) / 2;
+    const ox = (((b.minX + b.maxX) / 2 - midX) * width) / 2;
+    if (Math.abs(oy) > 0.5 || Math.abs(ox) > 0.5) cam.setViewOffset(width, height, ox, oy, width, height);
+    this.hideBlockedIslands({ top, bottom, left, right }, height, b, oy, ox, width);
     this.camTarget = target;
     this.camDist = hi;
+    this.camDir = dir;
     return { target, distance: hi };
+  }
+
+  /**
+   * Distant islands are pretty in open sky, but on a phone some land behind the top bar (cut off)
+   * or a control panel (a blurred smudge), or right next to the board. Hide those for this framing.
+   */
+  hideBlockedIslands({ top, bottom, left, right }, height, b, oy, ox, width) {
+    if (!this.islands?.length) return;
+    if (top <= 0) { for (const isl of this.islands) isl.visible = true; return; } // menu background: free sky
+    const cam = this.camera;
+    cam.updateProjectionMatrix();
+    cam.updateMatrixWorld();
+    // board rectangle in NDC after the lens shift, with some breathing room
+    const sy = (oy * 2) / height, sx = (ox * 2) / width;
+    const bx0 = b.minX - sx - 0.12, bx1 = b.maxX - sx + 0.12, by0 = b.minY + sy - 0.12, by1 = b.maxY + sy + 0.12;
+    const barY = 1 - ((top + 12) / height) * 2;
+    for (const isl of this.islands) {
+      let lo = 9, hi = -9, l = 9, r = -9;
+      for (const dy of [-7, 2.5]) for (const dx of [-4.5, 4.5]) {
+        tmpV.set(isl.position.x + dx * isl.scale.x, isl.position.y + dy * isl.scale.y, isl.position.z).project(cam);
+        lo = Math.min(lo, tmpV.y); hi = Math.max(hi, tmpV.y); l = Math.min(l, tmpV.x); r = Math.max(r, tmpV.x);
+      }
+      // behind the top bar or a control panel: a blurred dark smudge, not an island
+      const underBar = hi > barY || lo < -1 + (bottom / height) * 2 || r > 1 - (right / width) * 2 || l < -1 + (left / width) * 2;
+      const byBoard = r > bx0 && l < bx1 && hi > by0 && lo < by1;
+      isl.visible = !(underBar || byBoard);
+    }
+  }
+
+  /** While a finger is on gap gi: arrows on the three tiles the track can go to. gi < 0 hides them. */
+  dragHint(gi) {
+    if (!this.dragArrows) {
+      this.dragArrows = [0, 1, 2].map(() => {
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(CELL * 0.6, CELL * 0.6), new THREE.MeshBasicMaterial({ map: arrowTexture(), transparent: true, depthWrite: false, color: '#ffffff', opacity: 0.85 }));
+        m.rotation.x = -Math.PI / 2;
+        m.renderOrder = 4;
+        this.root.add(m);
+        return m;
+      });
+    }
+    const g = gi >= 0 ? this.level.gaps[gi] : null;
+    this.dragArrows.forEach((m, k) => {
+      m.visible = !!g;
+      if (!g) return;
+      const d = turn(g.heading, ['L', 'S', 'R'][k]);
+      const p = this.cellPos(g.x, g.y, tmpV);
+      m.position.set(p.x + DX[d] * CELL * 0.62, 0.06, p.z + DY[d] * CELL * 0.62);
+      m.rotation.z = -d * Math.PI / 2;
+      m.userData.base = m.position.clone();
+      m.userData.d = d;
+    });
+  }
+
+  /** Grid position (fractional: cell centres are whole numbers) under a normalised device coordinate. */
+  pickPoint(ndcX, ndcY) {
+    const ray = this._ray || (this._ray = new THREE.Raycaster());
+    ray.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.camera);
+    const hit = new THREE.Vector3();
+    if (!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit)) return null;
+    return { x: hit.x / CELL + (this.level.w - 1) / 2, y: hit.z / CELL + (this.level.h - 1) / 2 };
   }
 
   /** Grid cell under a normalised device coordinate, or null. */
@@ -833,4 +1164,45 @@ function mulberry(a) {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+// Toy Town toys you can tap (their model is a wrapper with one inner part, see scenery2.js `bigger`)
+const POKEABLE = new Set(['teddy', 'spinTop', 'balloon']);
+
+/**
+ * Draw calls are what slow phones down: merge the meshes of scenery that never moves into one
+ * mesh per material (or, with parent = the object itself, the parts of something that moves as one). The originals stay in place but on a layer no camera renders, so any
+ * non-mesh children (sprites) keep working. Textured, transparent and shader materials are kept.
+ */
+const HIDDEN_LAYER = 31;
+function mergeStill(objects, parent, skip = null) {
+  if (!objects.length) return;
+  const skipped = (o) => { for (let q = o; q; q = q.parent) if (q === skip) return true; return false; };
+  parent.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(parent.matrixWorld).invert();
+  const local = new THREE.Matrix4();
+  const groups = new Map();
+  for (const obj of objects) {
+    obj.traverse((o) => {
+      const m = o.material;
+      if (!o.isMesh || o.isInstancedMesh || !o.visible || Array.isArray(m) || m.map || m.transparent || m.isShaderMaterial || m.vertexColors) return;
+      if (skip && skipped(o)) return;
+      const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+      for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
+      if (!g.attributes.normal) g.computeVertexNormals();
+      g.applyMatrix4(local.multiplyMatrices(inv, o.matrixWorld));
+      const key = m.uuid + (o.castShadow ? 'c' : '') + (o.receiveShadow ? 'r' : '');
+      if (!groups.has(key)) groups.set(key, { m, cast: o.castShadow, receive: o.receiveShadow, list: [] });
+      groups.get(key).list.push(g);
+      o.layers.set(HIDDEN_LAYER);
+    });
+  }
+  for (const { m, cast, receive, list } of groups.values()) {
+    const merged = new THREE.Mesh(mergeGeometries(list), m);
+    merged.castShadow = cast;
+    merged.receiveShadow = receive;
+    if (m.side === THREE.BackSide) merged.userData.isOutline = true;
+    parent.add(merged);
+    for (const g of list) g.dispose();
+  }
 }

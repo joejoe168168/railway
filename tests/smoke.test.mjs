@@ -1,0 +1,182 @@
+// Browser smoke test: the game loads without errors on a phone (portrait and landscape)
+// and on desktop, a level starts, and solving it brings up the win screen.
+// Uses the Chromium that Playwright has cached (npx playwright install chromium if missing).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { chromium } from 'playwright-core';
+
+const PORT = 3200 + Math.floor(Math.random() * 500);
+const BASE = `http://localhost:${PORT}`;
+let server, browser;
+
+test.before(async () => {
+  server = spawn(process.execPath, ['server.js'], { env: { ...process.env, PORT: String(PORT), SCORES_FILE: '/tmp/rq-test-scores.json' }, stdio: 'pipe' });
+  await new Promise((ok, bad) => {
+    server.stdout.on('data', (d) => String(d).includes('running') && ok());
+    server.on('exit', bad);
+  });
+  browser = await chromium.launch();
+});
+test.after(async () => { await browser?.close(); server?.kill(); });
+
+async function open(viewport, mobile) {
+  const ctx = await browser.newContext({ viewport, deviceScaleFactor: mobile ? 2 : 1, isMobile: mobile, hasTouch: mobile, serviceWorkers: 'block' });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error' && !/fonts\.g|Failed to load resource/.test(m.text())) errors.push(m.text()); });
+  await page.goto(BASE, { waitUntil: 'load' });
+  await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+  return { ctx, page, errors };
+}
+
+async function playLevel1(page) {
+  await page.evaluate(() => { window.__rq.timeScale = 4; window.__rq.save.settings.autoGo = false; window.__rq.startSingle({ campaign: 1 }); });
+  await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board, null, { timeout: 30000 });
+  const sol = await page.evaluate(() => window.__rq.game.level.solution);
+  await page.evaluate((s) => { const g = window.__rq.game; for (const c of s) window.__rq.action(g.players[0], c); window.__rq.action(g.players[0], 'GO'); }, sol);
+  await page.waitForFunction(() => window.__rq.game?.players?.[0]?.state === 'won', null, { timeout: 60000 });
+}
+
+for (const [name, viewport, mobile] of [['portrait phone', { width: 390, height: 844 }, true], ['landscape phone', { width: 844, height: 390 }, true], ['desktop', { width: 1280, height: 800 }, false]]) {
+  test(`${name}: loads, plays level 1 to a win, no errors`, { timeout: 180000 }, async () => {
+    const { ctx, page, errors } = await open(viewport, mobile);
+    // the board view and the panel both fit on screen
+    await playLevel1(page);
+    const fits = await page.evaluate(() => {
+      const r = document.querySelector('.panel')?.getBoundingClientRect();
+      return r && r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1;
+    });
+    assert.ok(fits, 'control panel inside the screen');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+}
+
+test('swipe-to-draw: dragging from a gap towards the next tile lays the right pieces', { timeout: 180000 }, async () => {
+  const { ctx, page, errors } = await open({ width: 900, height: 700 }, false);
+  await page.evaluate(() => { window.__rq.timeScale = 4; window.__rq.save.settings.autoGo = false; window.__rq.startSingle({ campaign: 12 }); });
+  await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 60000 });
+  const { gaps, solution } = await page.evaluate(() => ({ gaps: window.__rq.game.level.gaps, solution: window.__rq.game.level.solution }));
+  const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];
+  const turn = (h, c) => (c === 'L' ? (h + 3) % 4 : c === 'R' ? (h + 1) % 4 : h);
+  for (let i = 0; i < gaps.length; i++) {
+    const g = gaps[i], d = turn(g.heading, solution[i]);
+    const [x0, y0] = await page.evaluate(([x, y]) => window.__rq.cellScreen(x, y), [g.x, g.y]);
+    const [x1, y1] = await page.evaluate(([x, y]) => window.__rq.cellScreen(x, y), [g.x + DX[d], g.y + DY[d]]);
+    await page.mouse.move(x0, y0);
+    await page.mouse.down();
+    await page.mouse.move(x1, y1, { steps: 6 });
+    await page.mouse.up();
+  }
+  const choices = await page.evaluate(() => window.__rq.game.players[0].choices);
+  assert.deepEqual(choices, solution);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('turning the phone mid-level keeps the game and re-lays it out', { timeout: 180000 }, async () => {
+  const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
+  await page.evaluate(() => { window.__rq.timeScale = 4; window.__rq.save.settings.autoGo = false; window.__rq.startSingle({ campaign: 12 }); });
+  await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 60000 });
+  await page.evaluate(() => { const g = window.__rq.game; window.__rq.action(g.players[0], g.level.solution[0]); });
+  const camera = () => page.evaluate(() => { const v = window.__rq.views[0]; return { w: v.rect.w, h: v.rect.h, aspect: v.board.camera.aspect, dist: v.board.camDist }; });
+  for (const [w, h] of [[844, 390], [390, 844]]) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.waitForTimeout(600);
+    const c = await camera();
+    assert.equal(c.w, w);
+    assert.equal(c.h, h);
+    assert.ok(Math.abs(c.aspect - w / h) < 0.01, 'camera follows the new shape');
+    const fits = await page.evaluate(() => { const r = document.querySelector('.panel').getBoundingClientRect(); return r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1; });
+    assert.ok(fits, `control panel inside the screen at ${w}x${h}`);
+  }
+  const state = await page.evaluate(() => ({ n: window.__rq.game.campaign, placed: window.__rq.game.players[0].choices.length }));
+  assert.deepEqual(state, { n: 12, placed: 1 });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('portrait phone: every menu card fits the screen width', { timeout: 120000 }, async () => {
+  const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
+  const wide = [];
+  for (const s of ['title', 'levels', 'quick', 'local', 'online', 'settings', 'garage', 'ranks', 'stickers', 'help']) {
+    await page.evaluate((s) => window.__rq.show(s), s);
+    await page.waitForTimeout(150);
+    const r = await page.evaluate(() => { const c = document.querySelector('.screen:not([hidden]) .card'); const b = c.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.right), innerWidth]; });
+    if (r[0] < 0 || r[1] > r[2]) wide.push(`${s}: ${r}`);
+  }
+  assert.deepEqual(wide, []);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('daily check-in pops up on the title screen, but never over a level started quickly', { timeout: 120000 }, async () => {
+  // on the title: the check-in appears by itself
+  let { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
+  await page.waitForFunction(() => /Daily check-in/.test(document.querySelector('#modal:not([hidden])')?.innerText || ''), null, { timeout: 15000 });
+  await ctx.close();
+  // Play pressed straight away: no pop-up during the level; it waits for the title
+  ({ ctx, page, errors } = await open({ width: 390, height: 844 }, true));
+  await page.evaluate(() => window.__rq.startSingle({ campaign: 1 }));
+  await page.waitForTimeout(2500);
+  assert.equal(await page.evaluate(() => !!document.querySelector('#modal:not([hidden])') && /Daily check-in/.test(document.querySelector('#modal').innerText)), false);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test("Today's Trip button: title and dots never overlap (portrait and landscape phones)", { timeout: 120000 }, async () => {
+  for (const vp of [{ width: 390, height: 844 }, { width: 844, height: 390 }, { width: 667, height: 375 }]) {
+    const { ctx, page, errors } = await open(vp, true);
+    const r = await page.evaluate(() => {
+      const t = document.querySelector('#btn-trip .hero-txt').getBoundingClientRect(), d = document.querySelector('#trip-dots').getBoundingClientRect(), b = document.querySelector('#btn-trip').getBoundingClientRect();
+      return { txt: t.right, dotsL: d.left, dotsR: d.right, btn: b.right };
+    });
+    assert.ok(r.txt <= r.dotsL + 0.5 && r.dotsR <= r.btn + 0.5, `${vp.width}x${vp.height}: ${JSON.stringify(r)}`);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});
+
+test('ponds match their world: ice in the snow, lava at the volcano (they were all blue water)', { timeout: 120000 }, async () => {
+  const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
+  const styles = {};
+  for (const n of [22, 52]) {
+    await page.goto(BASE + '/?q=medium', { waitUntil: 'load' });
+    await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+    await page.evaluate((n) => { window.__rq.timeScale = 4; window.__rq.startSingle({ campaign: n }); }, n);
+    await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 0.3, null, { timeout: 60000 });
+    styles[n] = await page.evaluate(() => {
+      const B = window.__rq.views.find((v) => v.player).board, found = new Set();
+      B.root.traverse((o) => { const u = o.material?.uniforms; if (u?.uLava) found.add(u.uLava.value === 1 ? 'lava' : u.uWave.value < 0.5 ? 'ice' : 'water'); });
+      return [...found];
+    });
+  }
+  assert.deepEqual(styles[22], ['ice']);
+  assert.deepEqual(styles[52], ['lava']);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('tapping your train toots its horn (and earns the secret sticker), tapping a gap still places a piece', { timeout: 120000 }, async () => {
+  const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
+  await page.evaluate(() => { window.__rq.timeScale = 4; window.__rq.save.settings.autoGo = false; window.__rq.save.settings.coach = false; window.__rq.startSingle({ campaign: 1 }); });
+  await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 60000 });
+  await page.evaluate(() => { window.__rq.timeScale = 1; });
+  const [x, y] = await page.evaluate(() => {
+    const v = window.__rq.views.find((w) => w.player), B = v.board, p = B.train.parts[0].getWorldPosition(B.camera.position.clone()).setY(0.6).project(B.camera);
+    return [v.rect.x + ((p.x + 1) / 2) * v.rect.w, v.rect.y + ((1 - p.y) / 2) * v.rect.h];
+  });
+  await page.touchscreen.tap(x, y);
+  await page.waitForTimeout(300);
+  const r = await page.evaluate(() => ({ tooted: window.__rq.game.players[0].board.tootAt !== undefined, sticker: !!window.__rq.save.stickers.toot, choices: window.__rq.game.players[0].choices.length }));
+  assert.deepEqual(r, { tooted: true, sticker: true, choices: 0 });
+  const g = await page.evaluate(() => window.__rq.game.level.gaps[0]);
+  const [gx, gy] = await page.evaluate(([a, b]) => window.__rq.cellScreen(a, b), [g.x, g.y]);
+  await page.touchscreen.tap(gx, gy);
+  await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(() => window.__rq.game.players[0].choices.length), 1);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
