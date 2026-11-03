@@ -126,6 +126,7 @@ Screenshots taken with headless Chromium (Playwright) at 390×844, 844×390 and 
 - Round 14: two new stickers (55): ✨ Stargazer for finishing a puzzle at night, 🧭 Day tripper for finishing all three stops of a Today's Trip.
 - Round 15: on a portrait phone the board sat right on the control panel, so a goal station in the bottom row touched it; a 12 px gap now keeps the near edge and its station clear.
 - Round 16: on the narrowest phones (≤360 px, e.g. 320×568) the Hint button wrapped onto a row of its own, so the panel took over half the screen; all six buttons now share one row and the board is bigger.
+- Round 18 (final): checked safe areas (top bar, menus, pop-ups and panels all use them; viewport-fit=cover), all 22 tests pass, deployed with `wrangler deploy` to https://railway.tszwing.net (HTTP 200; the live files include Toy Town and the new stickers and missions; /api/top answers 200). Not merged to main.
 
 ## Notes for Joe (roadmap work kept apart from this branch)
 This branch (`overnight-upgrade`) has Phase 1 of the roadmap (sticker book, Rush; PR #7) plus tonight's work. It does **not** have:
