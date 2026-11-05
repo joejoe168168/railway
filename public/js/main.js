@@ -276,6 +276,8 @@ function layout() {
         m.top = !rows || i === 0 ? topBarH : 8;
       }
     }
+    // Super mode: "Remember the track!" sits in the middle of what the panel leaves free
+    if (dim) dim.style.padding = panel?.classList.contains('side') ? `${m.top}px ${m.right}px ${m.bottom}px ${m.left}px` : '';
     if (v.player) {
       // A tall free area (phone portrait) is limited by its width: look down more steeply so the
       // near edge widens less and the board can come closer, filling more of the screen.
@@ -893,7 +895,7 @@ function singleResult(p) {
   save.coins += coins;
   const t = g.traits;
   const win = { stars, hints: p.hints, crashes: p.crashes, gaps: g.level.gapCount, time, tunnels: t.tunnels, cross: t.cross, traps: t.rocks, superSec: g.superSec, daily: !!g.daily,
-    frozen: p.frozenAtArrival, quick: !n && !g.daily ? g.difficulty : null, night: g.level.params?.tod === 'night', trip: g.trip !== null && g.trip !== undefined };
+    frozen: p.frozenAtArrival, quick: !n && !g.daily ? g.difficulty : null, night: g.level.params?.tod === 'night', sunset: g.level.params?.tod === 'sunset', theme: g.level.theme, trip: g.trip !== null && g.trip !== undefined };
   const done = missionEvent(save, 'win', win);
   const got = stickerEvent(save, 'win', win);
   persist();
@@ -1071,7 +1073,7 @@ net.on('round', (m) => {
   // your pattern on your room colour (gold would hide the colour, so it shows as plain here)
   const skin = { color: meInfo.color, pattern: save.skin.pattern === 'gold' ? 'plain' : save.skin.pattern };
   const me = makePlayer(0, meInfo.name + ' (you)', meInfo.color, 'net', { score: meInfo.score, id: net.id, skin });
-  beginMatch({ mode: 'online', level, players: [me], title: 'Online race', roundLabel: `Round ${m.round}/${m.rounds}`, difficulty: m.difficulty, superSec: m.superSec || 0 });
+  beginMatch({ mode: 'online', level, players: [me], title: '🌐 Race', roundLabel: `Round ${m.round}/${m.rounds}`, difficulty: m.difficulty, superSec: m.superSec || 0 });
   game.round = m.round;
   game.rounds = m.rounds;
   renderOpponents();

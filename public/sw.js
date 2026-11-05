@@ -5,7 +5,7 @@ const CACHE = 'railquest-v9';
 const VOICE = 'railquest-voice-v1';
 const CORE = [
   './', 'index.html', 'css/style.css', 'manifest.webmanifest',
-  'js/main.js', 'js/level.js', 'js/models.js', 'js/world.js', 'js/audio.js', 'js/voice.js', 'js/voice-offline.js', 'js/net.js', 'js/progress.js', 'js/fx.js', 'js/quality.js', 'js/scenery2.js',
+  'js/main.js', 'js/level.js', 'js/models.js', 'js/world.js', 'js/audio.js', 'js/voice.js', 'js/voice-offline.js', 'js/net.js', 'js/progress.js', 'js/fx.js', 'js/quality.js', 'js/scenery2.js', 'js/critters.js',
   'vendor/three/build/three.module.js', 'vendor/three/build/three.core.js',
   'vendor/three/addons/controls/OrbitControls.js', 'vendor/three/addons/geometries/RoundedBoxGeometry.js', 'vendor/three/addons/utils/BufferGeometryUtils.js',
   'icons/icon-192.png',

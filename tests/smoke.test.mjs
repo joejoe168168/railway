@@ -180,3 +180,48 @@ test('tapping your train toots its horn (and earns the secret sticker), tapping 
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('butterflies and birds over the meadow, tumbleweeds in the desert, none at night; tap a butterfly and it flies off', { timeout: 180000 }, async () => {
+  const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
+  const kinds = {};
+  for (const n of [1, 10, 31]) { // Green Valley, Green Valley at night, Sunny Canyon
+    await page.goto(BASE + '/?q=medium', { waitUntil: 'load' });
+    await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+    await page.evaluate((n) => { window.__rq.timeScale = 4; window.__rq.save.settings.autoGo = false; window.__rq.save.settings.coach = false; window.__rq.save.settings.unlock = true; window.__rq.startSingle({ campaign: n }); }, n);
+    await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 60000 });
+    kinds[n] = await page.evaluate(() => { const B = window.__rq.views.find((v) => v.player).board; return { critters: !!B.critters, kinds: B.theme.critters || [] }; });
+  }
+  assert.deepEqual(kinds[1], { critters: true, kinds: ['butterflies', 'birds'] });
+  assert.equal(kinds[10].critters, false, 'no butterflies at night');
+  assert.deepEqual(kinds[31], { critters: true, kinds: ['tumbleweeds', 'birds'] });
+  // back to the meadow, freeze the world and tap the middle of a butterfly's wing
+  await page.goto(BASE + '/?q=medium', { waitUntil: 'load' });
+  await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+  await page.evaluate(() => { window.__rq.timeScale = 4; window.__rq.save.settings.autoGo = false; window.__rq.save.settings.coach = false; window.__rq.startSingle({ campaign: 1 }); });
+  await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 60000 });
+  await page.evaluate(() => { window.__rq.timeScale = 0; });
+  await page.waitForTimeout(300);
+  const spots = await page.evaluate(() => {
+    const v = window.__rq.views.find((w) => w.player), B = v.board, im = B.critters.butterflies, out = [];
+    const M = im.matrix.clone().identity(), p = B.camera.position.clone();
+    im.updateMatrixWorld(true);
+    for (let i = 0; i < im.count; i += 2) {
+      im.getMatrixAt(i, M);
+      p.set(0.15, 0, -0.12).applyMatrix4(M).applyMatrix4(im.matrixWorld).project(B.camera);
+      const x = v.rect.x + ((p.x + 1) / 2) * v.rect.w, y = v.rect.y + ((1 - p.y) / 2) * v.rect.h;
+      if (x > 20 && x < innerWidth - 20 && y > 140 && y < document.querySelector('.panel').getBoundingClientRect().top - 20) out.push([x, y]);
+    }
+    return out;
+  });
+  assert.ok(spots.length > 0, 'a butterfly is on screen');
+  let flew = false;
+  for (const [x, y] of spots.slice(0, 4)) {
+    await page.touchscreen.tap(x, y);
+    await page.waitForTimeout(250);
+    if (await page.evaluate(() => !!window.__rq.save.stickers.flutter)) { flew = true; break; }
+  }
+  assert.ok(flew, 'tapping a butterfly earns the Butterfly friend sticker');
+  assert.equal(await page.evaluate(() => window.__rq.game.players[0].choices.length), 0, 'no piece was placed');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

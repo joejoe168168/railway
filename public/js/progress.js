@@ -77,6 +77,10 @@ export const MISSIONS = [
   { id: 'toot3', text: "Toot your train's horn 3 times 📯", goal: 3, ev: 'toot' },
   { id: 'night1', text: 'Finish a puzzle under the stars ✨', goal: 1, ev: 'win', test: (e) => e.night },
   { id: 'trip1', text: "Finish a Today's Trip stop 🧭", goal: 1, ev: 'win', test: (e) => e.trip },
+  { id: 'quick3', text: 'Finish 3 Quick Play puzzles 🎲', goal: 3, ev: 'win', test: (e) => !!e.quick },
+  { id: 'big1', text: 'Finish a level with 5 or more pieces 🧩', goal: 1, ev: 'win', test: (e) => e.gaps >= 5 },
+  { id: 'sunset1', text: 'Finish a puzzle at sunset 🌅', goal: 1, ev: 'win', test: (e) => e.sunset },
+  { id: 'flutter', text: 'Tap a butterfly in Green Valley 🦋', goal: 1, ev: 'poke', test: (e) => e.kind === 'butterfly' },
 ];
 export const MISSION_COINS = 20;
 export const MISSION_BONUS = 50; // for finishing all three
@@ -234,6 +238,8 @@ export const STICKER_GROUPS = [
     { id: 'comeback', icon: '💪', name: 'Never give up', how: 'Finish a level after crashing 3 times', test: (e) => e.crashes >= 3, secret: true },
     { id: 'cool', icon: '🧊', name: 'Cool as ice', how: 'Arrive while the Time freeze is on', test: (e) => e.frozen, secret: true },
     { id: 'toot', icon: '📯', name: 'Toot toot!', how: 'Tap your train to sound its horn', ev: 'toot', secret: true },
+    { id: 'flutter', icon: '🦋', name: 'Butterfly friend', how: 'Tap a butterfly and watch it fly off', ev: 'poke', test: (e) => e.kind === 'butterfly' },
+    { id: 'golden', icon: '🌅', name: 'Golden hour', how: 'Finish a puzzle at sunset', test: (e) => e.sunset },
     { id: 'hug', icon: '🧸', name: 'Big hug', how: 'Tap a teddy bear in Toy Town', ev: 'poke', test: (e) => e.kind === 'teddy', secret: true },
   ]],
   ['💥 Oops', [

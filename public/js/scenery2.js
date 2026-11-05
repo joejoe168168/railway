@@ -627,6 +627,8 @@ const DRIFT = {
   snow:   { n: 90, color: '#ffffff', size: 0.75, fall: [0.5, 0.9], sway: 0.2, wind: 0.05, tex: () => dotTexture() },
   embers: { n: 45, color: '#ff5a14', size: 0.6, fall: [-0.9, -0.5], sway: 0.3, wind: 0, tex: () => dotTexture(), glow: true },
   soap:   { n: 28, color: '#f4fbff', size: 1.25, fall: [-0.45, -0.25], sway: 0.45, wind: 0.04, tex: () => bubbleTexture() }, // Toy Town: soap bubbles floating up
+  sprinkles: { n: 60, colors: ['#ff5a8a', '#ffd23f', '#5ec8f2', '#7ee081', '#b388ff', '#ffffff'], size: 0.8, fall: [0.4, 0.75], sway: 0.25, wind: 0.04, tex: () => dotTexture() }, // Candy Land
+  dust:   { n: 50, color: '#e8c48c', size: 0.8, fall: [0.03, 0.1], sway: 0.12, wind: 0.85, top: 2.6, tex: () => dotTexture() }, // Sunny Canyon: sand blowing across
 };
 /** Petals, leaves, snowflakes (falling) or embers and soap bubbles (rising) drifting about over the board. Returns animators. */
 export function drift(kind, root, rnd, R0, Q) {
@@ -634,14 +636,19 @@ export function drift(kind, root, rnd, R0, Q) {
   if (!D) return [];
   const n = Math.round(D.n * Q.particles);
   const pos = new Float32Array(n * 3), seed = [];
-  const span = R0 * 2.2, top = 8;
+  const span = R0 * 2.2, top = D.top || 8;
   for (let i = 0; i < n; i++) {
     pos[i * 3] = (rnd() - 0.5) * span; pos[i * 3 + 1] = rnd() * top; pos[i * 3 + 2] = (rnd() - 0.5) * span;
     seed.push(rnd() * 6.3, D.fall[0] + rnd() * (D.fall[1] - D.fall[0]));
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  const pm = new THREE.PointsMaterial({ color: D.color, size: D.size, map: D.tex(), transparent: true, depthWrite: false, alphaTest: 0.05, ...(D.glow ? { alphaTest: 0 } : {}) });
+  if (D.colors) { // one colour per flake (sprinkles)
+    const c = new THREE.Color(), col = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) c.set(D.colors[i % D.colors.length]).toArray(col, i * 3);
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  }
+  const pm = new THREE.PointsMaterial({ color: D.colors ? '#ffffff' : D.color, vertexColors: !!D.colors, size: D.size, map: D.tex(), transparent: true, depthWrite: false, alphaTest: 0.05, ...(D.glow ? { alphaTest: 0 } : {}) });
   const pts = new THREE.Points(geo, pm);
   pts.frustumCulled = false;
   root.add(pts);
