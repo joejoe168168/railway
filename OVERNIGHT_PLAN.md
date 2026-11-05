@@ -133,6 +133,7 @@ Screenshots taken with headless Chromium (Playwright) at 390×844, 844×390 and 
 - Content: four new daily missions (20 in the pool): 3 Quick Play puzzles, a level with 5+ pieces, a puzzle at sunset, tap a butterfly. Two new stickers (57): 🦋 Butterfly friend, 🌅 Golden hour (finish a sunset puzzle). The win event now says whether it was sunset and which world.
 - Phones: on the smallest landscape phone (568×320) in Super mode, "Remember the track!" was centred on the whole screen and half hidden behind the docked panel; it is centred in the free space now. In a portrait online race (320×568) the Super mode "👀 3" countdown was hidden behind the opponent's card (it now sits left of it), and the top bar cut "Online race" to "Onl…" (the title is "🌐 Race" and the round chip is compact on narrow phones). Checked 320×568 and 568×320 levels, the online lobby and race: nothing off screen, no sideways scroll.
 - New smoke test: butterflies and birds over the meadow, tumbleweeds in the desert, none at night, and tapping a butterfly earns its sticker without placing a piece (23 tests).
+- All 23 tests pass; pushed and deployed with `wrangler deploy` to https://railway.tszwing.net (HTTP 200, the live files include `critters.js` and the new stickers; /api/top answers 200). Not merged to main.
 
 ## Notes for Joe (roadmap work kept apart from this branch)
 This branch (`overnight-upgrade`) has Phase 1 of the roadmap (sticker book, Rush; PR #7) plus tonight's work. It does **not** have:
