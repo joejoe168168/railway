@@ -14,17 +14,17 @@ export const RIM = 2;
 const POND_STYLE = { snow: 'ice', volcano: 'lava', candy: 'candy' };
 
 export const THEMES = {
-  meadow: { critters: ['butterflies', 'birds'], sky: ['#6ec3f4', '#dff4ff'], ground: ['#86d462', '#78c856'], rim: ['#69b84b', '#62b046'], dirt: '#9a6a43', rock: '#7c6a5d', fog: '#d4efff', sun: '#fff1d6', sunI: 2.6, hemi: ['#d6f0ff', '#5d7d3c'], hemiI: 1.1, cloud: '#ffffff' },
-  autumn: { critters: ['birds'], drift: 'leaves', sky: ['#f5a26f', '#ffe9cf'], ground: ['#b8c46a', '#adba60'], rim: ['#9caa50', '#94a24a'], dirt: '#8e5a3a', rock: '#6f5a4e', fog: '#ffe3c4', sun: '#ffd9a8', sunI: 2.5, hemi: ['#ffe0c2', '#7a5a2c'], hemiI: 1.05, cloud: '#fff5ea' },
-  snow:   { drift: 'snow', sky: ['#8cb8e6', '#eef5ff'], ground: ['#f5f8fc', '#e9f0f8'], rim: ['#dce7f3', '#d3e0ee'], dirt: '#7d6e68', rock: '#5f6670', fog: '#e8f1fb', sun: '#f4f8ff', sunI: 2.2, hemi: ['#e6f0ff', '#8090a8'], hemiI: 1.15, cloud: '#ffffff' },
-  desert: { drift: 'dust', critters: ['tumbleweeds', 'birds'], sky: ['#ff9f6b', '#ffe6b5'], ground: ['#f0cd8c', '#e7c27d'], rim: ['#dcae67', '#d4a55f'], dirt: '#b3703d', rock: '#93583a', fog: '#ffe0b5', sun: '#ffe2b0', sunI: 2.8, hemi: ['#ffe8c8', '#9a6a3a'], hemiI: 1.0, cloud: '#fff8ee' },
+  meadow: { critters: ['butterflies', 'birds', 'balloons', 'ducks'], sky: ['#6ec3f4', '#dff4ff'], ground: ['#86d462', '#78c856'], rim: ['#69b84b', '#62b046'], dirt: '#9a6a43', rock: '#7c6a5d', fog: '#d4efff', sun: '#fff1d6', sunI: 2.6, hemi: ['#d6f0ff', '#5d7d3c'], hemiI: 1.1, cloud: '#ffffff' },
+  autumn: { critters: ['birds', 'balloons', 'ducks'], drift: 'leaves', sky: ['#f5a26f', '#ffe9cf'], ground: ['#b8c46a', '#adba60'], rim: ['#9caa50', '#94a24a'], dirt: '#8e5a3a', rock: '#6f5a4e', fog: '#ffe3c4', sun: '#ffd9a8', sunI: 2.5, hemi: ['#ffe0c2', '#7a5a2c'], hemiI: 1.05, cloud: '#fff5ea' },
+  snow:   { drift: 'snow', critters: ['penguins'], sky: ['#8cb8e6', '#eef5ff'], ground: ['#f5f8fc', '#e9f0f8'], rim: ['#dce7f3', '#d3e0ee'], dirt: '#7d6e68', rock: '#5f6670', fog: '#e8f1fb', sun: '#f4f8ff', sunI: 2.2, hemi: ['#e6f0ff', '#8090a8'], hemiI: 1.15, cloud: '#ffffff' },
+  desert: { drift: 'dust', critters: ['tumbleweeds', 'birds', 'balloons'], sky: ['#ff9f6b', '#ffe6b5'], ground: ['#f0cd8c', '#e7c27d'], rim: ['#dcae67', '#d4a55f'], dirt: '#b3703d', rock: '#93583a', fog: '#ffe0b5', sun: '#ffe2b0', sunI: 2.8, hemi: ['#ffe8c8', '#9a6a3a'], hemiI: 1.0, cloud: '#fff8ee' },
   quarry: { critters: ['birds'], sky: ['#9fb7c9', '#eef1f2'], ground: ['#c9c2a8', '#bfb89d'], rim: ['#aaa38a', '#a19a82'], dirt: '#857565', rock: '#6f6a64', fog: '#e7eaea', sun: '#fff4e0', sunI: 2.5, hemi: ['#eef2f5', '#6f6a5a'], hemiI: 1.1, cloud: '#ffffff' },
   volcano: { drift: 'embers', sky: ['#5a3a6e', '#ff9e6b'], ground: ['#a8907f', '#9f8776'], rim: ['#7f6a60', '#776258'], dirt: '#4a3530', rock: '#3d3230', fog: '#c98a7a', sun: '#ffc39a', sunI: 2.6, hemi: ['#ffd0b5', '#4a2a2a'], hemiI: 1.0, cloud: '#e8d6d6' },
   city:   { critters: ['birds'], birdColor: '#6b6f7a', sky: ['#5fa8f0', '#e3f1ff'], ground: ['#b4dc8c', '#a9d282'], rim: ['#b9b4ae', '#afaaa4'], dirt: '#7d7068', rock: '#6c6a70', fog: '#dcecfb', sun: '#fff3dc', sunI: 2.6, hemi: ['#e2f0ff', '#5f7050'], hemiI: 1.1, cloud: '#ffffff', hill: ['#6fae55', '#8a8378'] },
   mountain: { critters: ['birds'], sky: ['#7aa9d8', '#eef5fb'], ground: ['#9acb72', '#90c169'], rim: ['#7fae5c', '#77a655'], dirt: '#6e5b4c', rock: '#6a6f74', fog: '#e4edf5', sun: '#fff6e6', sunI: 2.4, hemi: ['#e6f0fb', '#56704a'], hemiI: 1.15, cloud: '#ffffff', hill: ['#7f8a78', '#6a9a50'], snowcap: true },
   reef:   { sky: ['#0f6fae', '#8ee6ee'], skyLow: '#0a3f73', ground: ['#f2dfb0', '#ecd6a2'], rim: ['#e3cb93', '#dbc28a'], dirt: '#a8865a', rock: '#5d7380', fog: '#6cc8dc', sun: '#d8fbff', sunI: 2.1, hemi: ['#c4f6ff', '#2a6a7a'], hemiI: 1.3, cloud: '#ffffff', hill: ['#6f8fa0', '#f0dca8'], water: 'goo', noClouds: true, noIslands: true, extras: 'reef' },
   space:  { sky: ['#2a1f66', '#5b4aa8'], skyLow: '#0d0b2e', ground: ['#d6d0e6', '#ccc5de'], rim: ['#ada3c8', '#a59bc0'], dirt: '#5b4f80', rock: '#4a4068', fog: '#2b2266', sun: '#fff4e8', sunI: 2.5, hemi: ['#d4ccff', '#3a2a5a'], hemiI: 1.05, cloud: '#ffffff', stars: 1, hill: ['#8a7fb0', '#dcd5ee'], water: 'goo', noClouds: true, noIslands: true, extras: 'space' },
-  garden: { critters: ['butterflies'], sky: ['#7cc4ee', '#fff0f4'], ground: ['#a6d97c', '#9bd172'], rim: ['#8cc466', '#84bb5f'], dirt: '#8a5a44', rock: '#7a7068', fog: '#ffe9f1', sun: '#fff0e6', sunI: 2.5, hemi: ['#fff0f6', '#5d7d3c'], hemiI: 1.12, cloud: '#ffffff', hill: ['#6aa84a', '#8fcf63'], islandTree: '#ffb7d5', extras: 'garden' },
+  garden: { critters: ['butterflies', 'balloons'], sky: ['#7cc4ee', '#fff0f4'], ground: ['#a6d97c', '#9bd172'], rim: ['#8cc466', '#84bb5f'], dirt: '#8a5a44', rock: '#7a7068', fog: '#ffe9f1', sun: '#fff0e6', sunI: 2.5, hemi: ['#fff0f6', '#5d7d3c'], hemiI: 1.12, cloud: '#ffffff', hill: ['#6aa84a', '#8fcf63'], islandTree: '#ffb7d5', extras: 'garden' },
   toy:    { drift: 'soap', sky: ['#8fd3ff', '#fff4d6'], ground: ['#cdeccf', '#bfe5c2'], rim: ['#ffe7ad', '#ffe09a'], dirt: '#e58b6a', rock: '#9c89b8', fog: '#fff1e0', sun: '#fff6e8', sunI: 2.6, hemi: ['#fffaf0', '#7a9a8a'], hemiI: 1.15, cloud: '#ffffff', hill: ['#ff8fab', '#ffc2d1'], islandTree: '#5cd17a' },
   candy:  { drift: 'sprinkles', critters: ['butterflies'], sky: ['#ff9fd0', '#fff2fa'], ground: ['#ffe4f1', '#ffd9ec'], rim: ['#ffc2df', '#ffb9da'], dirt: '#8a4b33', rock: '#6b3a28', fog: '#ffe6f3', sun: '#fff0f6', sunI: 2.5, hemi: ['#fff0fa', '#b0688a'], hemiI: 1.15, cloud: '#ffffff', hill: ['#a8653f', '#fff7fb'] },
 };
@@ -270,6 +270,7 @@ export class Board {
 
     // ---- scenery ----
     const still = []; // scenery with nothing animated, merged below
+    const ponds = []; // where ducks can paddle
     for (const s of L.scenery) {
       const obj = makeScenery(s.kind, L.theme, s.r);
       obj.name = s.kind;
@@ -278,6 +279,7 @@ export class Board {
       obj.position.set(p.x + (big ? 0 : s.ox * CELL * 0.5), 0, p.z + (big ? 0 : s.oz * CELL * 0.5));
       obj.rotation.y = s.kind === 'house' || s.kind === 'windmill' ? Math.round(s.rot / (Math.PI / 2)) * (Math.PI / 2) * 0.25 : s.rot;
       obj.scale.setScalar((big ? 1.05 : s.scale) * 1.15);
+      if (s.kind === 'pond') ponds.push({ x: obj.position.x, z: obj.position.z, r: 0.7 * obj.scale.x });
       if (POKEABLE.has(s.kind)) (this.pokeables || (this.pokeables = [])).push(obj); // tap a toy and it reacts
       // frozen ponds in the snow, lava pools at the volcano, pink syrup in Candy Land (they were all blue water)
       if (obj.userData.water && Q.water) obj.userData.water.material = waterMaterial(T.water || POND_STYLE[L.theme] || 'water');
@@ -311,9 +313,16 @@ export class Board {
     if (T.extras) this.animators.push(...worldExtras(T.extras, this.scene, this.root, rnd, R0, Q));
     // falling leaves, snow or rising embers in some worlds (not on the low tier)
     if (T.drift && Q.name !== 'low') this.animators.push(...drift(T.drift, this.root, rnd, R0, Q));
-    // butterflies over the grass and birds circling high up (daytime; no birds on the low tier)
+    // butterflies, ducks, penguins, birds and balloons (daytime; no birds on the low tier)
     if (T.critters && T.tod !== 'night') {
-      this.critters = critters(T.critters, this.root, rnd, { x: sx / 2, z: sz / 2 }, Q, { birdColor: T.birdColor });
+      // walkers (penguins) turn round before any track, gap or station (the waiting train sits by the start)
+      const blocked = [];
+      const block = (x, y, r) => { const p = this.cellPos(x, y, tmpV); blocked.push({ x: p.x, z: p.z, r }); };
+      for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) if (L.tiles[y][x]) block(x, y, 1.6);
+      for (const g of L.gaps || []) block(g.x, g.y, 1.6);
+      block(L.start.ox, L.start.oy, 3.6);
+      block(L.dest.ox, L.dest.oy, 3);
+      this.critters = critters(T.critters, this.root, rnd, { x: sx / 2, z: sz / 2 }, Q, { birdColor: T.birdColor, ponds, blocked });
       this.animators.push(...this.critters.anims);
     }
     for (let i = 0; i < nClouds; i++) {
@@ -832,7 +841,8 @@ export class Board {
     if (!this.pokeables?.length && !this.critters) return null;
     const ray = this._ray || (this._ray = new THREE.Raycaster());
     ray.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.camera);
-    if (this.critters?.hit(ray)) return 'butterfly'; // a tapped butterfly flies off
+    const critter = this.critters?.hit(ray); // a tapped butterfly flies off, a duck or a penguin hops
+    if (critter) return critter;
     if (!this.pokeables?.length) return null;
     const hit = ray.intersectObjects(this.pokeables, true)[0];
     if (!hit) return null;

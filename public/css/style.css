@@ -635,3 +635,8 @@ body.solo.land-short:has(.dimmer .peek:not(:empty)) #toast { top: calc(110px + e
 }
 /* portrait phones in an online race: the opponents' cards sit top-right, so the Super mode "👀 3" countdown moves left of them */
 @media (max-width: 640px) { body:not(.land-short):has(#opponents:not([hidden])) .dimmer .peek { left: calc(10px + env(safe-area-inset-left)); transform: none; } }
+/* narrow phones, split-screen race: the round chip and the mic leave no room for the title (it showed "R."), so it steps aside */
+@media (max-width: 400px) { body:not(.solo):has(#tb-round:not([hidden])) .tb-title { display: none; } }
+/* split screen, Super mode: the "👀 3" countdown is in each player's panel header instead of over the board */
+body:not(.solo) .dimmer .peek { display: none; }
+.panel-head .status.peeking { font-size: 17px; font-weight: 800; color: #fff; background: #23224a; padding: 2px 10px; border-radius: 999px; }

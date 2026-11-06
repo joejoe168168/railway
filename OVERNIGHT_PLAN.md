@@ -135,6 +135,13 @@ Screenshots taken with headless Chromium (Playwright) at 390×844, 844×390 and 
 - New smoke test: butterflies and birds over the meadow, tumbleweeds in the desert, none at night, and tapping a butterfly earns its sticker without placing a piece (23 tests).
 - All 23 tests pass; pushed and deployed with `wrangler deploy` to https://railway.tszwing.net (HTTP 200, the live files include `critters.js` and the new stickers; /api/top answers 200). Not merged to main.
 
+### Round 20
+- More life, building on `critters.js` (each kind one instanced, vertex-coloured mesh): ducks paddle round the ponds in Green Valley and Maple Hills (tap one: it quacks and flaps up); penguins waddle round the edge of Snowy Peaks with the odd belly slide, turning back before any track, gap or station (the first try walked right through the waiting train); hot-air balloons with striped envelopes drift in the far sky over Green Valley, Maple Hills, Blossom Garden and Sunny Canyon, filling the empty sky above the board on portrait phones (first placed too high, behind the top bar). Draw calls on medium: level 1 352, level 21 331 (budget ~500).
+- Content: three new daily missions (23): finish 5 levels, 2 levels without a hint, tap 3 animals. Two new stickers (59): 🐧 Penguin pal, 🦆 Quack!
+- Phones: split-screen races on a 320 px phone showed the title as "R." between the round chip and the mic; it steps aside there now. In split-screen Super mode the "👀 3" countdown sat in the middle of each board, over the track you are trying to remember; it is in each player's panel header now. Checked Rush, split screen (portrait and landscape), Garage, Sticker book, Quick Play and the title at 320×568 and 568×320: nothing off screen, no sideways scroll.
+- New smoke tests: penguins never come within a cell of the track and hop when tapped, ducks quack when tapped (stickers, no piece placed); the split-screen countdown is in the panels (25 tests).
+- All 25 tests pass; pushed and deployed with `wrangler deploy` to https://railway.tszwing.net. Not merged to main.
+
 ## Notes for Joe (roadmap work kept apart from this branch)
 This branch (`overnight-upgrade`) has Phase 1 of the roadmap (sticker book, Rush; PR #7) plus tonight's work. It does **not** have:
 - **Phase 2** on local branch `phase2` (`b56aa21`, not pushed): switches, rivers, cows + whistle, night levels (levels 91–130), boss levels with two trains, engine shed, player cards, drone view, tilt, rumble, break reminder, ghost race, weekly cup, move to a new phone. Unit-tested after merging; the full browser pass was not finished.

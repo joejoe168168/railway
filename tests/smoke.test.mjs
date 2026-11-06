@@ -191,9 +191,9 @@ test('butterflies and birds over the meadow, tumbleweeds in the desert, none at 
     await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 60000 });
     kinds[n] = await page.evaluate(() => { const B = window.__rq.views.find((v) => v.player).board; return { critters: !!B.critters, kinds: B.theme.critters || [] }; });
   }
-  assert.deepEqual(kinds[1], { critters: true, kinds: ['butterflies', 'birds'] });
+  assert.deepEqual(kinds[1], { critters: true, kinds: ['butterflies', 'birds', 'balloons', 'ducks'] });
   assert.equal(kinds[10].critters, false, 'no butterflies at night');
-  assert.deepEqual(kinds[31], { critters: true, kinds: ['tumbleweeds', 'birds'] });
+  assert.deepEqual(kinds[31], { critters: true, kinds: ['tumbleweeds', 'birds', 'balloons'] });
   // back to the meadow, freeze the world and tap the middle of a butterfly's wing
   await page.goto(BASE + '/?q=medium', { waitUntil: 'load' });
   await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
@@ -222,6 +222,77 @@ test('butterflies and birds over the meadow, tumbleweeds in the desert, none at 
   }
   assert.ok(flew, 'tapping a butterfly earns the Butterfly friend sticker');
   assert.equal(await page.evaluate(() => window.__rq.game.players[0].choices.length), 0, 'no piece was placed');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+// screen points of an instanced animal's body (local point lp), on the board and above the panel
+async function animalSpots(page, which, lp) {
+  return page.evaluate(([which, lp]) => {
+    const v = window.__rq.views.find((w) => w.player), B = v.board, im = B.critters[which], out = [];
+    const M = im.matrix.clone().identity(), p = B.camera.position.clone();
+    im.updateMatrixWorld(true);
+    for (let i = 0; i < im.count; i++) {
+      im.getMatrixAt(i, M);
+      p.set(...lp).applyMatrix4(M).applyMatrix4(im.matrixWorld).project(B.camera);
+      const x = v.rect.x + ((p.x + 1) / 2) * v.rect.w, y = v.rect.y + ((1 - p.y) / 2) * v.rect.h;
+      if (x > 20 && x < innerWidth - 20 && y > 140 && y < document.querySelector('.panel').getBoundingClientRect().top - 20) out.push([x, y]);
+    }
+    return out;
+  }, [which, lp]);
+}
+
+test('penguins in Snowy Peaks keep off the track and hop when tapped; ducks on the meadow ponds quack', { timeout: 240000 }, async () => {
+  const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
+  for (const [n, which, lp, sticker] of [[21, 'penguins', [0, 0.35, 0], 'penguin'], [1, 'ducks', [0, 0.15, 0], 'quack']]) {
+    await page.goto(BASE + '/?q=medium', { waitUntil: 'load' });
+    await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+    await page.evaluate((n) => { window.__rq.timeScale = 4; window.__rq.save.settings.autoGo = false; window.__rq.save.settings.coach = false; window.__rq.save.settings.unlock = true; window.__rq.startSingle({ campaign: n }); }, n);
+    await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 60000 });
+    if (which === 'penguins') {
+      // watch them walk for a while: never within a cell of a track or gap
+      const near = await page.evaluate(async () => {
+        const B = window.__rq.views.find((v) => v.player).board, L = B.level, im = B.critters.penguins, M = im.matrix.clone(), P = B.camera.position.clone(), c = B.camera.position.clone();
+        let worst = 99;
+        for (let k = 0; k < 12; k++) {
+          await new Promise((r) => setTimeout(r, 250));
+          for (let i = 0; i < im.count; i++) {
+            im.getMatrixAt(i, M); P.setFromMatrixPosition(M);
+            for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) if (L.tiles[y][x]) { B.cellPos(x, y, c); worst = Math.min(worst, Math.hypot(c.x - P.x, c.z - P.z)); }
+          }
+        }
+        return { worst, count: im.count };
+      });
+      assert.ok(near.count > 0, 'there are penguins');
+      assert.ok(near.worst > 1.2, `penguins keep off the track (closest ${near.worst.toFixed(2)})`);
+    }
+    await page.evaluate(() => { window.__rq.timeScale = 0; });
+    await page.waitForTimeout(300);
+    const spots = await animalSpots(page, which, lp);
+    assert.ok(spots.length > 0, `a ${which.slice(0, -1)} is on screen`);
+    let got = false;
+    for (const [x, y] of spots.slice(0, 4)) {
+      await page.touchscreen.tap(x, y);
+      await page.waitForTimeout(250);
+      if (await page.evaluate((k) => !!window.__rq.save.stickers[k], sticker)) { got = true; break; }
+    }
+    assert.ok(got, `tapping earns the ${sticker} sticker`);
+    assert.equal(await page.evaluate(() => window.__rq.game.players[0].choices.length), 0, 'no piece was placed');
+  }
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('split screen, Super mode: the look-countdown is in each panel, not over the boards', { timeout: 180000 }, async () => {
+  const { ctx, page, errors } = await open({ width: 320, height: 568 }, true);
+  await page.evaluate(() => { window.__rq.timeScale = 4; window.__rq.save.settings.superSec = 5; window.__rq.save.settings.coach = false; window.__rq.startLocal(2); });
+  await page.waitForFunction(() => document.querySelectorAll('.panel-head .status.peeking').length === 2, null, { timeout: 90000 });
+  const r = await page.evaluate(() => ({
+    status: [...document.querySelectorAll('.panel-head .status.peeking')].map((e) => /👀 \d/.test(e.textContent)),
+    pills: [...document.querySelectorAll('.dimmer .peek')].map((e) => getComputedStyle(e).display),
+    title: getComputedStyle(document.querySelector('.tb-title')).display,
+  }));
+  assert.deepEqual(r, { status: [true, true], pills: ['none', 'none'], title: 'none' });
   assert.deepEqual(errors, []);
   await ctx.close();
 });
