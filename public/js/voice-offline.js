@@ -20,6 +20,8 @@ const WORDS = ['straight', 'forward', 'ahead', 'left', 'right', 'turn', 'then', 
   // Near-misses for left / right / go so offline ASR can emit them (mapped in parsePhrase).
   'laugh', 'laughed', 'leaf', 'lift', 'white', 'write', 'rite', 'wright', 'bright',
   'goat', 'gold', 'ghost', 'goal',
+  // Near-misses for straight (real lexicon words only; mapped in parsePhrase).
+  'street', 'sweet', 'seat', 'sheet', 'strait', 'state', 'treat',
   'undo', 'back', 'oops', 'clear', 'reset', 'hint', 'help', 'next', 'again', 'retry', 'try',
   'periscope', 'peek', 'x', 'ray', 'detector', 'freeze', 'rewind', 'use', '[unk]'];
 

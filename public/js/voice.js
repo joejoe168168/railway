@@ -5,7 +5,8 @@
 // control words (start, undo, clear...) wait for the final result.
 //
 // ASR often mishears the three core commands, so we normalise common near-misses
-// for left / right / go only (e.g. white→right, laugh→left, goat→go) before matching.
+// for left / right / go / straight (e.g. white→right, laugh→left, goat→go,
+// seeet/street/sweet→straight) before matching.
 
 const DIRECTION = [
   { cmd: 'S', re: /\b(straight|straights|strait|straight's|forward|forwards|ahead|up)\b|直|前/g },
@@ -28,7 +29,7 @@ const CONTROL = [
   { cmd: 'G_rewind', re: /\b(rewind)\b|倒帶|倒带/g },
 ];
 
-/** Near-misses the mic often returns instead of left / right / go. Only these three. */
+/** Near-misses the mic often returns instead of left / right / go / straight. */
 const CORE_HOMOPHONES = {
   // → right
   white: 'right', write: 'right', wright: 'right', rite: 'right', bright: 'right',
@@ -39,16 +40,34 @@ const CORE_HOMOPHONES = {
   // → go
   goat: 'go', gold: 'go', ghost: 'go', goo: 'go', goal: 'go', goes: 'go',
   gow: 'go', goe: 'go',
+  // → straight (the mic often returns a garbled "s...t" word for it)
+  seeet: 'straight', seet: 'straight', seeeet: 'straight', siit: 'straight',
+  seat: 'straight', street: 'straight', streets: 'straight', strait: 'straight',
+  straits: 'straight', strate: 'straight', streat: 'straight', sweet: 'straight',
+  sheet: 'straight', treat: 'straight', sreet: 'straight', stright: 'straight',
+  streight: 'straight', straigh: 'straight', strai: 'straight', strayed: 'straight',
+  straighten: 'straight', straights: 'straight', state: 'straight', stray: 'straight',
+  suite: 'straight', straet: 'straight', strat: 'straight', stret: 'straight',
+  strit: 'straight', streeet: 'straight', "straight's": 'straight', "street's": 'straight',
 };
+
+// Garbled one-word "straight": s + optional t/h/w + optional r + vowels + optional gh + t (+e).
+// Catches seeet, sweeet, streeeet, shiit... but not "start" (r after the vowel) or other commands.
+const STRAIGHT_FUZZY = /^s[thw]?r?[aeiy]+(gh)?te?$/;
+function coreWord(w) {
+  if (Object.prototype.hasOwnProperty.call(CORE_HOMOPHONES, w)) return CORE_HOMOPHONES[w];
+  if (STRAIGHT_FUZZY.test(w)) return 'straight';
+  return w;
+}
 
 const FILLERS = /\b(um+|uh+|ah+|er+|erm+|hmm+|please|just|like|so|okay|ok|yeah|yes|hey|hi|the|a|an|to|for|me|my|then|and|turn|say|speak)\b/g;
 
-/** Strip fillers and rewrite left/right/go near-misses before command matching. */
+/** Strip fillers and rewrite left/right/go/straight near-misses before command matching. */
 export function normalizeVoiceText(text) {
   let t = String(text || '').toLowerCase();
   t = t.replace(/[^\p{L}\p{N}\s'+-]/gu, ' ');
   t = t.replace(FILLERS, ' ');
-  t = t.replace(/\b([a-z']+)\b/g, (w) => CORE_HOMOPHONES[w] || w);
+  t = t.replace(/\b([a-z']+)\b/g, coreWord);
   return t.replace(/\s+/g, ' ').trim();
 }
 
@@ -78,7 +97,7 @@ export function parsePhrase(text, { final = true } = {}) {
   return { dirs, controls };
 }
 
-/** Prefer the SpeechRecognition alternative that yields the most left/right/go commands. */
+/** Prefer the SpeechRecognition alternative that yields the most left/right/straight/go commands. */
 export function pickBestTranscript(alternatives) {
   const list = (alternatives || []).map((a) => (typeof a === 'string' ? a : a?.transcript || '')).filter(Boolean);
   if (!list.length) return '';
@@ -86,11 +105,13 @@ export function pickBestTranscript(alternatives) {
   let bestScore = -Infinity;
   for (const text of list) {
     const { dirs, controls } = parsePhrase(text, { final: true });
-    const core = dirs.filter((c) => c === 'L' || c === 'R').length + (controls.includes('GO') ? 1 : 0);
+    const core = dirs.length + (controls.includes('GO') ? 1 : 0);
     const norm = normalizeVoiceText(text);
+    // A literal command word in the raw alt beats one we only got via a near-miss.
+    const exact = (String(text).toLowerCase().match(/\b(straight|left|right|go|forward|ahead)\b/g) || []).length;
     const words = norm ? norm.split(' ').length : 99;
-    // Prefer core left/right/go hits; on a tie, prefer the shortest cleaned phrase.
-    const score = core * 100 + dirs.length * 10 + controls.length * 10 - words;
+    // Prefer core left/right/straight/go hits, then literal words; on a tie, the shortest cleaned phrase.
+    const score = core * 100 + exact * 20 + controls.length * 10 - words;
     if (score > bestScore) { bestScore = score; best = text; }
   }
   return best;
@@ -106,7 +127,7 @@ export const VOICE_LANGS = [
 
 // Words to bias the recogniser towards, where the browser supports it (Chrome's contextual biasing).
 const PHRASES = {
-  en: ['straight', 'go straight', 'turn left', 'turn right', 'left', 'right', 'go', 'start', 'undo', 'clear', 'retry', 'try again', 'periscope', 'x-ray', 'detector', 'freeze', 'rewind'],
+  en: ['straight', 'go straight', 'straight ahead', 'turn left', 'turn right', 'left', 'right', 'go', 'start', 'undo', 'clear', 'retry', 'try again', 'periscope', 'x-ray', 'detector', 'freeze', 'rewind'],
   zh: ['直行', '左轉', '右轉', '開車', '左转', '右转', '开车', '取消', '再試', '再嚟'],
 };
 
