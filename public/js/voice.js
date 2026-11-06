@@ -3,15 +3,19 @@
 //   "go straight, then turn left, then turn right"   "直行 左轉 右轉"
 // Direction words are acted on as soon as they are heard (interim results);
 // control words (start, undo, clear...) wait for the final result.
+//
+// ASR often mishears the three core commands, so we normalise common near-misses
+// for left / right / go only (e.g. white→right, laugh→left, goat→go) before matching.
 
 const DIRECTION = [
   { cmd: 'S', re: /\b(straight|straights|strait|straight's|forward|forwards|ahead|up)\b|直|前/g },
-  { cmd: 'L', re: /\b(left|lefts|lift|laughed)\b|左/g },
-  { cmd: 'R', re: /\b(right|rights|write|rite|wright)\b|右/g },
+  { cmd: 'L', re: /\b(left|lefts|lift|laughed|laugh|leaf|lefty|leapt|loft)\b|左/g },
+  { cmd: 'R', re: /\b(right|rights|write|rite|wright|white|bright|ride)\b|右/g },
 ];
 const CONTROL = [
   { cmd: 'CLEAR', re: /\b(clear|reset|start over|restart)\b|清除|重來|重来|重新/g },
-  { cmd: 'GO', re: /\b(start|run|launch|depart|choo|all aboard|full steam|let'?s go|go go|go train|go now)\b|開車|开车|出發|出发|開始|开始|起行/g },
+  // Keep "go" out of "go straight/left/right" so queuing a turn does not also launch.
+  { cmd: 'GO', re: /\b(start|run|launch|depart|choo|all aboard|full steam|let'?s go|go go|go train|go now|goat|gold|ghost|goal)\b|(?<![a-z])go(?!\s+(straight|straights|strait|forward|forwards|ahead|up|left|right|turn))(?![a-z])|開車|开车|出發|出发|開始|开始|起行/g },
   { cmd: 'UNDO', re: /\b(undo|back|oops|remove|delete|cancel)\b|返回|取消|撤銷|撤销|刪除|删除|退後|退后/g },
   { cmd: 'HINT', re: /\b(hint|help)\b|提示|幫手|帮助/g },
   { cmd: 'NEXT', re: /\b(next|continue)\b|下一|下個|下个/g },
@@ -23,6 +27,30 @@ const CONTROL = [
   { cmd: 'G_freeze', re: /\b(freeze|frozen)\b|凍結|冻结|停錶|停表/g },
   { cmd: 'G_rewind', re: /\b(rewind)\b|倒帶|倒带/g },
 ];
+
+/** Near-misses the mic often returns instead of left / right / go. Only these three. */
+const CORE_HOMOPHONES = {
+  // → right
+  white: 'right', write: 'right', wright: 'right', rite: 'right', bright: 'right',
+  rights: 'right', ride: 'right', wryte: 'right',
+  // → left
+  laugh: 'left', laughed: 'left', laughing: 'left', leaf: 'left', lefty: 'left',
+  lift: 'left', leapt: 'left', loft: 'left', lefts: 'left', lit: 'left',
+  // → go
+  goat: 'go', gold: 'go', ghost: 'go', goo: 'go', goal: 'go', goes: 'go',
+  gow: 'go', goe: 'go',
+};
+
+const FILLERS = /\b(um+|uh+|ah+|er+|erm+|hmm+|please|just|like|so|okay|ok|yeah|yes|hey|hi|the|a|an|to|for|me|my|then|and|turn|say|speak)\b/g;
+
+/** Strip fillers and rewrite left/right/go near-misses before command matching. */
+export function normalizeVoiceText(text) {
+  let t = String(text || '').toLowerCase();
+  t = t.replace(/[^\p{L}\p{N}\s'+-]/gu, ' ');
+  t = t.replace(FILLERS, ' ');
+  t = t.replace(/\b([a-z']+)\b/g, (w) => CORE_HOMOPHONES[w] || w);
+  return t.replace(/\s+/g, ' ').trim();
+}
 
 function matches(text, table) {
   const out = [];
@@ -36,17 +64,36 @@ function matches(text, table) {
 
 /** Parse a phrase into commands, in spoken order. */
 export function parsePhrase(text, { final = true } = {}) {
-  const t = ' ' + text.toLowerCase() + ' ';
+  const norm = normalizeVoiceText(text);
+  const t = ' ' + norm + ' ';
   const dirs = matches(t, DIRECTION);
   let controls = [];
   if (final) {
     // "start over" is CLEAR, not GO
     const stripped = t.replace(/start over/g, ' clear ');
     controls = matches(stripped, CONTROL);
-    const bareGo = /^\s*(go|開|走)\s*[.!]?\s*$/.test(t);
-    if (bareGo) controls.push('GO');
+    const bareGo = /^\s*(go|goat|gold|ghost|goal|開|走)\s*[.!]?\s*$/.test(t);
+    if (bareGo && !controls.includes('GO')) controls.push('GO');
   }
   return { dirs, controls };
+}
+
+/** Prefer the SpeechRecognition alternative that yields the most left/right/go commands. */
+export function pickBestTranscript(alternatives) {
+  const list = (alternatives || []).map((a) => (typeof a === 'string' ? a : a?.transcript || '')).filter(Boolean);
+  if (!list.length) return '';
+  let best = list[0];
+  let bestScore = -Infinity;
+  for (const text of list) {
+    const { dirs, controls } = parsePhrase(text, { final: true });
+    const core = dirs.filter((c) => c === 'L' || c === 'R').length + (controls.includes('GO') ? 1 : 0);
+    const norm = normalizeVoiceText(text);
+    const words = norm ? norm.split(' ').length : 99;
+    // Prefer core left/right/go hits; on a tie, prefer the shortest cleaned phrase.
+    const score = core * 100 + dirs.length * 10 + controls.length * 10 - words;
+    if (score > bestScore) { bestScore = score; best = text; }
+  }
+  return best;
 }
 
 export const VOICE_LANGS = [
@@ -59,7 +106,7 @@ export const VOICE_LANGS = [
 
 // Words to bias the recogniser towards, where the browser supports it (Chrome's contextual biasing).
 const PHRASES = {
-  en: ['straight', 'go straight', 'turn left', 'turn right', 'left', 'right', 'start', 'undo', 'clear', 'retry', 'try again', 'periscope', 'x-ray', 'detector', 'freeze', 'rewind'],
+  en: ['straight', 'go straight', 'turn left', 'turn right', 'left', 'right', 'go', 'start', 'undo', 'clear', 'retry', 'try again', 'periscope', 'x-ray', 'detector', 'freeze', 'rewind'],
   zh: ['直行', '左轉', '右轉', '開車', '左转', '右转', '开车', '取消', '再試', '再嚟'],
 };
 
@@ -127,7 +174,7 @@ export class Voice {
     rec.lang = this.lang;
     rec.continuous = true;
     rec.interimResults = true;
-    rec.maxAlternatives = 1;
+    rec.maxAlternatives = 5;
     if (this.onDevice && 'processLocally' in rec) rec.processLocally = true;
     if (!this.noPhrases && window.SpeechRecognitionPhrase && 'phrases' in rec) {
       try { rec.phrases = PHRASES[this.lang.startsWith('zh') ? 'zh' : 'en'].map((p) => new window.SpeechRecognitionPhrase(p, 3)); } catch { /* ignore */ }
@@ -148,7 +195,9 @@ export class Voice {
     rec.onresult = (ev) => {
       for (let i = ev.resultIndex; i < ev.results.length; i++) {
         const r = ev.results[i];
-        const text = r[0].transcript;
+        const alts = [];
+        for (let a = 0; a < r.length; a++) alts.push(r[a].transcript);
+        const text = pickBestTranscript(alts) || r[0].transcript;
         const final = r.isFinal;
         this.onTranscript(text, final);
         const { dirs, controls } = parsePhrase(text, { final });

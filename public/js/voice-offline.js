@@ -17,6 +17,9 @@ const PARTS = [
 export const VOICE_CACHE = 'railquest-voice-v1';
 // Words outside this list are heard as [unk], which keeps recognition fast and stops false matches.
 const WORDS = ['straight', 'forward', 'ahead', 'left', 'right', 'turn', 'then', 'and', 'go', 'start', 'run',
+  // Near-misses for left / right / go so offline ASR can emit them (mapped in parsePhrase).
+  'laugh', 'laughed', 'leaf', 'lift', 'white', 'write', 'rite', 'wright', 'bright',
+  'goat', 'gold', 'ghost', 'goal',
   'undo', 'back', 'oops', 'clear', 'reset', 'hint', 'help', 'next', 'again', 'retry', 'try',
   'periscope', 'peek', 'x', 'ray', 'detector', 'freeze', 'rewind', 'use', '[unk]'];
 
