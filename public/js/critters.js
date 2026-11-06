@@ -1,0 +1,340 @@
+// Little animals and things on the move around the board: butterflies fluttering about just above
+// the grass (tap one and it flies off), a flock of birds circling high up, tumbleweeds in the desert,
+// hot-air balloons drifting in the far sky, ducks paddling on the ponds and penguins waddling round
+// Snowy Peaks (tap a duck or a penguin too). Each kind is one instanced mesh (a winged animal uses two
+// instances, one per wing; a duck or a penguin is one merged, vertex-coloured shape), so a whole flock
+// is a single draw call.
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+const WINGS = ['#ff8a3d', '#ffd23f', '#5ec8f2', '#ff6fa8', '#b388ff', '#ffffff'];
+
+function wingGeometry() {
+  // a rounded two-lobed wing, its root along the body (x = 0), lying flat
+  const s = new THREE.Shape();
+  s.moveTo(0, 0.02);
+  s.bezierCurveTo(0.05, 0.2, 0.3, 0.26, 0.3, 0.1);
+  s.bezierCurveTo(0.31, 0.02, 0.22, 0, 0.16, -0.01);
+  s.bezierCurveTo(0.24, -0.06, 0.22, -0.2, 0.1, -0.17);
+  s.bezierCurveTo(0.04, -0.15, 0, -0.08, 0, -0.04);
+  const g = new THREE.ShapeGeometry(s, 4);
+  g.rotateX(-Math.PI / 2);
+  return g;
+}
+
+function birdWingGeometry() {
+  // a swept-back triangle with a bend
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, -0.1, 0, 0, 0.12, 0.28, 0.03, -0.02, 0.28, 0.03, -0.02, 0, 0, 0.12, 0.62, -0.02, 0.16], 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+// One vertex-coloured geometry from parts: [geometry, colour, x, y, z, sx, sy, sz].
+function painted(parts) {
+  const geos = parts.map(([g, color, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1]) => {
+    g = g.index ? g.toNonIndexed() : g;
+    g.scale(sx, sy, sz).translate(x, y, z);
+    const c = new THREE.Color(color), n = g.attributes.position.count, col = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) c.toArray(col, i * 3);
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.deleteAttribute('uv');
+    return g;
+  });
+  const merged = mergeGeometries(geos);
+  merged.computeVertexNormals();
+  return merged;
+}
+
+function duckGeometry() {
+  // facing -z: a plump body with a raised tail, a round head, an orange beak
+  return painted([
+    [new THREE.SphereGeometry(0.2, 10, 7), '#fff6dc', 0, 0.1, 0.02, 1, 0.75, 1.35],
+    [new THREE.ConeGeometry(0.08, 0.16, 6), '#fff6dc', 0, 0.18, 0.26],
+    [new THREE.SphereGeometry(0.12, 9, 7), '#ffe27a', 0, 0.31, -0.17],
+    [new THREE.ConeGeometry(0.05, 0.12, 6).rotateX(-Math.PI / 2), '#ff9a2e', 0, 0.29, -0.32],
+    [new THREE.SphereGeometry(0.025, 6, 4), '#222222', 0.075, 0.35, -0.24],
+    [new THREE.SphereGeometry(0.025, 6, 4), '#222222', -0.075, 0.35, -0.24],
+  ]);
+}
+
+function penguinGeometry() {
+  // facing -z: a round black back, a white tummy, orange beak and feet
+  return painted([
+    [new THREE.SphereGeometry(0.22, 10, 8), '#2b2d3a', 0, 0.3, 0, 1, 1.3, 1],
+    [new THREE.SphereGeometry(0.17, 10, 8), '#ffffff', 0, 0.27, -0.08, 1, 1.25, 0.9],
+    [new THREE.SphereGeometry(0.16, 10, 8), '#2b2d3a', 0, 0.62, 0],
+    [new THREE.SphereGeometry(0.1, 8, 6), '#ffffff', 0, 0.6, -0.08, 1.1, 0.9, 0.9],
+    [new THREE.ConeGeometry(0.045, 0.12, 6).rotateX(-Math.PI / 2), '#ff9a2e', 0, 0.6, -0.2],
+    [new THREE.SphereGeometry(0.03, 6, 4), '#222222', 0.06, 0.67, -0.15],
+    [new THREE.SphereGeometry(0.03, 6, 4), '#222222', -0.06, 0.67, -0.15],
+    [new THREE.BoxGeometry(0.09, 0.03, 0.12), '#ff9a2e', 0.08, 0.015, -0.06],
+    [new THREE.BoxGeometry(0.09, 0.03, 0.12), '#ff9a2e', -0.08, 0.015, -0.06],
+    [new THREE.BoxGeometry(0.04, 0.22, 0.12).rotateZ(0.35), '#2b2d3a', 0.21, 0.32, 0],
+    [new THREE.BoxGeometry(0.04, 0.22, 0.12).rotateZ(-0.35), '#2b2d3a', -0.21, 0.32, 0],
+  ]);
+}
+
+function balloonGeometries() {
+  // the envelope has light and dark gores (the instance colour tints both); the basket hangs on four ropes
+  const env = new THREE.SphereGeometry(1, 16, 12).toNonIndexed();
+  env.scale(1, 1.15, 1);
+  const p = env.attributes.position, col = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i += 3) {
+    const a = Math.atan2(p.getZ(i) + p.getZ(i + 1) + p.getZ(i + 2), p.getX(i) + p.getX(i + 1) + p.getX(i + 2));
+    const k = Math.floor(((a + Math.PI) / (Math.PI * 2)) * 16) % 2 ? 1 : 0.62;
+    for (let j = 0; j < 3; j++) col.set([k, k, k], (i + j) * 3);
+  }
+  env.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  env.deleteAttribute('uv');
+  env.computeVertexNormals();
+  const basket = painted([
+    [new THREE.BoxGeometry(0.42, 0.3, 0.42), '#9a6a3a', 0, -1.75, 0],
+    [new THREE.CylinderGeometry(0.33, 0.24, 0.12, 8, 1, true), '#5a4030', 0, -1.03, 0],
+    ...[[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([x, z]) => [new THREE.CylinderGeometry(0.012, 0.012, 0.62, 3), '#4a3a2a', x * 0.19, -1.32, z * 0.19]),
+  ]);
+  return [env, basket];
+}
+
+const dummy = new THREE.Object3D();
+const euler = new THREE.Euler(0, 0, 0, 'YXZ');
+
+function setWing(im, i, pos, yaw, flap, side, scale, pitch = 0) {
+  euler.set(pitch, yaw, side * flap);
+  dummy.position.copy(pos);
+  dummy.quaternion.setFromEuler(euler);
+  dummy.scale.set(side * scale, scale, scale);
+  dummy.updateMatrix();
+  im.setMatrixAt(i, dummy.matrix);
+}
+
+/**
+ * Animals for a world. kinds: any of 'butterflies', 'birds', 'tumbleweeds', 'balloons', 'ducks',
+ * 'penguins' (birds not on the low tier); extent: half the board size; ponds: [{ x, z, r }] in board space;
+ * blocked: [{ x, z, r }] places walkers keep clear of (track, stations).
+ * Returns { anims, hit(raycaster) } — hit() makes a tapped butterfly, duck or penguin react and returns its kind.
+ */
+export function critters(kinds, root, rnd, extent, Q, { birdColor = '#3d3a4a', ponds = [], blocked = [] } = {}) {
+  const anims = [];
+  const hitters = [];
+  const out = { anims, hit: (ray) => { for (const h of hitters) { const k = h(ray); if (k) return k; } return null; } };
+  const many = Q.name === 'high' ? 1 : Q.name === 'medium' ? 0.65 : 0.4;
+
+  if (kinds.includes('butterflies')) {
+    const n = Math.max(3, Math.round(8 * many));
+    const im = new THREE.InstancedMesh(wingGeometry(), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), n * 2); // unlit: bright from every side
+    im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    im.frustumCulled = false;
+    const col = new THREE.Color();
+    const bf = [];
+    for (let i = 0; i < n; i++) {
+      col.set(WINGS[Math.floor(rnd() * WINGS.length)]);
+      im.setColorAt(i * 2, col);
+      im.setColorAt(i * 2 + 1, col);
+      bf.push({
+        cx: (rnd() - 0.5) * extent.x * 1.6, cz: (rnd() - 0.5) * extent.z * 1.6,
+        rx: 0.8 + rnd() * 1.6, rz: 0.8 + rnd() * 1.6, a: 0.35 + rnd() * 0.35, b: 0.3 + rnd() * 0.3,
+        ph: rnd() * 6.3, flap: 11 + rnd() * 5, size: 1.35 + rnd() * 0.45, away: -99, pos: new THREE.Vector3(), prev: new THREE.Vector3(),
+      });
+    }
+    root.add(im);
+    out.butterflies = im;
+    let now = 0;
+    const tmp = new THREE.Vector3();
+    anims.push((t) => {
+      now = t;
+      for (let i = 0; i < n; i++) {
+        const b = bf[i];
+        b.prev.copy(b.pos);
+        // a lazy loop over the grass, dipping up and down
+        tmp.set(b.cx + Math.sin(t * b.a + b.ph) * b.rx, 0.95 + Math.abs(Math.sin(t * 1.7 + b.ph)) * 0.45 + Math.sin(t * b.b) * 0.25, b.cz + Math.cos(t * b.b * 1.3 + b.ph) * b.rz);
+        // tapped: zoom up and away, then drift back in after a while
+        const k = t - b.away;
+        if (k >= 0 && k < 7) {
+          const up = k < 3.5 ? k : 7 - k;
+          tmp.y += up * up * 0.9;
+          tmp.x += Math.sin(b.ph) * up * 2.2;
+          tmp.z += Math.cos(b.ph) * up * 2.2;
+        }
+        b.pos.copy(tmp);
+        const yaw = Math.atan2(b.prev.x - b.pos.x, b.prev.z - b.pos.z); // the wings' front lobes (-z) lead
+        const flap = 0.25 + Math.sin(t * (k >= 0 && k < 3.5 ? b.flap * 1.6 : b.flap)) * 0.95;
+        setWing(im, i * 2, b.pos, yaw, flap, 1, b.size);
+        setWing(im, i * 2 + 1, b.pos, yaw, flap, -1, b.size);
+      }
+      im.instanceMatrix.needsUpdate = true;
+    });
+    hitters.push((ray) => {
+      const h = ray.intersectObject(im, false)[0];
+      if (!h || h.instanceId === undefined) return null;
+      const b = bf[Math.floor(h.instanceId / 2)];
+      if (now - b.away < 7) return null;
+      b.away = now;
+      return 'butterfly';
+    });
+  }
+
+  if (kinds.includes('birds') && Q.name !== 'low') {
+    const n = Math.max(3, Math.round(7 * many));
+    const im = new THREE.InstancedMesh(birdWingGeometry(), new THREE.MeshLambertMaterial({ color: birdColor, side: THREE.DoubleSide }), n * 2);
+    im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    im.frustumCulled = false;
+    root.add(im);
+    // a long, flat loop in the sky beyond the far edge of the board, so they never fly in front of the camera
+    const Rx = extent.x + 3, Rz = 2.2, z0 = -extent.z - 3.5, y0 = 3.8 + rnd() * 0.8, dir = rnd() < 0.5 ? 1 : -1, a0 = rnd() * 6.3;
+    // a loose V: each bird trails a little behind and to the side of the one in front
+    const flock = Array.from({ length: n }, (_, i) => ({ lag: Math.ceil(i / 2) * 0.09, side: (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.55, dy: rnd() * 0.4, ph: rnd() * 6.3 }));
+    const pos = new THREE.Vector3();
+    anims.push((t) => {
+      for (let i = 0; i < n; i++) {
+        const f = flock[i];
+        const a = a0 + dir * (t * 0.16 - f.lag);
+        pos.set(Math.sin(a) * Rx, y0 + f.dy + Math.sin(t * 0.5 + f.ph) * 0.3, z0 + Math.cos(a) * (Rz + f.side * 0.4) - Math.abs(f.side) * 0.3);
+        const yaw = Math.atan2(-dir * Math.cos(a) * Rx, dir * Math.sin(a) * Rz); // beak (-z) along the loop
+        // flap for a bit, then glide
+        const glide = Math.sin(t * 0.7 + f.ph) > 0.4;
+        const flap = glide ? 0.12 : 0.1 + Math.sin(t * 7 + f.ph) * 0.55;
+        setWing(im, i * 2, pos, yaw, flap, 1, 0.85);
+        setWing(im, i * 2 + 1, pos, yaw, flap, -1, 0.85);
+      }
+      im.instanceMatrix.needsUpdate = true;
+    });
+  }
+  if (kinds.includes('tumbleweeds')) {
+    // rolling along the outer ring of the island (off the tracks), bouncing, then round again
+    const n = Q.name === 'low' ? 2 : 3;
+    const im = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.42, 1), new THREE.MeshStandardMaterial({ color: '#b98a4e', roughness: 1, flatShading: true, }), n);
+    im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    im.frustumCulled = false;
+    im.castShadow = true;
+    root.add(im);
+    const span = extent.x * 2 + 6;
+    const weeds = Array.from({ length: n }, (_, i) => ({ z: (i % 2 ? -1 : 1) * (extent.z - 1), off: rnd() * span, sp: 1.1 + rnd() * 0.8, ph: rnd() * 6.3, k: 0.8 + rnd() * 0.4 }));
+    anims.push((t) => {
+      for (let i = 0; i < n; i++) {
+        const w = weeds[i];
+        const x = ((t * w.sp + w.off) % span) - span / 2;
+        dummy.position.set(x, 0.4 * w.k + Math.abs(Math.sin(t * 3.2 * w.sp + w.ph)) * 0.35, w.z + Math.sin(t * 0.7 + w.ph) * 0.4);
+        dummy.rotation.set(w.ph, 0, -(x + span / 2) / (0.42 * w.k));
+        dummy.scale.setScalar(w.k);
+        dummy.updateMatrix();
+        im.setMatrixAt(i, dummy.matrix);
+      }
+      im.instanceMatrix.needsUpdate = true;
+    });
+  }
+  if (kinds.includes('balloons')) {
+    // far beyond the board and high up, drifting slowly sideways and bobbing: they fill the empty sky on a portrait phone
+    const n = Q.name === 'high' ? 3 : Q.name === 'medium' ? 2 : 1;
+    const [envGeo, basketGeo] = balloonGeometries();
+    const env = new THREE.InstancedMesh(envGeo, new THREE.MeshLambertMaterial({ vertexColors: true }), n);
+    const basket = new THREE.InstancedMesh(basketGeo, new THREE.MeshLambertMaterial({ vertexColors: true }), n);
+    for (const im of [env, basket]) { im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.frustumCulled = false; root.add(im); }
+    const cols = ['#ff5a5f', '#ffb400', '#3a86ff', '#2fb36b', '#9b5de5', '#ff7ac6'];
+    const span = extent.x * 2 + 16, col = new THREE.Color();
+    const bs = Array.from({ length: n }, (_, i) => {
+      env.setColorAt(i, col.set(cols[Math.floor(rnd() * cols.length)]));
+      return { off: (i / n) * span + rnd() * 4, z: -extent.z - 6 - rnd() * 4, y: 4.6 + rnd() * 2, sp: 0.18 + rnd() * 0.12, ph: rnd() * 6.3, k: 1.1 + rnd() * 0.5 };
+    });
+    anims.push((t) => {
+      for (let i = 0; i < n; i++) {
+        const b = bs[i];
+        dummy.position.set(((t * b.sp + b.off) % span) - span / 2, b.y + Math.sin(t * 0.4 + b.ph) * 0.5, b.z);
+        dummy.rotation.set(0, t * 0.05 + b.ph, Math.sin(t * 0.5 + b.ph) * 0.04);
+        dummy.scale.setScalar(b.k);
+        dummy.updateMatrix();
+        env.setMatrixAt(i, dummy.matrix);
+        basket.setMatrixAt(i, dummy.matrix);
+      }
+      env.instanceMatrix.needsUpdate = basket.instanceMatrix.needsUpdate = true;
+    });
+  }
+
+  if (kinds.includes('ducks') && ponds.length) {
+    // one or two ducks paddling round each pond; tap one and it flaps up out of the water
+    const list = [];
+    for (const p of ponds) for (let k = 0; k < (Q.name === 'low' ? 1 : 2) && list.length < 6; k++) list.push({ p, a0: rnd() * 6.3 + k * Math.PI, sp: (0.25 + rnd() * 0.2) * (rnd() < 0.5 ? 1 : -1), r: p.r * (0.42 + rnd() * 0.15), hop: -99 });
+    const im = new THREE.InstancedMesh(duckGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true }), list.length);
+    im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    im.frustumCulled = false;
+    root.add(im);
+    out.ducks = im;
+    let now = 0;
+    anims.push((t) => {
+      now = t;
+      list.forEach((d, i) => {
+        const a = d.a0 + t * d.sp, k = t - d.hop;
+        const jump = k >= 0 && k < 0.8 ? Math.sin((k / 0.8) * Math.PI) * 0.45 : 0;
+        dummy.position.set(d.p.x + Math.sin(a) * d.r, 0.07 + jump + Math.sin(t * 2.5 + i) * 0.012, d.p.z + Math.cos(a) * d.r);
+        // beak (-z) along the circle
+        dummy.rotation.set(jump * 0.6, Math.atan2(-Math.cos(a) * d.sp, Math.sin(a) * d.sp), Math.sin(t * 3 + i) * 0.06);
+        dummy.scale.setScalar(1.05);
+        dummy.updateMatrix();
+        im.setMatrixAt(i, dummy.matrix);
+      });
+      im.instanceMatrix.needsUpdate = true;
+    });
+    hitters.push((ray) => {
+      const h = ray.intersectObject(im, false)[0];
+      if (!h || h.instanceId === undefined || now - list[h.instanceId].hop < 0.8) return null;
+      list[h.instanceId].hop = now;
+      return 'duck';
+    });
+  }
+
+  if (kinds.includes('penguins')) {
+    // waddling round the outer ring of the island, now and then a belly slide; tap one and it hops and spins
+    const n = Q.name === 'low' ? 2 : 4;
+    const im = new THREE.InstancedMesh(penguinGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true }), n);
+    im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    im.frustumCulled = false;
+    im.castShadow = true;
+    root.add(im);
+    out.penguins = im;
+    // the ring: a rectangle one cell in from the island's edge, walked clockwise seen from above
+    const ex = extent.x - 1, ez = extent.z - 1, per = 4 * (ex + ez);
+    const along = (u) => {
+      u = ((u % per) + per) % per;
+      if (u < 2 * ex) return [-ex + u, ez, 0];
+      u -= 2 * ex; if (u < 2 * ez) return [ex, ez - u, 1];
+      u -= 2 * ez; if (u < 2 * ex) return [ex - u, -ez, 2];
+      u -= 2 * ex; return [-ex, -ez + u, 3];
+    };
+    // facing (-z) along each side: +x, -z, -x, +z
+    const YAW = [-Math.PI / 2, 0, Math.PI / 2, Math.PI];
+    const free = (u) => { const [x, z] = along(u); return !blocked.some((b) => Math.hypot(b.x - x, b.z - z) < b.r); };
+    const starts = [];
+    for (let u = 0; u < per; u += 0.5) if (free(u)) starts.push(u);
+    const pens = starts.length ? Array.from({ length: n }, (_, i) => ({ u: starts[Math.floor(((i + rnd()) / n) * starts.length)], dir: rnd() < 0.5 ? 1 : -1, sp: 0.35 + rnd() * 0.2, ph: rnd() * 6.3, hop: -99 })) : [];
+    im.count = pens.length; // no free stretch of ring: no penguins
+    let now = 0, last = 0;
+    const eu = new THREE.Euler(0, 0, 0, 'YXZ');
+    anims.push((t) => {
+      const dt = Math.min(0.1, Math.max(0, t - last));
+      last = now = t;
+      pens.forEach((q, i) => {
+        const slide = Math.sin(t * 0.35 + q.ph) > 0.75; // every so often a quick belly slide
+        const next = q.u + q.dir * dt * q.sp * (slide ? 3.2 : 1);
+        if (free(next)) q.u = next; else q.dir = -q.dir; // track ahead: turn round
+        const [x, z, side] = along(q.u);
+        const k = t - q.hop, hopping = k >= 0 && k < 0.9, hop = hopping ? Math.sin((k / 0.9) * Math.PI) * 0.6 : 0;
+        const step = Math.sin(t * 7 + q.ph);
+        dummy.position.set(x, 0.02 + hop + (slide ? 0 : Math.abs(step) * 0.04), z);
+        eu.set(slide ? -1.3 : 0, YAW[side] + (q.dir < 0 ? Math.PI : 0) + (hopping ? (k / 0.9) * Math.PI * 2 : 0), slide ? 0 : step * 0.14);
+        dummy.quaternion.setFromEuler(eu);
+        dummy.scale.setScalar(1.7);
+        dummy.updateMatrix();
+        im.setMatrixAt(i, dummy.matrix);
+      });
+      im.instanceMatrix.needsUpdate = true;
+    });
+    hitters.push((ray) => {
+      const h = ray.intersectObject(im, false)[0];
+      if (!h || h.instanceId === undefined || now - pens[h.instanceId].hop < 0.9) return null;
+      pens[h.instanceId].hop = now;
+      return 'penguin';
+    });
+  }
+  return out;
+}
+

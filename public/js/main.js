@@ -276,6 +276,8 @@ function layout() {
         m.top = !rows || i === 0 ? topBarH : 8;
       }
     }
+    // Super mode: "Remember the track!" sits in the middle of what the panel leaves free
+    if (dim) dim.style.padding = panel?.classList.contains('side') ? `${m.top}px ${m.right}px ${m.bottom}px ${m.left}px` : '';
     if (v.player) {
       // A tall free area (phone portrait) is limited by its width: look down more steeply so the
       // near edge widens less and the board can come closer, filling more of the screen.
@@ -394,8 +396,12 @@ function renderPanel(p) {
     else chips.push(`<div class="chip">?<small>${i + 1}</small></div>`);
   }
   p.panel.querySelector('.chips').innerHTML = chips.join('');
-  const status = { build: '', running: '🚂 Choo choo!', crashed: '💥 Oops!', won: '🏁 Arrived!', done: '' }[p.state] || '';
-  p.panel.querySelector('.status').textContent = status;
+  // split screen, Super mode: the look-countdown sits in the panel, not over the middle of the board
+  const peeking = p.state === 'build' && p.peekLeft > 0 && game.players.length > 1;
+  const status = peeking ? `👀 ${p.peekLeft}` : { build: '', running: '🚂 Choo choo!', crashed: '💥 Oops!', won: '🏁 Arrived!', done: '' }[p.state] || '';
+  const st = p.panel.querySelector('.status');
+  st.textContent = status;
+  st.classList.toggle('peeking', peeking);
   p.panel.querySelector('.score').textContent = game.mode === 'single' ? '' : '★ ' + p.score;
   p.panel.classList.toggle('won', p.state === 'won');
   const locked = p.state !== 'build' || game.locked;
@@ -817,18 +823,20 @@ function peek(p) {
   p.dimEl.classList.remove('on');
   const label = p.dimEl.querySelector('.peek');
   let left = g.superSec;
-  label.textContent = `👀 ${left}`;
+  const show = () => { p.peekLeft = left; label.textContent = left > 0 ? `👀 ${left}` : ''; if (g.players.length > 1) renderPanel(p); };
+  show();
   p.peekTimer = setInterval(() => {
     if (game !== g) { clearInterval(p.peekTimer); return; }
     left--;
-    if (left > 0) { label.textContent = `👀 ${left}`; return; }
+    show();
+    if (left > 0) return;
     clearInterval(p.peekTimer);
-    label.textContent = '';
     if (p.state === 'build') { p.dimEl.classList.add('on'); sfx.tick(); }
   }, 1000);
 }
 function reveal(p) {
   clearInterval(p.peekTimer);
+  p.peekLeft = 0;
   if (!p.dimEl) return;
   p.dimEl.querySelector('.peek').textContent = '';
   p.dimEl.classList.remove('on');
@@ -893,7 +901,7 @@ function singleResult(p) {
   save.coins += coins;
   const t = g.traits;
   const win = { stars, hints: p.hints, crashes: p.crashes, gaps: g.level.gapCount, time, tunnels: t.tunnels, cross: t.cross, traps: t.rocks, superSec: g.superSec, daily: !!g.daily,
-    frozen: p.frozenAtArrival, quick: !n && !g.daily ? g.difficulty : null, night: g.level.params?.tod === 'night', trip: g.trip !== null && g.trip !== undefined };
+    frozen: p.frozenAtArrival, quick: !n && !g.daily ? g.difficulty : null, night: g.level.params?.tod === 'night', sunset: g.level.params?.tod === 'sunset', theme: g.level.theme, trip: g.trip !== null && g.trip !== undefined };
   const done = missionEvent(save, 'win', win);
   const got = stickerEvent(save, 'win', win);
   persist();
@@ -1071,7 +1079,7 @@ net.on('round', (m) => {
   // your pattern on your room colour (gold would hide the colour, so it shows as plain here)
   const skin = { color: meInfo.color, pattern: save.skin.pattern === 'gold' ? 'plain' : save.skin.pattern };
   const me = makePlayer(0, meInfo.name + ' (you)', meInfo.color, 'net', { score: meInfo.score, id: net.id, skin });
-  beginMatch({ mode: 'online', level, players: [me], title: 'Online race', roundLabel: `Round ${m.round}/${m.rounds}`, difficulty: m.difficulty, superSec: m.superSec || 0 });
+  beginMatch({ mode: 'online', level, players: [me], title: '🌐 Race', roundLabel: `Round ${m.round}/${m.rounds}`, difficulty: m.difficulty, superSec: m.superSec || 0 });
   game.round = m.round;
   game.rounds = m.rounds;
   renderOpponents();
@@ -1548,10 +1556,10 @@ canvas.addEventListener('pointerup', (e) => {
   if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 10 || drag.moved > 14) return;
   const v = viewAt(e.clientX, e.clientY);
   if (!v) return;
-  // tap a toy in Toy Town: it hops and squeaks
+  // tap a toy in Toy Town (it hops and squeaks), a butterfly, a duck or a penguin
   if (gapAt(cellAt(v, e.clientX, e.clientY)) < 0) {
     const toy = v.board.poke(...ndcIn(v, e.clientX, e.clientY));
-    if (toy) { sfx.boing(); noteEvent('poke', { kind: toy }); return; }
+    if (toy) { (toy === 'duck' ? sfx.quack : sfx.boing)(); noteEvent('poke', { kind: toy }); return; }
   }
   // tap your train (not a gap) to toot its horn
   if (gapAt(cellAt(v, e.clientX, e.clientY)) < 0 && v.board.hitTrain(...ndcIn(v, e.clientX, e.clientY))) {
