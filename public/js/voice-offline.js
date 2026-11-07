@@ -16,14 +16,28 @@ const PARTS = [
 ];
 export const VOICE_CACHE = 'railquest-voice-v1';
 // Words outside this list are heard as [unk], which keeps recognition fast and stops false matches.
-const WORDS = ['straight', 'forward', 'ahead', 'left', 'right', 'turn', 'then', 'and', 'go', 'start', 'run',
-  // Near-misses for left / right / go so offline ASR can emit them (mapped in parsePhrase).
-  'laugh', 'laughed', 'leaf', 'lift', 'white', 'write', 'rite', 'wright', 'bright',
-  'goat', 'gold', 'ghost', 'goal',
-  // Near-misses for straight (real lexicon words only; mapped in parsePhrase).
-  'street', 'sweet', 'seat', 'sheet', 'strait', 'state', 'treat',
-  'undo', 'back', 'oops', 'clear', 'reset', 'hint', 'help', 'next', 'again', 'retry', 'try',
-  'periscope', 'peek', 'x', 'ray', 'detector', 'freeze', 'rewind', 'use', '[unk]'];
+const WORDS = [
+  // Four cores + natural phrasing helpers
+  'straight', 'forward', 'ahead', 'left', 'right', 'turn', 'then', 'and', 'go', 'start', 'run',
+  // Near-misses for left (real lexicon words; mapped in parsePhrase / CORE_HOMOPHONES)
+  'laugh', 'laughed', 'laughing', 'laughs', 'leaf', 'leave', 'leaves', 'lift', 'lifts', 'loft',
+  'leapt', 'leap', 'lit', 'let', 'led', 'lead', 'life', 'live', 'lived', 'lives', 'lip', 'list',
+  'least', 'last', 'lost', 'love', 'loved',
+  // Near-misses for right
+  'white', 'write', 'writes', 'wrote', 'written', 'rite', 'wright', 'bright', 'ride', 'rides',
+  'wry', 'rye', 'light', 'lights', 'night', 'fight', 'quite', 'quiet', 'rice', 'rise', 'ripe',
+  'wipe', 'bride', 'pride', 'tried', 'tide', 'tied', 'wide', 'side', 'sight', 'site', 'cite',
+  'kite', 'bite', 'might', 'height',
+  // Near-misses for go
+  'goat', 'goats', 'gold', 'ghost', 'ghosts', 'goal', 'goals', 'goes', 'going', 'goo', 'gore',
+  'grow', 'grows', 'glow', 'glows', 'god', 'got', 'gotta', 'gone', 'gum', 'gun', 'guy', 'guys',
+  'goad',
+  // Near-misses for straight (real lexicon words only)
+  'street', 'streets', 'sweet', 'sweets', 'seat', 'seats', 'sheet', 'sheets', 'strait', 'state',
+  'states', 'treat', 'treats', 'suite', 'suites', 'stray', 'strays', 'sweat', 'sleight', 'slight',
+  'stride', 'stripe', 'strict', 'stress', 'stretch', 'streak', 'stream', 'steel', 'steal',
+  // Secondary kids still need on voice (exact); gadgets / hint dropped so they do not compete
+  'undo', 'back', 'oops', 'clear', 'reset', '[unk]'];
 
 const progress = { loaded: 0, total: PARTS.reduce((n, p) => n + p.bytes, 0), done: false, active: false };
 const listeners = new Set();
