@@ -95,6 +95,38 @@ function helicopterGeometries() {
   return [body, rotor];
 }
 
+function volcanoGeometry() {
+  // a volcano on its own floating island: a dark cone with glowing lava streaks running down from
+  // the crater (painted into the cone's own faces), and a rocky underside
+  const R = 3.3, H = 6.4, seg = 24;
+  const cone = new THREE.ConeGeometry(R, H, seg, 6, true, 0, Math.PI * 2).toNonIndexed();
+  cone.translate(0, H / 2 - 3.2, 0);
+  const pos = cone.attributes.position, col = new Float32Array(pos.count * 3);
+  const rock = new THREE.Color('#4a3530'), rockHi = new THREE.Color('#6a4a3e'), hot = new THREE.Color('#ff7a1a'), warm = new THREE.Color('#ffb347');
+  // lava streaks: [angle, how far down they run (0 top .. 1 bottom)]
+  const streaks = [[0.1, 0.85], [0.75, 0.55], [-0.6, 0.7], [2.2, 0.6], [-2.4, 0.5], [3.1, 0.4]];
+  const c = new THREE.Color();
+  for (let i = 0; i < pos.count; i += 3) {
+    let x = 0, y = 0, z = 0;
+    for (let k = 0; k < 3; k++) { x += pos.getX(i + k) / 3; y += pos.getY(i + k) / 3; z += pos.getZ(i + k) / 3; }
+    const ang = Math.atan2(x, z), down = (H / 2 - 3.2 + H / 2 - y) / H; // 0 at the crater, 1 at the foot
+    const lava = streaks.some(([a, len]) => Math.abs(Math.atan2(Math.sin(ang - a), Math.cos(ang - a))) < 0.14 && down < len);
+    if (lava) c.copy(down < 0.25 ? warm : hot);
+    else c.copy(rock).lerp(rockHi, Math.max(0, 0.6 - down)); // a little lighter near the top
+    for (let k = 0; k < 3; k++) c.toArray(col, (i + k) * 3);
+  }
+  cone.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  cone.deleteAttribute('uv');
+  const rest = painted([
+    [new THREE.CylinderGeometry(0.95, 1.15, 0.3, 14), '#5c3a2e', 0, 3.15, 0],               // crater rim
+    [new THREE.CylinderGeometry(R + 0.3, R + 0.3, 0.35, 14), '#7f6a60', 0, -3.3, 0],         // island top
+    [new THREE.ConeGeometry(R + 0.3, 3.2, 14).rotateX(Math.PI), '#6b4a3a', 0, -5.07, 0],     // rocky underside
+  ]);
+  const merged = mergeGeometries([cone, rest]);
+  merged.computeVertexNormals();
+  return merged;
+}
+
 function duckGeometry() {
   // facing -z: a plump body with a raised tail, a round head, an orange beak
   return painted([
@@ -464,6 +496,72 @@ export function critters(kinds, root, rnd, extent, Q, { birdColor = '#3d3a4a', p
       return 'heli';
     });
     out.heli = heli;
+  }
+  if (kinds.includes('volcano')) {
+    // a smoking volcano on a floating island in the far sky; tap it and it erupts
+    const grp = new THREE.Group();
+    const side = rnd() < 0.5 ? -1 : 1;
+    grp.position.set(side * extent.x * 0.45, -2, -extent.z - 13);
+    grp.scale.setScalar(1.15);
+    grp.rotation.x = -0.7; // the camera looks down steeply: lean it back so it shows its side (and its lava), not just its top
+    root.add(grp);
+    grp.add(new THREE.Mesh(volcanoGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true })));
+    const glow = new THREE.Mesh(new THREE.CircleGeometry(0.85, 14).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ff8a2a' }));
+    glow.position.y = 3.31;
+    grp.add(glow);
+    const nSmoke = Q.name === 'low' ? 4 : 7, nLava = 12;
+    const smoke = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.6, 1), new THREE.MeshLambertMaterial({ color: '#9a8c92', flatShading: true }), nSmoke);
+    const lava = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.34, 0), new THREE.MeshBasicMaterial({ color: "#ff7a1a" }), nLava);
+    // smoke and lava go straight up from the crater, not along the leaning mountain
+    const fx = new THREE.Group();
+    root.add(fx);
+    grp.updateMatrixWorld(true);
+    fx.position.copy(grp.localToWorld(new THREE.Vector3(0, 3.3, 0)));
+    root.worldToLocal(fx.position);
+    for (const im of [smoke, lava]) { im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.frustumCulled = false; fx.add(im); }
+    const puffs = Array.from({ length: nSmoke }, (_, i) => ({ ph: i / nSmoke, dx: rnd() - 0.5 }));
+    const blobs = Array.from({ length: nLava }, () => ({ v: new THREE.Vector3(), delay: 0 }));
+    const crater = new THREE.Vector3(0, 0, 0), world = new THREE.Vector3();
+    let now = 0, erupt = -99;
+    anims.push((t) => {
+      now = t;
+      const k = t - erupt, erupting = k >= 0 && k < 2.6;
+      glow.material.color.setRGB(1, 0.45 + (erupting ? 0.35 : Math.sin(t * 2) * 0.08), 0.12);
+      // smoke puffs rise, drift with the wind and swell, then start again (a big dark plume when it erupts)
+      const speed = erupting ? 0.45 : 0.14;
+      puffs.forEach((p, i) => {
+        const u = (t * speed + p.ph) % 1;
+        dummy.position.set(p.dx * 0.8 + u * 2.2, u * (erupting ? 6 : 3.8), p.dx * 0.5);
+        dummy.rotation.set(u * 2, i, 0);
+        dummy.scale.setScalar((0.5 + u * (erupting ? 2.6 : 1.6)) * Math.sin(Math.min(1, u * 1.2) * Math.PI) + 0.01);
+        dummy.updateMatrix();
+        smoke.setMatrixAt(i, dummy.matrix);
+      });
+      smoke.instanceMatrix.needsUpdate = true;
+      // lava blobs fly up out of the crater and fall back down the sides
+      blobs.forEach((b, i) => {
+        const q = k - b.delay;
+        if (!erupting || q < 0 || q > 1.8) dummy.scale.setScalar(0);
+        else { dummy.position.copy(crater).addScaledVector(b.v, q); dummy.position.y -= 4.5 * q * q; dummy.scale.setScalar(1); }
+        dummy.rotation.set(q * 5, i, 0);
+        dummy.updateMatrix();
+        lava.setMatrixAt(i, dummy.matrix);
+      });
+      lava.instanceMatrix.needsUpdate = true;
+      grp.position.x = side * extent.x * 0.45 + (erupting && k < 0.8 ? Math.sin(k * 60) * 0.08 : 0); // a little rumble
+    });
+    hitters.push((ray) => {
+      grp.updateMatrixWorld();
+      if (now - erupt < 2.8) return null;
+      // anywhere on the mountain counts: near the crater, or on the cone below it
+      for (const y of [3, 1, -1]) { world.set(0, y, 0); grp.localToWorld(world); if (ray.ray.distanceSqToPoint(world) < (y === 3 ? 2.6 : 3.4) ** 2) {
+        erupt = now;
+        blobs.forEach((b, i) => { const a = (i / nLava) * Math.PI * 2 + rnd(); b.v.set(Math.cos(a) * (0.8 + rnd() * 1.4), 4.5 + rnd() * 2.5, Math.sin(a) * (0.6 + rnd()) ); b.delay = rnd() * 0.5; });
+        return 'volcano';
+      } }
+      return null;
+    });
+    out.volcano = { grp, get erupt() { return erupt; } };
   }
   return out;
 }

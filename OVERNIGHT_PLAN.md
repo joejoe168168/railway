@@ -173,6 +173,13 @@ Screenshots taken with headless Chromium (Playwright) at 390×844, 844×390 and 
 - Content: stickers 🚁 Whirlybird (tap the helicopter) and 🎺 Band practice (toot all four engines' horns; toots now say which engine, counted in `tally.horns`, which old saves start empty) (65). Mission: tap something flying, a toy plane, the helicopter or the Moon (26).
 - Tests: unit test for the horn tally on an old save; smoke test for the helicopter, the mist and a notched landscape phone via `?safe=` (32 tests).
 
+### Round 25
+- origin/main had nothing new.
+- Notches, the rest of the game: with `?safe=` checked Rush, the pause menu and 2- and 3-player split screen in portrait and landscape (notch 47, home bar 21/34): every bar, panel, pop-up and countdown stays clear. Found: a 3-player race on a landscape phone has columns ~220–265 px wide (narrower still beside a notch), and the button labels ran into each other ("Straigh|Right"). Panels narrower than 280 px now show big arrows only (GO keeps its word); 2-player and portrait races are unchanged.
+- Lava Ridge: a volcano on its own floating island in the far sky, leaning back a little so the steep camera sees its side (first try it was a brown dome seen from above): a dark cone with glowing lava streaks painted into its faces, a glowing crater, and smoke puffing straight up. Tap it: it rumbles, the crater flares, a dark plume and a shower of lava blobs fly out and fall back. Four draw calls; level 53 on medium 369. Lava Ridge also gets the circling birds (dark).
+- Content: sticker 🔥 Lava show (66). The sticker pop-up waits for the eruption, like the moon's and the planes'.
+- Test: the volcano is in the open sky on a portrait phone and erupts when tapped (sticker, no piece placed); a notched 3-player landscape race has arrow-only buttons with nothing overlapping (33 tests).
+
 ## Notes for Joe (roadmap work kept apart from this branch)
 This branch (`overnight-upgrade`) has Phase 1 of the roadmap (sticker book, Rush; PR #7) plus tonight's work. It does **not** have:
 - **Phase 2** on local branch `phase2` (`b56aa21`, not pushed): switches, rivers, cows + whistle, night levels (levels 91–130), boss levels with two trains, engine shed, player cards, drone view, tilt, rumble, break reminder, ghost race, weekly cup, move to a new phone. Unit-tested after merging; the full browser pass was not finished.

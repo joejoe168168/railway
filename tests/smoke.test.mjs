@@ -431,6 +431,39 @@ test('Junction City: the helicopter spins round when tapped; Misty Mountains has
   await L.ctx.close();
 });
 
+test('Lava Ridge: the volcano in the sky erupts when tapped; a 3-player landscape race with a notch shows arrow-only buttons', { timeout: 180000 }, async () => {
+  const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
+  await page.goto(BASE + '/?q=medium', { waitUntil: 'load' });
+  await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+  await page.evaluate(() => { window.__rq.timeScale = 4; window.__rq.save.settings.autoGo = false; window.__rq.save.settings.coach = false; window.__rq.save.settings.unlock = true; window.__rq.startSingle({ campaign: 53 }); });
+  await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 60000 });
+  await page.evaluate(() => { window.__rq.timeScale = 1; });
+  const [x, y] = await page.evaluate(() => { const v = window.__rq.views.find((w) => w.player), B = v.board, g = B.critters.volcano.grp, q = g.localToWorld(g.position.clone().set(0, 1, 0)).project(B.camera); return [v.rect.x + ((q.x + 1) / 2) * v.rect.w, v.rect.y + ((1 - q.y) / 2) * v.rect.h]; });
+  const bar = await page.evaluate(() => document.querySelector('#topbar').getBoundingClientRect().bottom);
+  assert.ok(y > bar && y < 500, `the volcano is in the open sky (y ${Math.round(y)})`);
+  await page.touchscreen.tap(x, y);
+  assert.ok(await page.evaluate(() => window.__rq.game.players[0].board.critters.volcano.erupt > 0), 'it erupts');
+  await page.waitForFunction(() => !!window.__rq.save.stickers.erupt, null, { timeout: 8000 });
+  assert.equal(await page.evaluate(() => window.__rq.game.players[0].choices.length), 0, 'no piece was placed');
+  await ctx.close();
+  // three players on a landscape phone with a notch: the columns are narrow, so the buttons are arrows only
+  const L = await open({ width: 844, height: 390 }, true);
+  await L.page.goto(BASE + '/?q=low&safe=0,47,21,47', { waitUntil: 'load' });
+  await L.page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+  await L.page.evaluate(() => { window.__rq.timeScale = 6; window.__rq.startLocal(3); });
+  await L.page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 2 && !window.__rq.game.locked, null, { timeout: 90000 });
+  const r = await L.page.evaluate(() => [...document.querySelectorAll('.panel')].map((p) => {
+    const btns = [...p.querySelectorAll('.pbtn:not(.go)')].map((b) => b.getBoundingClientRect());
+    const overlap = btns.some((a, i) => btns.some((b, j) => i < j && a.right > b.left + 1 && b.right > a.left + 1 && a.bottom > b.top && b.bottom > a.top));
+    const labels = [...p.querySelectorAll('.pbtn:not(.go) small')].some((s) => getComputedStyle(s).display !== 'none' && s.scrollWidth > s.parentElement.clientWidth + 1);
+    return { tight: p.classList.contains('tight'), overlap, clipped: labels };
+  }));
+  assert.deepEqual(r.map((p) => p.tight), [true, true, true], 'three columns on a phone are all arrow-only');
+  assert.ok(r.every((p) => !p.overlap && !p.clipped), JSON.stringify(r));
+  assert.deepEqual([...errors, ...L.errors], []);
+  await L.ctx.close();
+});
+
 test('split screen, Super mode: the look-countdown is in each panel, not over the boards', { timeout: 180000 }, async () => {
   const { ctx, page, errors } = await open({ width: 320, height: 568 }, true);
   await page.evaluate(() => { window.__rq.timeScale = 4; window.__rq.save.settings.superSec = 5; window.__rq.save.settings.coach = false; window.__rq.startLocal(2); });

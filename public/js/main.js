@@ -275,6 +275,8 @@ function layout() {
         const edgeL = v.rect.x === 0 ? safe.left : 0, edgeR = v.rect.x + v.rect.w >= W - 1 ? safe.right : 0;
         st.left = (v.rect.x + 8 + edgeL) + 'px';
         st.width = (v.rect.w - 16 - edgeL - edgeR) + 'px';
+        // a narrow column (3 players on a landscape phone, more so with a notch): arrows only, no labels to collide
+        panel.classList.toggle('tight', v.rect.w - 16 - edgeL - edgeR < 280);
         const lastRow = !rows || i === n - 1;
         const bottomPx = H - (v.rect.y + v.rect.h) + 8 + (lastRow ? safe.bottom : 0);
         st.bottom = bottomPx + 'px';
@@ -1559,8 +1561,8 @@ function endDrag(e) {
   return drag;
 }
 canvas.addEventListener('pointercancel', endDrag);
-const POKE_WAIT = { moon: 2400, plane: 1600, heli: 1400 };
-const POKE_SFX = { duck: sfx.quack, toyBlocks: sfx.clatter, moon: sfx.twinkle, plane: sfx.zoom, heli: sfx.wokka };
+const POKE_WAIT = { moon: 2400, plane: 1600, heli: 1400, volcano: 2200 };
+const POKE_SFX = { duck: sfx.quack, toyBlocks: sfx.clatter, moon: sfx.twinkle, plane: sfx.zoom, heli: sfx.wokka, volcano: sfx.rumble };
 canvas.addEventListener('pointerup', (e) => {
   const drag = endDrag(e);
   if (!drag || !game || drag.placed) return;

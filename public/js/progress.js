@@ -252,6 +252,7 @@ export const STICKER_GROUPS = [
     { id: 'golden', icon: '🌅', name: 'Golden hour', how: 'Finish a puzzle at sunset', test: (e) => e.sunset },
     { id: 'hug', icon: '🧸', name: 'Big hug', how: 'Tap a teddy bear in Toy Town', ev: 'poke', test: (e) => e.kind === 'teddy', secret: true },
     { id: 'timber', icon: '🧱', name: 'Timber!', how: 'Knock over a block tower in Toy Town', ev: 'poke', test: (e) => e.kind === 'toyBlocks' },
+    { id: 'erupt', icon: '🔥', name: 'Lava show', how: 'Tap the volcano at Lava Ridge and watch it erupt', ev: 'poke', test: (e) => e.kind === 'volcano' },
     { id: 'heli', icon: '🚁', name: 'Whirlybird', how: 'Tap the helicopter over Junction City', ev: 'poke', test: (e) => e.kind === 'heli' },
     { id: 'band', icon: '🎺', name: 'Band practice', how: 'Toot the horn of all four engines', check: (s) => ['steam', 'tram', 'bullet', 'toy'].every((id) => s.tally.horns.includes(id)) },
     { id: 'loop', icon: '✈️', name: 'Loop the loop', how: 'Tap a toy plane in the Toy Town sky', ev: 'poke', test: (e) => e.kind === 'plane' },

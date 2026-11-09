@@ -76,6 +76,8 @@ export const sfx = {
   zoom: () => { tone(300, 0.7, { type: 'sawtooth', vol: 0.05, slide: 500 }); tone(800, 0.7, { type: 'triangle', vol: 0.08, slide: -450, at: 0.65 }); noise(0.5, { vol: 0.08, freq: 3000, q: 2 }); },
   // a helicopter spinning round: a quick wokka-wokka of the blades
   wokka: () => { for (let i = 0; i < 8; i++) noise(0.05, { vol: 0.16, freq: 260 + i * 25, q: 1.2, at: i * 0.09, type: 'lowpass' }); tone(180, 0.8, { type: 'triangle', vol: 0.06, slide: 120 }); },
+  // a volcano erupting: a deep rumble and a boom
+  rumble: () => { noise(1.4, { vol: 0.45, freq: 160, q: 0.5, type: 'lowpass' }); tone(70, 1.2, { type: 'sawtooth', vol: 0.12, slide: -30 }); noise(0.5, { vol: 0.3, freq: 600, q: 0.6, at: 0.15 }); },
   error: () => { tone(180, 0.2, { type: 'square', vol: 0.12 }); tone(140, 0.25, { type: 'square', vol: 0.1, at: 0.12 }); },
   chuff: () => noise(0.12, { vol: 0.14, freq: 700, q: 0.6 }),
   whistle: () => {

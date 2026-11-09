@@ -646,3 +646,6 @@ body:not(.solo) .dimmer .peek { display: none; }
 #g-engines { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
 #g-engines .pat { min-width: 0; }
 #g-engines .pat small { text-align: center; line-height: 1.2; }
+/* a very narrow split-screen panel: big arrows without labels (GO keeps its word) */
+.panel.tight .pbtn:not(.go) small { display: none; }
+.panel.tight .pbtn:not(.go) { font-size: 26px; padding: 8px 2px; justify-content: center; }
