@@ -84,7 +84,7 @@ export const MISSIONS = [
   { id: 'win5', text: 'Finish 5 levels', goal: 5, ev: 'win' },
   { id: 'nohint2', text: 'Finish 2 levels without a hint 💡', goal: 2, ev: 'win', test: (e) => e.hints === 0 },
   { id: 'animals3', text: 'Tap 3 animals: butterflies, ducks or penguins 🐾', goal: 3, ev: 'poke', test: (e) => ['butterfly', 'duck', 'penguin'].includes(e.kind) },
-  { id: 'toys3', text: 'Play with 3 toys in Toy Town 🧸', goal: 3, ev: 'poke', test: (e) => ['teddy', 'spinTop', 'balloon', 'toyBlocks'].includes(e.kind) },
+  { id: 'toys3', text: 'Play with 3 toys in Toy Town 🧸', goal: 3, ev: 'poke', test: (e) => ['teddy', 'spinTop', 'balloon', 'toyBlocks', 'plane'].includes(e.kind) },
   { id: 'moon1', text: 'Wake up the Moon on a night puzzle 🌙', goal: 1, ev: 'poke', test: (e) => e.kind === 'moon' },
 ];
 export const MISSION_COINS = 20;
@@ -249,6 +249,7 @@ export const STICKER_GROUPS = [
     { id: 'golden', icon: '🌅', name: 'Golden hour', how: 'Finish a puzzle at sunset', test: (e) => e.sunset },
     { id: 'hug', icon: '🧸', name: 'Big hug', how: 'Tap a teddy bear in Toy Town', ev: 'poke', test: (e) => e.kind === 'teddy', secret: true },
     { id: 'timber', icon: '🧱', name: 'Timber!', how: 'Knock over a block tower in Toy Town', ev: 'poke', test: (e) => e.kind === 'toyBlocks' },
+    { id: 'loop', icon: '✈️', name: 'Loop the loop', how: 'Tap a toy plane in the Toy Town sky', ev: 'poke', test: (e) => e.kind === 'plane' },
     { id: 'moon', icon: '🌝', name: 'Hello, Moon', how: 'Tap the sleepy Moon on a night puzzle', ev: 'poke', test: (e) => e.kind === 'moon' },
   ]],
   ['💥 Oops', [

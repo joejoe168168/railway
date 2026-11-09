@@ -150,6 +150,13 @@ Screenshots taken with headless Chromium (Playwright) at 390×844, 844×390 and 
 - Content: two stickers (61): 🧱 Timber! (knock over a block tower), 🌝 Hello, Moon (tap the sleepy moon). Two daily missions (25): play with 3 toys in Toy Town, wake up the Moon on a night puzzle.
 - New smoke test: the moon is up and in open sky on a portrait and a landscape phone, tapping it earns the sticker (after it wakes) without placing a piece; a tapped block tower tips right over and stands back up (26 tests).
 
+### Round 22
+- origin/main had nothing new.
+- Screens: swept 360×780, 780×360, 412×915, 915×412, 932×430, 667×375, 768×1024, 820×1180 and 1180×820 (nothing off screen, no sideways scroll). Fixed on a portrait tablet (820×1180, 768×1024): the board floated in the middle with an empty band of ~185 px above the control panel; it now sits on the panel with the sky above, from a slightly steeper camera, so it is bigger. Touch-only tablets no longer show the keyboard-shortcuts row in the panel (a tablet with a trackpad still does).
+- Toy Town: wind-up toy biplanes (red body, yellow and blue wings, a pilot in a leather cap, a brass wind-up key, a whirring propeller) circle the far sky, in the open band above the board on a portrait phone. Tap one and it does a loop-the-loop with a wind-up whirr. Two draw calls for all of them (body and propellers instanced); Toy Town medium 450. The sticker pop-up waits until the loop is done (like the moon's).
+- Content: sticker ✈️ Loop the loop (62); the "play with 3 toys" mission counts planes.
+- New smoke tests: planes are in the sky below the top bar and loop when tapped (sticker, no piece placed); on a portrait tablet the board sits just above the panel and there is no keyboard row (28 tests).
+
 ## Notes for Joe (roadmap work kept apart from this branch)
 This branch (`overnight-upgrade`) has Phase 1 of the roadmap (sticker book, Rush; PR #7) plus tonight's work. It does **not** have:
 - **Phase 2** on local branch `phase2` (`b56aa21`, not pushed): switches, rivers, cows + whistle, night levels (levels 91–130), boss levels with two trains, engine shed, player cards, drone view, tilt, rumble, break reminder, ghost race, weekly cup, move to a new phone. Unit-tested after merging; the full browser pass was not finished.

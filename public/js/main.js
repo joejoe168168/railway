@@ -283,10 +283,13 @@ function layout() {
       // near edge widens less and the board can come closer, filling more of the screen.
       const freeW = v.rect.w - m.left - m.right, freeH = v.rect.h - m.top - m.bottom;
       const tall = n === 1 && freeH > freeW * 1.15;
+      // a portrait tablet: not tall enough for the steep phone camera, but the board would float in the
+      // middle with an empty band above the panel; sit it on the panel (sky above), a little steeper
+      const upright = n === 1 && !tall && freeH > freeW * 0.9 && !panel?.classList.contains('side');
       // stacked rows on a portrait phone are wide and short: a lower camera fills the width better
       const wideRow = rows && freeW > freeH * 1.6;
-      const elevation = n === 1 ? (tall ? 64 : 52) : rows ? (wideRow ? 34 : 42) : 58;
-      v.board.frame(v.rect.w / v.rect.h, { ...m, height: v.rect.h, elevation, tight: freeW < 700, valign: tall ? 'bottom' : 'middle' });
+      const elevation = n === 1 ? (tall ? 64 : upright ? 58 : 52) : rows ? (wideRow ? 34 : 42) : 58;
+      v.board.frame(v.rect.w / v.rect.h, { ...m, height: v.rect.h, elevation, tight: freeW < 700, valign: tall || upright ? 'bottom' : 'middle' });
       if (v.controls) {
         v.controls.target.copy(v.board.camTarget);
         v.controls.minDistance = v.board.camDist * 0.45;
@@ -1550,7 +1553,8 @@ function endDrag(e) {
   return drag;
 }
 canvas.addEventListener('pointercancel', endDrag);
-const POKE_SFX = { duck: sfx.quack, toyBlocks: sfx.clatter, moon: sfx.twinkle };
+const POKE_WAIT = { moon: 2400, plane: 1600 };
+const POKE_SFX = { duck: sfx.quack, toyBlocks: sfx.clatter, moon: sfx.twinkle, plane: sfx.zoom };
 canvas.addEventListener('pointerup', (e) => {
   const drag = endDrag(e);
   if (!drag || !game || drag.placed) return;
@@ -1562,8 +1566,8 @@ canvas.addEventListener('pointerup', (e) => {
     const toy = v.board.poke(...ndcIn(v, e.clientX, e.clientY));
     if (toy) {
       (POKE_SFX[toy] || sfx.boing)();
-      // the moon sits where pop-ups go: let it wake up and wave before any sticker pop-up covers it
-      if (toy === 'moon') setTimeout(() => noteEvent('poke', { kind: toy }), 2400); else noteEvent('poke', { kind: toy });
+      // the moon and the toy planes are up where pop-ups go: let them finish before a sticker pop-up covers them
+      if (POKE_WAIT[toy]) setTimeout(() => noteEvent('poke', { kind: toy }), POKE_WAIT[toy]); else noteEvent('poke', { kind: toy });
       return;
     }
   }

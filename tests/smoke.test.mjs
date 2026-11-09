@@ -339,6 +339,46 @@ test('night: a sleepy moon sits in open sky (portrait and landscape) and wakes u
   await ctx.close();
 });
 
+test('Toy Town: wind-up planes fly in the open sky of a portrait phone and loop the loop when tapped', { timeout: 120000 }, async () => {
+  const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
+  await page.goto(BASE + '/?q=medium', { waitUntil: 'load' });
+  await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+  await page.evaluate(() => { window.__rq.timeScale = 4; window.__rq.save.settings.autoGo = false; window.__rq.save.settings.coach = false; window.__rq.save.settings.unlock = true; window.__rq.startSingle({ campaign: 121 }); });
+  await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 60000 });
+  await page.evaluate(() => { window.__rq.timeScale = 0; });
+  await page.waitForTimeout(300);
+  const spots = await page.evaluate(() => {
+    const v = window.__rq.views.find((w) => w.player), B = v.board, bar = document.querySelector('#topbar').getBoundingClientRect().bottom;
+    return B.critters.planes.map((p) => { const q = B.root.localToWorld(p.pos.clone()).project(B.camera); return [v.rect.x + ((q.x + 1) / 2) * v.rect.w, v.rect.y + ((1 - q.y) / 2) * v.rect.h]; })
+      .filter(([x, y]) => x > 10 && x < innerWidth - 10 && y > bar + 10 && y < innerHeight / 2);
+  });
+  assert.ok(spots.length > 0, 'a plane is in the sky below the top bar');
+  await page.evaluate(() => { window.__rq.timeScale = 1; });
+  await page.touchscreen.tap(spots[0][0], spots[0][1]);
+  assert.ok(await page.evaluate(() => window.__rq.views.find((v) => v.player).board.critters.planes.some((p) => p.loop > 0)), 'the plane loops');
+  await page.waitForFunction(() => !!window.__rq.save.stickers.loop, null, { timeout: 8000 });
+  assert.equal(await page.evaluate(() => window.__rq.game.players[0].choices.length), 0, 'no piece was placed');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('portrait tablet: the board sits on the control panel (no empty band) and touch hides the keyboard row', { timeout: 120000 }, async () => {
+  const { ctx, page, errors } = await open({ width: 820, height: 1180 }, true);
+  await page.evaluate(() => { window.__rq.timeScale = 4; window.__rq.save.settings.autoGo = false; window.__rq.save.settings.coach = false; window.__rq.save.settings.unlock = true; window.__rq.startSingle({ campaign: 47 }); });
+  await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 60000 });
+  const r = await page.evaluate(() => {
+    const v = window.__rq.views.find((w) => w.player), B = v.board, e = B.trackExtent;
+    let bottom = 0;
+    for (const x of [-e.x, e.x]) { const q = B.camera.position.clone().set(x, 0, e.z).project(B.camera); bottom = Math.max(bottom, v.rect.y + ((1 - q.y) / 2) * v.rect.h); }
+    const keys = document.querySelector('.panel .keys');
+    return { gap: document.querySelector('.panel').getBoundingClientRect().top - bottom, keys: !!keys && getComputedStyle(keys).display !== 'none' };
+  });
+  assert.ok(r.gap >= 0 && r.gap < 70, `board just above the panel (gap ${Math.round(r.gap)} px)`);
+  assert.equal(r.keys, false, 'no keyboard shortcuts row on a touch tablet');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('split screen, Super mode: the look-countdown is in each panel, not over the boards', { timeout: 180000 }, async () => {
   const { ctx, page, errors } = await open({ width: 320, height: 568 }, true);
   await page.evaluate(() => { window.__rq.timeScale = 4; window.__rq.save.settings.superSec = 5; window.__rq.save.settings.coach = false; window.__rq.startLocal(2); });

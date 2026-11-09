@@ -46,6 +46,30 @@ function painted(parts) {
   return merged;
 }
 
+function toyPlaneGeometries() {
+  // a wind-up toy biplane facing -z: red body, yellow and blue wings, a pilot, a brass wind-up key
+  const box = (x, y, z) => new THREE.BoxGeometry(x, y, z);
+  const body = painted([
+    [box(0.22, 0.22, 0.9), '#ff5a5f', 0, 0, 0],
+    [new THREE.CylinderGeometry(0.14, 0.12, 0.14, 10).rotateX(Math.PI / 2), '#ffd23f', 0, 0, -0.5],
+    [box(1.3, 0.04, 0.28), '#ffd23f', 0, -0.08, -0.12],
+    [box(1.3, 0.04, 0.28), '#3a86ff', 0, 0.24, -0.12],
+    ...[-0.45, 0.45].flatMap((x) => [[box(0.03, 0.32, 0.03), '#ffffff', x, 0.08, -0.04], [box(0.03, 0.32, 0.03), '#ffffff', x, 0.08, -0.2]]),
+    [box(0.03, 0.22, 0.18), '#3a86ff', 0, 0.16, 0.38],
+    [box(0.46, 0.03, 0.15), '#ffd23f', 0, 0.02, 0.4],
+    [new THREE.SphereGeometry(0.08, 8, 6), '#ffcf9e', 0, 0.16, 0.08],
+    [new THREE.SphereGeometry(0.085, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2), '#8d5a3b', 0, 0.17, 0.08], // leather cap
+    ...[-0.12, 0.12].map((x) => [new THREE.CylinderGeometry(0.07, 0.07, 0.04, 10).rotateZ(Math.PI / 2), '#2a2a3a', x, -0.2, -0.22]),
+    [box(0.03, 0.14, 0.03), '#c9a227', 0, 0.17, 0.26],          // wind-up key: stem
+    [box(0.2, 0.1, 0.03), '#e8c547', 0, 0.27, 0.26],            // and its wings
+  ]);
+  const prop = painted([
+    [box(0.05, 0.56, 0.03), '#6b4a2e', 0, 0, 0],
+    [new THREE.SphereGeometry(0.05, 8, 6), '#ff5a5f', 0, 0, -0.02],
+  ]);
+  return [body, prop];
+}
+
 function duckGeometry() {
   // facing -z: a plump body with a raised tail, a round head, an orange beak
   return painted([
@@ -335,6 +359,51 @@ export function critters(kinds, root, rnd, extent, Q, { birdColor = '#3d3a4a', p
       return 'penguin';
     });
   }
+  if (kinds.includes('toyPlanes')) {
+    // wind-up biplanes looping round the far sky (like the balloons, they fill the empty sky on a
+    // portrait phone); tap one and it does a loop-the-loop
+    const n = Q.name === 'low' ? 1 : 2;
+    const [bodyGeo, propGeo] = toyPlaneGeometries();
+    const body = new THREE.InstancedMesh(bodyGeo, new THREE.MeshLambertMaterial({ vertexColors: true }), n);
+    const prop = new THREE.InstancedMesh(propGeo, new THREE.MeshLambertMaterial({ vertexColors: true }), n);
+    for (const im of [body, prop]) { im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.frustumCulled = false; root.add(im); }
+    const planes = Array.from({ length: n }, (_, i) => ({ a0: rnd() * 6.3 + i * Math.PI, dir: i % 2 ? -1 : 1, y: 2 + i * 1.4 + rnd() * 0.4, sp: 0.22 + rnd() * 0.06, loop: -99, pos: new THREE.Vector3() }));
+    const cz = -extent.z - 5.5, Rx = extent.x * 0.85 + 2, Rz = 2.6, K = 2.1;
+    const eu = new THREE.Euler(0, 0, 0, 'YXZ'), fwd = new THREE.Vector3(), up = new THREE.Vector3(), spin = new THREE.Matrix4(), M = new THREE.Matrix4();
+    let now = 0;
+    anims.push((t) => {
+      now = t;
+      planes.forEach((p, i) => {
+        const a = p.a0 + p.dir * t * p.sp;
+        const vx = Math.cos(a) * Rx * p.dir, vz = -Math.sin(a) * Rz * p.dir;
+        const yaw = Math.atan2(-vx, -vz);
+        fwd.set(-Math.sin(yaw), 0, -Math.cos(yaw));
+        p.pos.set(Math.sin(a) * Rx, p.y + Math.sin(t * 0.9 + i) * 0.3, cz + Math.cos(a) * Rz);
+        // a loop-the-loop: up and over in a vertical circle, nose following it round
+        const k = (t - p.loop) / 1.5, looping = k >= 0 && k < 1, L = looping ? k * Math.PI * 2 : 0;
+        if (looping) p.pos.addScaledVector(fwd, Math.sin(L) * 1.4).add(up.set(0, (1 - Math.cos(L)) * 1.4, 0));
+        eu.set(L + Math.sin(t * 1.1 + i) * 0.06, yaw, (looping ? 0 : -0.32 * p.dir) + Math.sin(t * 1.7 + i) * 0.05);
+        dummy.position.copy(p.pos);
+        dummy.quaternion.setFromEuler(eu);
+        dummy.scale.setScalar(K);
+        dummy.updateMatrix();
+        body.setMatrixAt(i, dummy.matrix);
+        // the propeller whirrs at the nose
+        spin.makeRotationZ(t * 25 + i).setPosition(0, 0, -0.6);
+        prop.setMatrixAt(i, M.multiplyMatrices(dummy.matrix, spin));
+      });
+      body.instanceMatrix.needsUpdate = prop.instanceMatrix.needsUpdate = true;
+    });
+    // a little plane far away is hard to hit: anything near it counts
+    hitters.push((ray) => {
+      for (const p of planes) {
+        if (ray.ray.distanceSqToPoint(p.pos) > 2.2 * 2.2 || now - p.loop < 1.6) continue;
+        p.loop = now;
+        return 'plane';
+      }
+      return null;
+    });
+    out.planes = planes;
+  }
   return out;
 }
-

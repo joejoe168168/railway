@@ -640,3 +640,5 @@ body.solo.land-short:has(.dimmer .peek:not(:empty)) #toast { top: calc(110px + e
 /* split screen, Super mode: the "👀 3" countdown is in each player's panel header instead of over the board */
 body:not(.solo) .dimmer .peek { display: none; }
 .panel-head .status.peeking { font-size: 17px; font-weight: 800; color: #fff; background: #23224a; padding: 2px 10px; border-radius: 999px; }
+/* touch-only tablets: no keyboard shortcuts row in the control panel (a tablet with a trackpad keeps it) */
+@media (hover: none) and (pointer: coarse) { .panel .keys { display: none; } }
