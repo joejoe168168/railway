@@ -157,6 +157,14 @@ Screenshots taken with headless Chromium (Playwright) at 390×844, 844×390 and 
 - Content: sticker ✈️ Loop the loop (62); the "play with 3 toys" mission counts planes.
 - New smoke tests: planes are in the sky below the top bar and loop when tapped (sticker, no piece placed); on a portrait tablet the board sits just above the panel and there is no keyboard row (28 tests).
 
+### Round 23
+- origin/main had nothing new.
+- Trains: the steam engine has coupling rods, a steel bar along each side joining crank pins on its three wheels, going round with them as it drives (the wheels, rods and anything else that rolls now move through one `train.roll(distance)`).
+- New engine 🧸 Toy Train, earned by finishing 5 Toy Town levels: a wooden wind-up engine (plank base, painted boiler, peg chimney with a ball on top, block cab, big round wooden wheels, a brass wind-up key at the back that turns as it drives, the same blinking face) pulling two wooden wagons in its paint colour, one with a stack of building blocks and one with three peg people. Its horn is a squeaky toot-toot. Medium: level 3 with it is 319 draw calls (steam 349).
+- Saves: the 🚉 Engine shed sticker was "every engine"; it now names the first three (Steam, Tram, Bullet), so adding an engine does not make it harder. New sticker 🪀 Wind it up! for earning the Toy Train (63).
+- Phones: with four engines the Garage buttons wrapped into uneven rows (three rows at 320 px); they are an even grid now (2×2 on phones, one row in landscape), and long "earn it" notes wrap.
+- Tests: a unit test (the Toy Train comes with the 5th Toy Town level, the Engine shed still means the first three), and a smoke test (the Toy Train wins a level with its key turning; the steam engine has a rod each side) (30 tests).
+
 ## Notes for Joe (roadmap work kept apart from this branch)
 This branch (`overnight-upgrade`) has Phase 1 of the roadmap (sticker book, Rush; PR #7) plus tonight's work. It does **not** have:
 - **Phase 2** on local branch `phase2` (`b56aa21`, not pushed): switches, rivers, cows + whistle, night levels (levels 91–130), boss levels with two trains, engine shed, player cards, drone view, tilt, rumble, break reminder, ghost race, weekly cup, move to a new phone. Unit-tested after merging; the full browser pass was not finished.

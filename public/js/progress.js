@@ -36,7 +36,9 @@ export const ENGINES = [
   { id: 'steam', icon: '🚂', name: 'Steam', price: 0 },
   { id: 'tram', icon: '🚋', name: 'Tram', price: 150 },
   { id: 'bullet', icon: '🚄', name: 'Bullet', earn: 'Collect 100 stars', check: (s) => totalStars(s) >= 100 },
+  { id: 'toy', icon: '🧸', name: 'Toy Train', earn: 'Finish 5 Toy Town levels', check: (s) => toyTownDone(s) >= 5 },
 ];
+const toyTownDone = (s) => { let n = 0; for (let l = 121; l <= 130; l++) if (s.stars[l]) n++; return n; };
 export const hasEngine = (s, id) => (s.owned.engines || []).includes(id) || !!ENGINES.find((e) => e.id === id)?.check?.(s) || id === 'steam';
 
 // Add-ons only work in single-player games, so races stay fair.
@@ -270,7 +272,9 @@ export const STICKER_GROUPS = [
     { id: 'painter', icon: '🎨', name: 'Painter', how: 'Buy a new paint or pattern', check: (s) => s.owned.paints.length > 4 || s.owned.patterns.length > 1 },
     { id: 'turbo', icon: '🏎️', name: 'Top speed', how: 'Fit the Turbo engine at full power', check: (s) => (s.addons.turbo || 0) >= 3 },
     { id: 'tram', icon: '🚋', name: 'Ding ding!', how: 'Buy the Tram in the Garage', check: (s) => (s.owned.engines || []).includes('tram') },
-    { id: 'engines', icon: '🚉', name: 'Engine shed', how: 'Have all three engines', check: (s) => ENGINES.every((e) => hasEngine(s, e.id)) },
+    // the first three engines (it meant these before the Toy Train came, and still does)
+    { id: 'engines', icon: '🚉', name: 'Engine shed', how: 'Have the Steam, Tram and Bullet engines', check: (s) => ['steam', 'tram', 'bullet'].every((id) => hasEngine(s, id)) },
+    { id: 'toytrain', icon: '🪀', name: 'Wind it up!', how: 'Earn the wooden Toy Train (finish 5 Toy Town levels)', check: (s) => hasEngine(s, 'toy') },
   ]],
   ['🧰 Gadgets & voice', [
     { id: 'gadget', icon: '🧰', name: 'Gadgeteer', how: 'Use a gadget', ev: 'gadget' },

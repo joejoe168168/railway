@@ -124,3 +124,19 @@ test('engines: old saves get the steam engine, locked engines fall back to steam
   for (let n = 1; n <= 34; n++) old.stars[n] = 3; // 102 stars
   assert.equal(hasEngine(old, 'bullet'), true);
 });
+
+test('the Toy Train is earned with 5 Toy Town levels; the Engine shed sticker still means the first three engines', async () => {
+  const { skinOf, hasEngine, STICKER_GROUPS } = await import('../public/js/progress.js');
+  const s = upgradeSave({ settings: {}, stars: {} }, { stars: {}, owned: { paints: ['red'], patterns: ['plain'], engines: ['steam', 'tram'] }, skin: { paint: 'red', pattern: 'plain', engine: 'toy' } });
+  for (let n = 1; n <= 34; n++) s.stars[n] = 3; // the bullet train too
+  const sticker = (id) => STICKER_GROUPS.flatMap(([, list]) => list).find((x) => x.id === id);
+  assert.equal(skinOf(s).engine, 'steam', 'not earned yet: drives the steam engine');
+  assert.equal(sticker('engines').check(s), true, 'Engine shed: steam, tram and bullet are enough');
+  for (let n = 121; n <= 124; n++) s.stars[n] = 1;
+  assert.equal(hasEngine(s, 'toy'), false);
+  assert.equal(sticker('toytrain').check(s), false);
+  s.stars[125] = 2;
+  assert.equal(hasEngine(s, 'toy'), true);
+  assert.equal(skinOf(s).engine, 'toy');
+  assert.equal(sticker('toytrain').check(s), true);
+});

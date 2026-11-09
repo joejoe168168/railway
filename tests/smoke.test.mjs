@@ -379,6 +379,21 @@ test('portrait tablet: the board sits on the control panel (no empty band) and t
   await ctx.close();
 });
 
+test('the wooden Toy Train drives a level to a win, its wind-up key turning; the steam engine has coupling rods', { timeout: 120000 }, async () => {
+  const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
+  await page.evaluate(() => { const s = window.__rq.save; s.owned.engines = ['steam', 'toy']; s.skin.engine = 'toy'; s.settings.coach = false; });
+  await playLevel1(page);
+  const r = await page.evaluate(() => { const B = window.__rq.game.players[0].board; return { key: B.train.parts[0].userData.key?.rotation.x, wheels: B.train.wheels.length }; });
+  assert.ok(Math.abs(r.key) > 0.5, `the key turned (${r.key})`);
+  assert.equal(r.wheels, 4 + 4 + 4, 'two wheels a side on the engine and each wagon');
+  await page.evaluate(() => { window.__rq.save.skin.engine = 'steam'; });
+  await playLevel1(page);
+  const rods = await page.evaluate(() => { const lb = window.__rq.game.players[0].board.train.parts[0].userData.body; return lb.children.filter((o) => o.geometry?.parameters?.width === 1.0 && o.geometry.parameters.depth === 0.03).map((o) => o.position.y); });
+  assert.equal(rods.length, 2, 'a rod on each side');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('split screen, Super mode: the look-countdown is in each panel, not over the boards', { timeout: 180000 }, async () => {
   const { ctx, page, errors } = await open({ width: 320, height: 568 }, true);
   await page.evaluate(() => { window.__rq.timeScale = 4; window.__rq.save.settings.superSec = 5; window.__rq.save.settings.coach = false; window.__rq.startLocal(2); });

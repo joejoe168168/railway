@@ -46,7 +46,7 @@ Turn it on in Adventure, Quick Play, Same Computer or an online room. The map is
 
 - **Stars:** every level has a par time shown at the top (`★★★ ≤ 16s`). Finish within it for 3 stars, within 1.6× for 2 stars. Each crash or hint also costs a star. Par = thinking time per missing piece + the time the train needs to drive the route.
 - **🪙 Coins** for winning (more for new stars), the Daily Challenge, and the **daily check-in** (10 → 80 coins over a 7-day streak).
-- **🎨 Garage:** 3 engines (🚂 Steam; 🚋 Tram for 🪙 150, with a pantograph and no steam; 🚄 Bullet, earned with 100 stars), 10 paints and 11 patterns for your train. Every engine has a face that blinks. Some are bought; 🌈 Rainbow (7-day streak), 🌌 Galaxy (60 stars), 🍬 Candy (150 stars) and 🥇 Gold (finish 90 levels) are earned. Try anything on before buying.
+- **🎨 Garage:** 4 engines (🚂 Steam, with coupling rods that go round with its wheels; 🚋 Tram for 🪙 150, with a pantograph and no steam; 🚄 Bullet, earned with 100 stars; 🧸 Toy Train, a wooden wind-up engine with a turning key, block and peg-people wagons, earned by finishing 5 Toy Town levels), 10 paints and 11 patterns for your train. Every engine has a face that blinks. Some are bought; 🌈 Rainbow (7-day streak), 🌌 Galaxy (60 stars), 🍬 Candy (150 stars) and 🥇 Gold (finish 90 levels) are earned. Try anything on before buying.
 - **Add-ons** (single player only, so races stay fair): ⚡ Turbo engine (3 levels, faster train), 🛡️ Strong frame (8 crashes before a repair), 🧲 Bumper (one crash costs nothing), 🔦 Hint lamp (3 free hints).
 - **🔧 Repairs:** each crash damages your train (5 crashes, or 8 with the Strong frame). When it's broken, do a free **repair job** (an easy track) or pay 25 coins. A perfect 3-star run fixes one point of damage.
 
@@ -72,7 +72,7 @@ Rush has a mission too: *Solve 5 puzzles in one Rush*.
 
 ### 🏅 Sticker book
 
-62 stickers to collect, in six groups: Driving (a perfect run, under 15 seconds, Super mode…), Oops (your first crash, hitting a stone…), one for finishing each world, Collecting (stars, streaks, coins, the garage and its engines), Gadgets & voice, and Races & Rush. Each sticker gives 🪙 10. Five are secret and show as ❓ until you find them. Stickers you already earned before the book existed (finished worlds, streaks, a full Turbo) are handed out the first time you open the new version.
+63 stickers to collect, in six groups: Driving (a perfect run, under 15 seconds, Super mode…), Oops (your first crash, hitting a stone…), one for finishing each world, Collecting (stars, streaks, coins, the garage and its engines), Gadgets & voice, and Races & Rush. Each sticker gives 🪙 10. Five are secret and show as ❓ until you find them. Stickers you already earned before the book existed (finished worlds, streaks, a full Turbo) are handed out the first time you open the new version.
 
 ### 🏆 Rankings
 
@@ -90,7 +90,7 @@ Fastest times per Adventure level, for today's Daily Challenge, the most puzzles
 
 Extra keys: `H` hint (solo), `C` clear, `M` microphone, `Esc` pause.
 
-**Touch:** tap the big ↰ ⬆ ↱ buttons, tap a placed piece on the board to change it, or **swipe**: press on the glowing gap and drag towards the tile the track should go to. One long swipe along the route can fill several gaps. On the first Adventure levels a cartoon hand shows the swipe and the GO button, for children who can't read yet. Tap your train to toot its horn (a steam whistle, the Tram's bell or the Bullet train's chime).
+**Touch:** tap the big ↰ ⬆ ↱ buttons, tap a placed piece on the board to change it, or **swipe**: press on the glowing gap and drag towards the tile the track should go to. One long swipe along the route can fill several gaps. On the first Adventure levels a cartoon hand shows the swipe and the GO button, for children who can't read yet. Tap your train to toot its horn (a steam whistle, the Tram's bell, the Bullet train's chime or the Toy Train's squeeze horn).
 
 **Left and right are from the train driver's point of view.** When the train is coming towards you, its left is your right. The yellow arrow on the next missing piece shows which way the train is heading.
 

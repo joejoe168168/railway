@@ -100,8 +100,10 @@ export const sfx = {
   tick: () => tone(1000, 0.04, { type: 'square', vol: 0.06 }),
   // a tram's bell: ding ding!
   bell: () => { for (const at of [0, 0.22]) { tone(1568, 0.35, { type: 'triangle', vol: 0.2, at }); tone(2350, 0.25, { type: 'sine', vol: 0.06, at }); } },
+  // a toy train's squeeze horn: toot-toot!
+  squeak: () => { for (const at of [0, 0.2]) { tone(880, 0.13, { type: 'square', vol: 0.07, slide: 160, at }); tone(1320, 0.1, { type: 'triangle', vol: 0.06, slide: 200, at }); } },
   // a bullet train's station chime
   chime: () => [659, 523, 392, 523].forEach((f, i) => tone(f, 0.3, { type: 'sine', vol: 0.16, at: i * 0.17 })),
 };
-/** Toot the horn of an engine shape (steam whistle, tram bell, bullet-train chime). */
-export const horn = (engine) => (engine === 'tram' ? sfx.bell() : engine === 'bullet' ? sfx.chime() : sfx.whistle());
+/** Toot the horn of an engine shape (steam whistle, tram bell, bullet-train chime, toy squeeze horn). */
+export const horn = (engine) => (engine === 'tram' ? sfx.bell() : engine === 'bullet' ? sfx.chime() : engine === 'toy' ? sfx.squeak() : sfx.whistle());

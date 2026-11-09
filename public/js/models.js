@@ -826,14 +826,15 @@ export function makeTrain(color, { ghost = false, skin = null, driver = false } 
   const body = m(paint.map ? '#ffffff' : base, paint), dark = m('#2b2b33'), gold = m('#f2c14e', { metalness: 0.6, roughness: 0.3 }), wheelM = m(pattern === 'gold' ? '#2b2b33' : '#c0392b'), cab = m(darker);
   const wheels = [];
   const part = (geo, mt, x, y, z, parent) => { const o = new THREE.Mesh(geo, mt); o.position.set(x, y, z); o.castShadow = !ghost; parent.add(o); return o; };
-  const addWheels = (parent, xs, r) => {
+  const addWheels = (parent, xs, r, { wheelMat = wheelM, hubMat = gold } = {}) => {
     for (const x of xs) for (const z of [-0.33, 0.33]) {
-      const wgt = part(new THREE.CylinderGeometry(r, r, 0.08, 12), wheelM, x, r + 0.12, z, parent);
+      const wgt = part(new THREE.CylinderGeometry(r, r, 0.08, 16), wheelMat, x, r + 0.12, z, parent);
       wgt.rotation.x = Math.PI / 2;
-      part(new THREE.CylinderGeometry(r * 0.35, r * 0.35, 0.1, 8), gold, 0, 0, 0, wgt);
+      part(new THREE.CylinderGeometry(r * 0.35, r * 0.35, 0.1, 8), hubMat, 0, 0, 0, wgt);
       wheels.push({ mesh: wgt, r });
     }
   };
+  const rollers = []; // things that move with the wheels: (distance rolled) => void
 
   // the face every engine wears: big shiny eyes (they blink), rosy cheeks and a smile, facing +x
   const addFace = (parent, x, y, tilt, size = 1) => {
@@ -904,6 +905,34 @@ export function makeTrain(color, { ghost = false, skin = null, driver = false } 
     addWheels(lb, [-0.5, 0.0, 0.45], 0.12);
     // the face sits on the slope of the nose, looking forwards and a little up
     loco.userData.eyes = addFace(lb, 0.85, 0.83, 1.0, 0.8);
+  } else if (engine === 'toy') {
+    // a wooden wind-up toy engine: a plank base, a painted boiler with a peg chimney, a block cab,
+    // big round wooden wheels and a brass key on the back that turns as it goes
+    const wood = m('#d9a86c', { roughness: 0.8, metalness: 0 }), woodDark = m('#b07a45', { roughness: 0.8, metalness: 0 });
+    part(new RoundedBoxGeometry(1.5, 0.16, 0.6, 2, 0.05), wood, 0, 0.32, 0, lb);
+    const boiler = part(new THREE.CylinderGeometry(0.27, 0.27, 0.86, 16), body, 0.22, 0.64, 0, lb);
+    boiler.rotation.z = Math.PI / 2;
+    const front = part(new THREE.CylinderGeometry(0.29, 0.29, 0.08, 16), wood, 0.66, 0.64, 0, lb);
+    front.rotation.z = Math.PI / 2;
+    part(new THREE.CylinderGeometry(0.1, 0.1, 0.3, 12), m('#ffd23f', { roughness: 0.6, metalness: 0 }), 0.48, 1.02, 0, lb); // peg chimney
+    part(new THREE.SphereGeometry(0.13, 12, 10), m('#ff5a5f', { roughness: 0.5, metalness: 0 }), 0.48, 1.2, 0, lb);       // with a ball on top
+    part(new THREE.SphereGeometry(0.1, 12, 10), m('#3a86ff', { roughness: 0.5, metalness: 0 }), 0.1, 0.94, 0, lb);        // and a dome
+    part(new RoundedBoxGeometry(0.56, 0.6, 0.64, 2, 0.06), wood, -0.46, 0.72, 0, lb);                                       // block cab
+    part(new RoundedBoxGeometry(0.66, 0.08, 0.74, 2, 0.03), body, -0.46, 1.06, 0, lb);                                      // roof
+    for (const z of [-0.322, 0.322]) part(new THREE.BoxGeometry(0.26, 0.22, 0.02), woodDark, -0.46, 0.8, z, lb);           // window holes
+    const lamp = part(new THREE.SphereGeometry(0.07, 8, 6), m('#fff6c2', { emissive: '#ffe680', emissiveIntensity: 1.2 }), 0.7, 0.92, 0, lb);
+    lamp.castShadow = false;
+    part(new THREE.CylinderGeometry(0.07, 0.07, 0.62, 10).rotateX(Math.PI / 2), m('#ff5a5f', { roughness: 0.5, metalness: 0 }), 0.78, 0.3, 0, lb); // round bumper
+    // the wind-up key at the back: a stem and two round wings, turning about the train's length
+    const key = new THREE.Group();
+    key.position.set(-0.8, 0.72, 0);
+    const brass = m('#e8c547', { metalness: 0.6, roughness: 0.3 });
+    part(new THREE.CylinderGeometry(0.03, 0.03, 0.16, 8).rotateZ(Math.PI / 2), brass, -0.08, 0, 0, key);
+    for (const sd of [-1, 1]) { const w = part(new THREE.CylinderGeometry(0.1, 0.1, 0.03, 14).rotateZ(Math.PI / 2), brass, -0.17, 0, sd * 0.1, key); w.scale.set(1, 1, 1); }
+    lb.add(key);
+    loco.userData.key = key;
+    addWheels(lb, [-0.42, 0.42], 0.2, { wheelMat: wood, hubMat: body });
+    loco.userData.eyes = addFace(lb, 0.705, 0.64, 0);
   } else {
     part(new THREE.BoxGeometry(1.5, 0.14, 0.62), dark, 0, 0.3, 0, lb);
     const boiler = part(new THREE.CylinderGeometry(0.28, 0.28, 0.95, 14), body, 0.18, 0.62, 0, lb);
@@ -924,6 +953,19 @@ export function makeTrain(color, { ghost = false, skin = null, driver = false } 
     catcher.rotation.set(0, 0, -Math.PI / 2);
     catcher.scale.set(0.55, 1, 0.75);
     addWheels(lb, [-0.45, 0.0, 0.45], 0.16);
+    if (!ghost) {
+      // coupling rods: a bar along each side joining a crank pin on every wheel, going round with them
+      const c = 0.09, wy = 0.16 + 0.12, rodM = m('#9aa3b5', { metalness: 0.7, roughness: 0.3 });
+      const rods = [-1, 1].map((sd) => {
+        const rod = part(new THREE.BoxGeometry(1.0, 0.045, 0.03), rodM, 0, wy, sd * 0.395, lb);
+        for (const x of [-0.45, 0, 0.45]) part(new THREE.CylinderGeometry(0.03, 0.03, 0.05, 8).rotateX(Math.PI / 2), gold, x, 0, 0, rod);
+        return rod;
+      });
+      const spin = wheels[0].mesh, r = wheels[0].r;
+      const place = () => { const th = spin.rotation.y; for (const rod of rods) rod.position.set(c * Math.cos(th), wy + c * Math.sin(th), rod.position.z); };
+      rollers.push(place);
+      place();
+    }
     // a friendly face on the smokebox: big shiny eyes (they blink), rosy cheeks and a smile
     loco.userData.eyes = addFace(lb, 0.735, 0.64, 0);
   }
@@ -966,9 +1008,34 @@ export function makeTrain(color, { ghost = false, skin = null, driver = false } 
     return car;
   };
 
+  // the toy engine's wooden wagons: one with a stack of building blocks, one with peg people riding
+  const toyCar = (people) => {
+    const car = new THREE.Group(), cb = new THREE.Group();
+    car.add(cb);
+    const wood = m('#d9a86c', { roughness: 0.8, metalness: 0 });
+    part(new RoundedBoxGeometry(1.1, 0.14, 0.6, 2, 0.05), wood, 0, 0.32, 0, cb);
+    part(new RoundedBoxGeometry(1.04, 0.22, 0.62, 2, 0.05), body, 0, 0.5, 0, cb);
+    const toyM = (c) => m(c, { roughness: 0.5, metalness: 0 });
+    if (people) {
+      ['#ff5a5f', '#3a86ff', '#2fb36b'].forEach((c, i) => {
+        const x = -0.32 + i * 0.32;
+        part(new THREE.CylinderGeometry(0.1, 0.12, 0.26, 12), toyM(c), x, 0.72, 0, cb);
+        part(new THREE.SphereGeometry(0.1, 12, 10), toyM('#ffd9b0'), x, 0.93, 0, cb);
+      });
+    } else {
+      ['#ffd23f', '#3a86ff', '#ff5a5f', '#2fb36b', '#b388ff'].forEach((c, i) => {
+        const b = part(new THREE.BoxGeometry(0.24, 0.24, 0.24), toyM(c), -0.28 + (i % 3) * 0.28, 0.73 + (i > 2 ? 0.24 : 0), (i > 2 ? 0 : (i % 2 ? 0.08 : -0.08)), cb);
+        b.rotation.y = i * 0.35;
+      });
+    }
+    addWheels(cb, [-0.32, 0.32], 0.17, { wheelMat: wood, hubMat: body });
+    car.userData.body = cb;
+    return car;
+  };
+
   // passenger coach
-  const ownCars = engine === 'bullet' || engine === 'tram'; // these engines bring their own matching cars
-  const car1 = engine === 'bullet' ? sleekCar() : engine === 'tram' ? tramCar() : new THREE.Group();
+  const ownCars = engine === 'bullet' || engine === 'tram' || engine === 'toy'; // these engines bring their own matching cars
+  const car1 = engine === 'bullet' ? sleekCar() : engine === 'tram' ? tramCar() : engine === 'toy' ? toyCar(true) : new THREE.Group();
   const c1b = new THREE.Group();
   if (!ownCars) car1.add(c1b);
   part(new THREE.BoxGeometry(1.1, 0.12, 0.6), dark, 0, 0.28, 0, c1b);
@@ -983,7 +1050,7 @@ export function makeTrain(color, { ghost = false, skin = null, driver = false } 
   if (!ownCars) { addWheels(c1b, [-0.32, 0.32], 0.13); car1.userData.body = c1b; }
 
   // cargo wagon with colourful boxes (steam only)
-  const car2 = engine === 'bullet' ? sleekCar() : engine === 'tram' ? tramCar() : new THREE.Group();
+  const car2 = engine === 'bullet' ? sleekCar() : engine === 'tram' ? tramCar() : engine === 'toy' ? toyCar(false) : new THREE.Group();
   const c2b = new THREE.Group();
   if (!ownCars) car2.add(c2b);
   part(new THREE.BoxGeometry(1.1, 0.12, 0.6), dark, 0, 0.28, 0, c2b);
@@ -994,5 +1061,8 @@ export function makeTrain(color, { ghost = false, skin = null, driver = false } 
 
   const group = new THREE.Group();
   group.add(loco, car1, car2);
-  return { group, parts: [loco, car1, car2], offsets: [0, 1.42, 2.72], wheels, color, driver: drv };
+  if (loco.userData.key) { const key = loco.userData.key; rollers.push(() => { key.rotation.x = wheels[0].mesh.rotation.y * 0.5; }); }
+  // turn the wheels by a distance rolled (and the rods and wind-up key with them)
+  const roll = (d) => { for (const w of wheels) w.mesh.rotation.y -= d / w.r; for (const f of rollers) f(); };
+  return { group, parts: [loco, car1, car2], offsets: [0, 1.42, 2.72], wheels, roll, color, driver: drv };
 }

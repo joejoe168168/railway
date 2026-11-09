@@ -739,7 +739,7 @@ export class Board {
         run.opts.onArrive?.();
       }
       // wheels and smoke
-      for (const w of run.train.wheels) w.mesh.rotation.y -= (run.v * dt) / w.r;
+      run.train.roll(run.v * dt);
       run.chuff += run.v * dt;
       if (run.chuff > 0.55) {
         run.chuff = 0;
