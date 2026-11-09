@@ -283,6 +283,62 @@ test('penguins in Snowy Peaks keep off the track and hop when tapped; ducks on t
   await ctx.close();
 });
 
+test('night: a sleepy moon sits in open sky (portrait and landscape) and wakes up when tapped; Toy Town block towers topple', { timeout: 240000 }, async () => {
+  for (const vp of [{ width: 390, height: 844 }, { width: 844, height: 390 }]) {
+    const { ctx, page, errors } = await open(vp, true);
+    await page.goto(BASE + '/?q=medium', { waitUntil: 'load' });
+    await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+    await page.evaluate(() => { window.__rq.timeScale = 4; window.__rq.save.settings.autoGo = false; window.__rq.save.settings.coach = false; window.__rq.save.settings.unlock = true; window.__rq.startSingle({ campaign: 10 }); });
+    await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 60000 });
+    const m = await page.evaluate(() => {
+      const v = window.__rq.views.find((w) => w.player), B = v.board, s = B.moonSpot;
+      const bar = Math.max(...[...document.querySelectorAll('#topbar > *, .topbar > *')].map((e) => e.getBoundingClientRect()).filter((r) => r.width && r.left < v.rect.x + s.x + s.d / 2 && r.right > v.rect.x + s.x - s.d / 2).map((r) => r.bottom), 0);
+      const panel = document.querySelector('.panel').getBoundingClientRect();
+      const x = v.rect.x + s.x, y = v.rect.y + s.y, r = s.d / 2;
+      const overPanel = x + r > panel.left && x - r < panel.right && y + r > panel.top && y - r < panel.bottom;
+      return { visible: B.sky2.moon.visible, x, y, r, clearOfBar: y - r >= bar, overPanel, onScreen: x - r >= 0 && x + r <= innerWidth && y + r <= innerHeight };
+    });
+    assert.ok(m.visible, `the moon is up (${vp.width}x${vp.height})`);
+    assert.ok(m.clearOfBar && !m.overPanel && m.onScreen, `the moon is in open sky: ${JSON.stringify(m)}`);
+    await page.evaluate(() => { window.__rq.timeScale = 1; });
+    await page.touchscreen.tap(m.x, m.y);
+    // the sticker waits until the moon has woken up (the pop-up would cover it)
+    await page.waitForFunction(() => !!window.__rq.save.stickers.moon, null, { timeout: 8000 });
+    assert.equal(await page.evaluate(() => window.__rq.game.players[0].choices.length), 0, 'no piece was placed');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+  // Toy Town: tap a block tower and it falls over (then springs back up)
+  const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
+  await page.goto(BASE + '/?q=medium', { waitUntil: 'load' });
+  await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+  await page.evaluate(() => { window.__rq.timeScale = 4; window.__rq.save.settings.autoGo = false; window.__rq.save.settings.coach = false; window.__rq.save.settings.unlock = true; window.__rq.startSingle({ campaign: 122 }); });
+  await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 60000 });
+  await page.evaluate(() => { window.__rq.timeScale = 1; });
+  const towers = await page.evaluate(() => {
+    const v = window.__rq.views.find((w) => w.player), B = v.board, top = document.querySelector('.panel').getBoundingClientRect().top - 20;
+    return B.pokeables.filter((o) => o.name === 'toyBlocks').map((o) => {
+      const p = o.getWorldPosition(B.camera.position.clone()); p.y += 0.6; p.project(B.camera);
+      return [v.rect.x + ((p.x + 1) / 2) * v.rect.w, v.rect.y + ((1 - p.y) / 2) * v.rect.h];
+    }).filter(([x, y]) => x > 20 && x < innerWidth - 20 && y > 140 && y < top);
+  });
+  assert.ok(towers.length > 0, 'a block tower is on screen');
+  let fell = false;
+  for (const [x, y] of towers.slice(0, 5)) {
+    await page.touchscreen.tap(x, y);
+    await page.waitForTimeout(150);
+    if (await page.evaluate(() => !!window.__rq.save.stickers.timber)) { fell = true; break; }
+    await page.waitForFunction(() => !window.__rq.game.players[0].board.poked, null, { timeout: 10000 });
+  }
+  assert.ok(fell, 'tapping a block tower earns the Timber! sticker');
+  // it tips right over, then stands back up
+  await page.waitForFunction(() => { const p = window.__rq.game.players[0].board.poked; return p && p.obj.children[0].quaternion.w < 0.8; }, null, { timeout: 10000 });
+  await page.waitForFunction(() => !window.__rq.game.players[0].board.poked, null, { timeout: 10000 });
+  assert.equal(await page.evaluate(() => window.__rq.game.players[0].choices.length), 0, 'no piece was placed');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('split screen, Super mode: the look-countdown is in each panel, not over the boards', { timeout: 180000 }, async () => {
   const { ctx, page, errors } = await open({ width: 320, height: 568 }, true);
   await page.evaluate(() => { window.__rq.timeScale = 4; window.__rq.save.settings.superSec = 5; window.__rq.save.settings.coach = false; window.__rq.startLocal(2); });

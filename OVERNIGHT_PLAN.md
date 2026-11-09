@@ -142,6 +142,14 @@ Screenshots taken with headless Chromium (Playwright) at 390×844, 844×390 and 
 - New smoke tests: penguins never come within a cell of the track and hop when tapped, ducks quack when tapped (stickers, no piece placed); the split-screen countdown is in the panels (25 tests).
 - All 25 tests pass; pushed and deployed with `wrangler deploy` to https://railway.tszwing.net. Not merged to main.
 
+### Round 21
+- Merged origin/main into this branch first (only the voice near-miss commits, which this branch already had; nothing lost).
+- Night sky (new `nightsky.js`): a big sleepy moon with a face (closed eyes, rosy cheeks) and a soft glow on every night puzzle outside the reef and space. It is placed for each camera framing in sky that is actually free: clear of the board's outline on screen, the top bar and the panel (above the board on a portrait phone, tucked in the corner of the sky beside the board in landscape, hidden on the smallest phones where there is no free sky). Tap it: it wakes up with big eyes and a smile, bounces, a few shooting stars streak away from it and it plays a twinkle; shooting stars also cross its part of the sky every few seconds (not on Low). The "new sticker" pop-up waits until the moon has woken up, since it would cover it.
+- Toy Town: tap a block tower and it topples over with a wooden clatter, lies there a moment, then springs back up with a wobble. It always falls sideways on screen (one falling away from the camera looked just like one standing up from the steep view).
+- Performance: each tappable toy's parts are now one vertex-coloured mesh (a four-colour tower was four draw calls). Medium: Toy Town 443–470 calls (was ≤473; the first try with tappable towers was 533), level 10 at night 344; Low: Toy Town 384.
+- Content: two stickers (61): 🧱 Timber! (knock over a block tower), 🌝 Hello, Moon (tap the sleepy moon). Two daily missions (25): play with 3 toys in Toy Town, wake up the Moon on a night puzzle.
+- New smoke test: the moon is up and in open sky on a portrait and a landscape phone, tapping it earns the sticker (after it wakes) without placing a piece; a tapped block tower tips right over and stands back up (26 tests).
+
 ## Notes for Joe (roadmap work kept apart from this branch)
 This branch (`overnight-upgrade`) has Phase 1 of the roadmap (sticker book, Rush; PR #7) plus tonight's work. It does **not** have:
 - **Phase 2** on local branch `phase2` (`b56aa21`, not pushed): switches, rivers, cows + whistle, night levels (levels 91–130), boss levels with two trains, engine shed, player cards, drone view, tilt, rumble, break reminder, ghost race, weekly cup, move to a new phone. Unit-tested after merging; the full browser pass was not finished.

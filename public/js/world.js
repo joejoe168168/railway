@@ -9,6 +9,7 @@ import { fxTime, skyDome, waterMaterial, addOutlines, bean, starTexture, miniIsl
 import { quality } from './quality.js';
 import { worldExtras, extraAnimator, drift } from './scenery2.js';
 import { critters } from './critters.js';
+import { nightSky } from './nightsky.js';
 
 export const RIM = 2;
 const POND_STYLE = { snow: 'ice', volcano: 'lava', candy: 'candy' };
@@ -37,6 +38,7 @@ export function timeOfDay(T, tod) {
 }
 
 const tmpV = new THREE.Vector3();
+const tmpV2 = new THREE.Vector3();
 
 let gapTex = null, arrowTex = null;
 function gapTexture() {
@@ -295,7 +297,7 @@ export class Board {
       if (obj.userData.bob) { const k = obj.userData.bob; this.animators.push((t) => { obj.position.y = Math.abs(Math.sin(t * 2.2 * k + s.y)) * 0.05; obj.rotation.y = s.rot + Math.sin(t * 0.4 * k) * 0.6; }); }
       // a glow only changes its (shared) material, so a glowing crystal can still be merged
       const moves = obj.userData.sway || obj.userData.spin || obj.userData.bob || (extra && !obj.userData.glow);
-      if (POKEABLE.has(s.kind) && !moves) mergeStill([obj.children[0]], obj.children[0]); // a tappable toy hops as one piece
+      if (POKEABLE.has(s.kind) && !moves) { mergePainted(obj.children[0]); mergeStill([obj.children[0]], obj.children[0]); } // a tappable toy hops as one piece
       else if (!moves) still.push(obj); // a pond's water is skipped by the merge and stays its own mesh
       // sways or bobs as one piece, or a pond (its water stays its own mesh): merge inside it
       else if (!obj.userData.spin && !extra) mergeStill([obj], obj);
@@ -405,6 +407,9 @@ export class Board {
       o.material = lit.get(m);
     });
     if (this.theme.extras !== 'space' && this.theme.extras !== 'reef') {
+      // a sleepy moon in the far sky (tap it and it wakes up) and the odd shooting star
+      this.sky2 = nightSky(this.root, rnd, this.trackExtent, this.q);
+      this.animators.push(...this.sky2.anims);
       const n = Math.round(40 * this.q.particles);
       const pos = new Float32Array(n * 3), ph = [];
       for (let i = 0; i < n; i++) { pos[i * 3] = (rnd() - 0.5) * R0 * 2; pos[i * 3 + 1] = 0.4 + rnd() * 1.6; pos[i * 3 + 2] = (rnd() - 0.5) * R0 * 2; ph.push(rnd() * 6.3); }
@@ -838,11 +843,13 @@ export class Board {
 
   /** Tap on a toy (Toy Town): it hops and spins. Returns the toy's kind, or null. */
   poke(ndcX, ndcY) {
-    if (!this.pokeables?.length && !this.critters) return null;
+    if (!this.pokeables?.length && !this.critters && !this.sky2) return null;
     const ray = this._ray || (this._ray = new THREE.Raycaster());
     ray.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.camera);
     const critter = this.critters?.hit(ray); // a tapped butterfly flies off, a duck or a penguin hops
     if (critter) return critter;
+    const moon = this.sky2?.hit(ray); // the night moon wakes up
+    if (moon) return moon;
     if (!this.pokeables?.length) return null;
     const hit = ray.intersectObjects(this.pokeables, true)[0];
     if (!hit) return null;
@@ -975,9 +982,25 @@ export class Board {
     for (const a of this.animators) a(t, dt);
     if (this.poked) {
       // a poked toy hops and does a little spin (on its inner part, which no animator touches)
-      const { obj, at } = this.poked, inner = obj.children[0], k = (t - at) / 0.6;
-      if (k < 1) { inner.position.y = Math.sin(k * Math.PI) * 0.45; inner.rotation.y = k * Math.PI * 2; }
-      else { inner.position.y = 0; inner.rotation.y = 0; this.poked = null; }
+      const { obj, at } = this.poked, inner = obj.children[0];
+      if (obj.name === 'toyBlocks') {
+        // a block tower topples over, lies there a moment, then springs back up with a wobble
+        const k = t - at, e = 0.28, dir = obj.userData.tip || 1;
+        const a = k < 0.35 ? (k / 0.35) ** 2 * 1.5 : k < 0.5 ? 1.5 - Math.sin(((k - 0.35) / 0.15) * Math.PI) * 0.12 : k < 0.9 ? 1.5 : k < 1.25 ? 1.5 * (1 - (k - 0.9) / 0.35) : -Math.sin((k - 1.25) * 14) * 0.2 * Math.max(0, 1 - (k - 1.25) / 0.5);
+        // it falls sideways on screen (along the board's x), whichever way the tower is turned:
+        // seen from above, a tower falling away from the camera looks just like one standing up
+        const r = obj.rotation.y, u = tmpV.set(Math.cos(r) * dir, 0, Math.sin(r) * dir);
+        const axis = tmpV2.set(0, 1, 0).cross(u).normalize();
+        inner.quaternion.setFromAxisAngle(axis, a);
+        // tip about the bottom edge of the base block, not its middle: that edge stays on the ground
+        const pivot = u.multiplyScalar(e * Math.sign(a || 1));
+        inner.position.copy(pivot).sub(tmpV2.copy(pivot).applyQuaternion(inner.quaternion));
+        if (k > 1.75) { inner.quaternion.identity(); inner.position.set(0, 0, 0); obj.userData.tip = -dir; this.poked = null; }
+      } else {
+        const k = (t - at) / 0.6;
+        if (k < 1) { inner.position.y = Math.sin(k * Math.PI) * 0.45; inner.rotation.y = k * Math.PI * 2; }
+        else { inner.position.y = 0; inner.rotation.y = 0; this.poked = null; }
+      }
     }
     for (const run of this.runs) this.updateRun(run, dt);
     this.runs = this.runs.filter((r) => !r.dead);
@@ -1075,6 +1098,7 @@ export class Board {
     const ox = (((b.minX + b.maxX) / 2 - midX) * width) / 2;
     if (Math.abs(oy) > 0.5 || Math.abs(ox) > 0.5) cam.setViewOffset(width, height, ox, oy, width, height);
     this.hideBlockedIslands({ top, bottom, left, right }, height, b, oy, ox, width);
+    if (this.sky2) this.placeMoon({ top, bottom, left, right }, width, height, hi);
     this.camTarget = target;
     this.camDist = hi;
     this.camDir = dir;
@@ -1106,6 +1130,56 @@ export class Board {
       const byBoard = r > bx0 && l < bx1 && hi > by0 && lo < by1;
       isl.visible = !(underBar || byBoard);
     }
+  }
+
+  /**
+   * The night moon goes in open sky: clear of the board (its outline on screen), the top bar and the
+   * control panel, as near the top as it can, on its side. If there is no room (a short landscape
+   * phone, a split screen) it is hidden.
+   */
+  placeMoon({ top, bottom, left, right }, width, height, dist) {
+    const cam = this.camera;
+    cam.updateProjectionMatrix();
+    cam.updateMatrixWorld();
+    // the board's outline in screen pixels: a convex hull of its corners, ground and treetops
+    const ex = this.trackExtent.x + 0.4, ez = this.trackExtent.z + 0.4, pts = [];
+    for (const x of [-ex, ex]) for (const z of [-ez, ez]) for (const y of [0, 1.2]) {
+      tmpV.set(x, y, z).project(cam);
+      pts.push([(tmpV.x + 1) / 2 * width, (1 - tmpV.y) / 2 * height]);
+    }
+    pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    const lower = [], upper = [];
+    for (const p of pts) { while (lower.length >= 2 && cross(lower.at(-2), lower.at(-1), p) <= 0) lower.pop(); lower.push(p); }
+    for (const p of pts.slice().reverse()) { while (upper.length >= 2 && cross(upper.at(-2), upper.at(-1), p) <= 0) upper.pop(); upper.push(p); }
+    const hull = lower.slice(0, -1).concat(upper.slice(0, -1));
+    const clear = (cx, cy, r) => {
+      let pos = 0, neg = 0;
+      for (let i = 0; i < hull.length; i++) {
+        const a = hull[i], b = hull[(i + 1) % hull.length];
+        const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1;
+        if (dx * (cy - a[1]) - dy * (cx - a[0]) < 0) neg++; else pos++; // which side of the edge
+        const k = Math.max(0, Math.min(1, ((cx - a[0]) * dx + (cy - a[1]) * dy) / (len * len)));
+        if (Math.hypot(a[0] + dx * k - cx, a[1] + dy * k - cy) < r) return false;
+      }
+      return pos && neg; // inside the hull = on the same side of every edge
+    };
+    const prefX = this.sky2.side > 0 ? width - right - (width - left - right) * 0.28 : left + (width - left - right) * 0.28;
+    let best = null, D = 0;
+    // a big moon if there is room, else a smaller one tucked into a corner of the sky
+    for (const d of [Math.max(54, Math.min(120, Math.min(width, height) * 0.19)), 42]) {
+      const r = d / 2 + (d > 42 ? 10 : 4);
+      const x0 = left + r, x1 = width - right - r, y0 = top + 4 + r, y1 = height - bottom - r;
+      let bestScore = -Infinity;
+      for (let cy = y0; cy <= y1; cy += 6) for (let cx = x0; cx <= x1; cx += 6) {
+        if (!clear(cx, cy, r)) continue;
+        const score = -Math.abs(cx - prefX) * 0.4 - (cy - y0);
+        if (score > bestScore) { bestScore = score; best = { x: cx, y: cy }; D = d; }
+      }
+      if (best) break;
+    }
+    this.sky2.place(cam, best && { x: (best.x / width) * 2 - 1, y: 1 - (best.y / height) * 2, d: (D / height) * 2 }, Math.min(400, dist * 1.6));
+    this.moonSpot = best && { x: best.x, y: best.y, d: D };
   }
 
   /** While a finger is on gap gi: arrows on the three tiles the track can go to. gi < 0 hides them. */
@@ -1185,7 +1259,7 @@ function mulberry(a) {
 }
 
 // Toy Town toys you can tap (their model is a wrapper with one inner part, see scenery2.js `bigger`)
-const POKEABLE = new Set(['teddy', 'spinTop', 'balloon']);
+const POKEABLE = new Set(['teddy', 'spinTop', 'balloon', 'toyBlocks']);
 
 /**
  * Draw calls are what slow phones down: merge the meshes of scenery that never moves into one
@@ -1193,6 +1267,43 @@ const POKEABLE = new Set(['teddy', 'spinTop', 'balloon']);
  * non-mesh children (sprites) keep working. Textured, transparent and shader materials are kept.
  */
 const HIDDEN_LAYER = 31;
+/**
+ * Merge a little toy's plain painted parts into one mesh, with each part's colour baked into the
+ * vertices: a block tower of four colours is one draw call, not four. Lit, textured or see-through
+ * parts are left for mergeStill.
+ */
+const paintedMats = new Map();
+function mergePainted(parent) {
+  parent.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(parent.matrixWorld).invert(), local = new THREE.Matrix4();
+  const groups = new Map();
+  parent.traverse((o) => {
+    const m = o.material;
+    if (!o.isMesh || o.isInstancedMesh || !o.visible || Array.isArray(m) || !m.isMeshStandardMaterial) return;
+    if (m.map || m.transparent || m.vertexColors || m.side !== THREE.FrontSide || m.emissive.getHex() !== 0) return;
+    const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+    for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
+    if (!g.attributes.normal) g.computeVertexNormals();
+    g.applyMatrix4(local.multiplyMatrices(inv, o.matrixWorld));
+    const n = g.attributes.position.count, col = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { col[i * 3] = m.color.r; col[i * 3 + 1] = m.color.g; col[i * 3 + 2] = m.color.b; }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const key = `${m.roughness}|${m.metalness}|${m.flatShading}|${o.castShadow}|${o.receiveShadow}`;
+    if (!groups.has(key)) groups.set(key, { m, cast: o.castShadow, receive: o.receiveShadow, list: [] });
+    groups.get(key).list.push(g);
+    o.layers.set(HIDDEN_LAYER);
+    o.userData.painted = true;
+  });
+  for (const [key, { m, cast, receive, list }] of groups) {
+    if (!paintedMats.has(key)) paintedMats.set(key, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: m.roughness, metalness: m.metalness, flatShading: m.flatShading }));
+    const merged = new THREE.Mesh(mergeGeometries(list), paintedMats.get(key));
+    merged.castShadow = cast;
+    merged.receiveShadow = receive;
+    parent.add(merged);
+    for (const g of list) g.dispose();
+  }
+}
+
 function mergeStill(objects, parent, skip = null) {
   if (!objects.length) return;
   const skipped = (o) => { for (let q = o; q; q = q.parent) if (q === skip) return true; return false; };
@@ -1204,7 +1315,7 @@ function mergeStill(objects, parent, skip = null) {
     obj.traverse((o) => {
       const m = o.material;
       if (!o.isMesh || o.isInstancedMesh || !o.visible || Array.isArray(m) || m.map || m.transparent || m.isShaderMaterial || m.vertexColors) return;
-      if (skip && skipped(o)) return;
+      if ((skip && skipped(o)) || o.userData.painted) return;
       const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
       for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
       if (!g.attributes.normal) g.computeVertexNormals();

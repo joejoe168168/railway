@@ -68,6 +68,10 @@ export const sfx = {
   // a poked toy: a squeaky boing
   quack: () => { for (const at of [0, 0.17]) { tone(520, 0.11, { type: 'sawtooth', vol: 0.09, slide: -180, at }); tone(780, 0.08, { type: 'square', vol: 0.03, slide: -260, at }); } },
   boing: () => { tone(260, 0.18, { type: 'sine', vol: 0.22, slide: 520 }); tone(520, 0.14, { type: 'triangle', vol: 0.08, slide: -200, at: 0.12 }); },
+  // a block tower toppling: a few wooden clacks, then a pop as it springs back up
+  clatter: () => { [0, 0.07, 0.13, 0.22].forEach((at, i) => { noise(0.06, { vol: 0.22, freq: 1800 - i * 250, q: 3, at }); tone(420 - i * 40, 0.05, { type: 'square', vol: 0.05, at }); }); tone(330, 0.16, { type: 'sine', vol: 0.18, slide: 400, at: 0.95 }); },
+  // the moon waking up: a sparkly rising twinkle
+  twinkle: () => [784, 988, 1175, 1568, 1976].forEach((f, i) => tone(f, 0.28, { type: 'sine', vol: 0.1, at: i * 0.08 })),
   error: () => { tone(180, 0.2, { type: 'square', vol: 0.12 }); tone(140, 0.25, { type: 'square', vol: 0.1, at: 0.12 }); },
   chuff: () => noise(0.12, { vol: 0.14, freq: 700, q: 0.6 }),
   whistle: () => {

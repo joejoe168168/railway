@@ -1550,6 +1550,7 @@ function endDrag(e) {
   return drag;
 }
 canvas.addEventListener('pointercancel', endDrag);
+const POKE_SFX = { duck: sfx.quack, toyBlocks: sfx.clatter, moon: sfx.twinkle };
 canvas.addEventListener('pointerup', (e) => {
   const drag = endDrag(e);
   if (!drag || !game || drag.placed) return;
@@ -1559,7 +1560,12 @@ canvas.addEventListener('pointerup', (e) => {
   // tap a toy in Toy Town (it hops and squeaks), a butterfly, a duck or a penguin
   if (gapAt(cellAt(v, e.clientX, e.clientY)) < 0) {
     const toy = v.board.poke(...ndcIn(v, e.clientX, e.clientY));
-    if (toy) { (toy === 'duck' ? sfx.quack : sfx.boing)(); noteEvent('poke', { kind: toy }); return; }
+    if (toy) {
+      (POKE_SFX[toy] || sfx.boing)();
+      // the moon sits where pop-ups go: let it wake up and wave before any sticker pop-up covers it
+      if (toy === 'moon') setTimeout(() => noteEvent('poke', { kind: toy }), 2400); else noteEvent('poke', { kind: toy });
+      return;
+    }
   }
   // tap your train (not a gap) to toot its horn
   if (gapAt(cellAt(v, e.clientX, e.clientY)) < 0 && v.board.hitTrain(...ndcIn(v, e.clientX, e.clientY))) {
