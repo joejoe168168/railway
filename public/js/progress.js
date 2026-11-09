@@ -86,9 +86,11 @@ export const MISSIONS = [
   { id: 'win5', text: 'Finish 5 levels', goal: 5, ev: 'win' },
   { id: 'nohint2', text: 'Finish 2 levels without a hint 💡', goal: 2, ev: 'win', test: (e) => e.hints === 0 },
   { id: 'animals3', text: 'Tap 3 animals: butterflies, ducks or penguins 🐾', goal: 3, ev: 'poke', test: (e) => ['butterfly', 'duck', 'penguin'].includes(e.kind) },
-  { id: 'toys3', text: 'Play with 3 toys in Toy Town 🧸', goal: 3, ev: 'poke', test: (e) => ['teddy', 'spinTop', 'balloon', 'toyBlocks', 'plane', 'jack'].includes(e.kind) },
+  { id: 'toys3', text: 'Play with 3 toys in Toy Town 🧸', goal: 3, ev: 'poke', test: (e) => ['teddy', 'spinTop', 'balloon', 'toyBlocks', 'plane', 'jack', 'xylo'].includes(e.kind) },
   { id: 'sky1', text: 'Tap something flying: a toy plane, the helicopter or the Moon 🚁', goal: 1, ev: 'poke', test: (e) => ['plane', 'heli', 'moon'].includes(e.kind) },
   { id: 'moon1', text: 'Wake up the Moon on a night puzzle 🌙', goal: 1, ev: 'poke', test: (e) => e.kind === 'moon' },
+  { id: 'clean5', text: 'Finish 5 levels without crashing', goal: 5, ev: 'win', test: (e) => e.crashes === 0 },
+  { id: 'rush8', text: 'Solve 8 puzzles in one Rush ⏱️', goal: 1, ev: 'rush', test: (e) => e.solved >= 8 },
 ];
 export const MISSION_COINS = 20;
 export const MISSION_BONUS = 50; // for finishing all three
@@ -252,6 +254,8 @@ export const STICKER_GROUPS = [
     { id: 'golden', icon: '🌅', name: 'Golden hour', how: 'Finish a puzzle at sunset', test: (e) => e.sunset },
     { id: 'hug', icon: '🧸', name: 'Big hug', how: 'Tap a teddy bear in Toy Town', ev: 'poke', test: (e) => e.kind === 'teddy', secret: true },
     { id: 'timber', icon: '🧱', name: 'Timber!', how: 'Knock over a block tower in Toy Town', ev: 'poke', test: (e) => e.kind === 'toyBlocks' },
+    { id: 'xylo', icon: '🎶', name: 'Ding dong!', how: 'Tap the xylophone in Toy Town', ev: 'poke', test: (e) => e.kind === 'xylo' },
+    { id: 'twinkle', icon: '🎼', name: 'Twinkle, twinkle', how: 'Keep tapping the xylophone until the whole tune has played', ev: 'poke', test: (e) => e.kind === 'twinkle', secret: true },
     { id: 'jack', icon: '🎁', name: 'Surprise!', how: 'Tap a jack-in-the-box in Toy Town', ev: 'poke', test: (e) => e.kind === 'jack' },
     { id: 'dump', icon: '🚚', name: 'Dump truck', how: 'Tap the dump truck in Stone Quarry and it tips its rocks', ev: 'poke', test: (e) => e.kind === 'truck' },
     { id: 'erupt', icon: '🔥', name: 'Lava show', how: 'Tap the volcano at Lava Ridge and watch it erupt', ev: 'poke', test: (e) => e.kind === 'volcano' },

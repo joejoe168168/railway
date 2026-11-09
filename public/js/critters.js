@@ -235,6 +235,22 @@ function balloonGeometries() {
   return [env, basket];
 }
 
+// the toy xylophone: a wooden frame with two felt rails and a pair of mallets; the coloured bars are instanced on top
+const XYLO_COLS = ['#ff5a5f', '#ff9f1c', '#ffd23f', '#2fb36b', '#3a86ff', '#9b5de5'];
+function xyloFrameGeometry() {
+  const wood = '#c98b4a', dark = '#8a5a2e';
+  return painted([
+    [new THREE.BoxGeometry(1.15, 0.08, 0.07), wood, 0, 0.13, -0.24],
+    [new THREE.BoxGeometry(1.15, 0.08, 0.07), wood, 0, 0.13, 0.24],
+    ...[[-0.52, -0.24], [0.52, -0.24], [-0.52, 0.24], [0.52, 0.24]].map(([x, z]) => [new THREE.CylinderGeometry(0.035, 0.04, 0.13, 6), dark, x, 0.065, z]),
+    // mallets lying in front: a stick with a red ball
+    [new THREE.CylinderGeometry(0.016, 0.016, 0.5, 5).rotateZ(Math.PI / 2).rotateY(0.3), dark, 0.05, 0.02, 0.48],
+    [new THREE.SphereGeometry(0.05, 8, 6), '#e8453c', -0.19, 0.04, 0.55],
+    [new THREE.CylinderGeometry(0.016, 0.016, 0.5, 5).rotateZ(Math.PI / 2).rotateY(-0.2), dark, 0.12, 0.02, 0.62],
+    [new THREE.SphereGeometry(0.05, 8, 6), '#e8453c', 0.37, 0.04, 0.57],
+  ]);
+}
+
 const dummy = new THREE.Object3D();
 const euler = new THREE.Euler(0, 0, 0, 'YXZ');
 
@@ -637,6 +653,7 @@ export function critters(kinds, root, rnd, extent, Q, { birdColor = '#3d3a4a', p
       const ok = [...blocked, ...props].every((b) => Math.hypot(b.x - x, b.z - z) > b.r * 0.75 + 0.95) && spots.every((p) => Math.hypot(p.x - x, p.z - z) > 6);
       if (ok && rnd() < 0.08) spots.push({ x, z });
     }
+    out.jackSpots = spots;
     if (spots.length) {
       const [bodyGeo, lidGeo, clownGeo] = jackGeometries();
       const n = spots.length;
@@ -678,6 +695,61 @@ export function critters(kinds, root, rnd, extent, Q, { birdColor = '#3d3a4a', p
         return null;
       });
       out.jacks = jacks;
+    }
+  }
+
+  if (kinds.includes('xylophone')) {
+    // a toy xylophone on the floor (off the track, the scenery and the jack-in-the-boxes). The bars are too
+    // small to aim at on a phone, so each tap anywhere on it plays the next note of Twinkle, Twinkle, Little Star
+    let spot = null;
+    for (let z = extent.z - 2.2; z > -extent.z + 2 && !spot; z -= 0.5) for (let x = -extent.x + 3; x < extent.x - 3 && !spot; x += 0.5) {
+      const ok = [...blocked, ...props].every((b) => Math.hypot(b.x - x, b.z - z) > b.r * 0.75 + 1.3) && (out.jackSpots || []).every((p) => Math.hypot(p.x - x, p.z - z) > 3.5);
+      if (ok && rnd() < 0.1) spot = { x, z };
+    }
+    if (spot) {
+      const K = 3, NOTES = XYLO_COLS.length;
+      const TUNE = [0, 0, 4, 4, 5, 5, 4, 3, 3, 2, 2, 1, 1, 0]; // C C G G A A G, F F E E D D C
+      let step = 0, lastTap = -99;
+      const frame = new THREE.Mesh(xyloFrameGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true }));
+      const bars = new THREE.InstancedMesh(new THREE.BoxGeometry(0.14, 0.045, 1), new THREE.MeshLambertMaterial(), NOTES);
+      bars.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      bars.castShadow = frame.castShadow = true;
+      const grp = new THREE.Group();
+      grp.position.set(spot.x, 0, spot.z);
+      grp.rotation.y = (rnd() - 0.5) * 0.4; // bars side by side across the screen, low notes on the left
+      grp.scale.setScalar(K);
+      grp.add(frame, bars);
+      root.add(grp);
+      const hit = new Array(NOTES).fill(-99), col = new THREE.Color(), white = new THREE.Color('#ffffff');
+      grp.updateMatrixWorld(true);
+      const centre = grp.localToWorld(new THREE.Vector3(0, 0.2, 0.1));
+      let now = 0;
+      anims.push((t) => {
+        now = t;
+        for (let i = 0; i < NOTES; i++) {
+          const k = t - hit[i], ring = k >= 0 && k < 0.35 ? 1 - k / 0.35 : 0;
+          const len = 0.62 - i * 0.045;
+          dummy.position.set(-0.45 + i * 0.18, 0.2 - ring * 0.03, 0);
+          dummy.rotation.set(0, 0, 0);
+          dummy.scale.set(1, 1, len);
+          dummy.updateMatrix();
+          bars.setMatrixAt(i, dummy.matrix);
+          bars.setColorAt(i, col.set(XYLO_COLS[i]).lerp(white, ring * 0.6)); // it lights up as it rings
+        }
+        bars.instanceMatrix.needsUpdate = true;
+        bars.instanceColor.needsUpdate = true;
+      });
+      hitters.push((ray) => {
+        // anywhere near it counts (aiming between two bars must still play)
+        if (ray.ray.distanceSqToPoint(centre) > (0.62 * K) ** 2 || now - lastTap < 0.12) return null;
+        if (now - lastTap > 4) step = 0; // a long pause starts the tune again
+        lastTap = now;
+        const i = TUNE[step];
+        hit[i] = now;
+        step = (step + 1) % TUNE.length;
+        return 'xylo' + i + (step === 0 ? '!' : ''); // '!' after the tune's last note
+      });
+      out.xylophone = { grp, bars };
     }
   }
   if (kinds.includes('volcano')) {

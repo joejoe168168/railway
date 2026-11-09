@@ -514,6 +514,7 @@ function beginMatch({ mode, level, players, title, roundLabel, campaign = null, 
   const solo = players.length === 1;
   for (const p of players) {
     p.board = new Board(level, { color: p.color, skin: p.skin });
+    p.board.onPop = sfx.firework; // a night win's fireworks
     p.board.showCross = save.settings.preview;
     p.board.setChoices([]);
     buildPanel(p, { solo, compact: !solo });
@@ -1563,6 +1564,12 @@ function endDrag(e) {
 canvas.addEventListener('pointercancel', endDrag);
 const POKE_WAIT = { moon: 2400, plane: 1600, heli: 1400, volcano: 2200 };
 const POKE_SFX = { duck: sfx.quack, toyBlocks: sfx.clatter, moon: sfx.twinkle, plane: sfx.zoom, heli: sfx.wokka, volcano: sfx.rumble, truck: sfx.dump, jack: sfx.jack };
+// the Toy Town xylophone: each tap plays the next note of a tune ("xylo4", "xylo0!" after its last note)
+function xylophone(hit) {
+  sfx.note(parseInt(hit.slice(4), 10));
+  noteEvent('poke', { kind: 'xylo' });
+  if (hit.endsWith('!')) noteEvent('poke', { kind: 'twinkle' });
+}
 canvas.addEventListener('pointerup', (e) => {
   const drag = endDrag(e);
   if (!drag || !game || drag.placed) return;
@@ -1572,6 +1579,7 @@ canvas.addEventListener('pointerup', (e) => {
   // tap a toy in Toy Town (it hops and squeaks), a butterfly, a duck or a penguin
   if (gapAt(cellAt(v, e.clientX, e.clientY)) < 0) {
     const toy = v.board.poke(...ndcIn(v, e.clientX, e.clientY));
+    if (toy?.startsWith('xylo')) { xylophone(toy); return; }
     if (toy) {
       (POKE_SFX[toy] || sfx.boing)();
       // the moon and the toy planes are up where pop-ups go: let them finish before a sticker pop-up covers them

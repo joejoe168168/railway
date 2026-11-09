@@ -201,6 +201,14 @@ Screenshots taken with headless Chromium (Playwright) at 390×844, 844×390 and 
 - Medium (390×844): level 1 362 → 255 draw calls, level 10 (night) 354 → 246, Toy Town 121 458 → 349, 126 496 → 387, 130 485 → 377. High (desktop) Toy Town 126: 632. Garage close-ups and levels look the same.
 - New test: on Medium, level 1 stays ≤ 300 draw calls, Toy Town 126 ≤ 440, and the train is ≤ 40 meshes (36 tests).
 
+### Round 29
+- First committed Round 28's work (it had been left uncommitted; all 36 tests passed) and merged nothing from origin/main (already in).
+- Wins: a daytime win now brings a rainbow (one mesh, seven bands baked into vertex colours) arching up beyond the far edge of the board while the confetti falls; it fades after ~7 s. First try it reached up behind the top bar and its feet hung in mid-air above the board; it now stands with its feet behind the island and shrinks until its top clears the top of the view. A landscape phone or a desktop has no sky above the board, so there it doesn't appear. A night win sets off five fireworks from behind the board: a rising trail of sparks, then a burst of one colour, with a thump and crackle (they share the confetti stars' instanced mesh, whose pool went 160 → 320). First try they burst too low and small.
+- Toy Town: a toy xylophone (wooden frame, six coloured bars, a pair of mallets) on an empty bit of floor clear of track, scenery and the jack-in-the-boxes, on 6 of the 10 levels. The bars are ~6 px apart on a phone, too small to aim at, so every tap anywhere near it plays the next note of Twinkle, Twinkle, Little Star and lights that bar up; a long pause starts the tune again. (The test first tapped right between two bars and missed, so the whole instrument is a round tap area.) Two draw calls; Toy Town 126 on medium 388.
+- Content: stickers 🎶 Ding dong! (tap the xylophone) and secret 🎼 Twinkle, twinkle (play the whole tune) (70). Missions: finish 5 levels without crashing, solve 8 puzzles in one Rush (28); the "play with 3 toys" mission counts the xylophone.
+- New smoke test: the xylophone is on screen and 14 taps play the tune (both stickers, no piece placed); a day win shows the rainbow, a night win fills the sky with fireworks (37 tests).
+- All 37 tests pass; pushed, offline cache bumped to railquest-v17 and deployed with `wrangler deploy` to https://railway.tszwing.net (Rounds 28 and 29 together). Not merged to main.
+
 ## Notes for Joe (roadmap work kept apart from this branch)
 This branch (`overnight-upgrade`) has Phase 1 of the roadmap (sticker book, Rush; PR #7) plus tonight's work. It does **not** have:
 - **Phase 2** on local branch `phase2` (`b56aa21`, not pushed): switches, rivers, cows + whistle, night levels (levels 91–130), boss levels with two trains, engine shed, player cards, drone view, tilt, rumble, break reminder, ghost race, weekly cup, move to a new phone. Unit-tested after merging; the full browser pass was not finished.

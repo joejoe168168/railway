@@ -545,3 +545,43 @@ test('split screen, Super mode: the look-countdown is in each panel, not over th
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('Toy Town xylophone plays Twinkle, Twinkle; a day win brings a rainbow, a night win fireworks', { timeout: 300000 }, async () => {
+  const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
+  const start = async (n) => {
+    await page.goto(BASE + '/?q=medium', { waitUntil: 'load' });
+    await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+    await page.evaluate((n) => { const s = window.__rq.save; s.settings.autoGo = false; s.settings.coach = false; s.settings.unlock = true; window.__rq.timeScale = 3; window.__rq.startSingle({ campaign: n }); }, n);
+    await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 60000 });
+  };
+  // level 121 has a xylophone on screen; 14 taps on it play the whole tune
+  await start(121);
+  const at = await page.evaluate(() => {
+    const B = window.__rq.game.players[0].board, v = window.__rq.views.find((w) => w.player), X = B.critters.xylophone;
+    const p = X.grp.localToWorld(X.grp.position.clone().set(0, 0.2, 0)).project(B.camera);
+    return [v.rect.x + ((p.x + 1) / 2) * v.rect.w, v.rect.y + ((1 - p.y) / 2) * v.rect.h, document.querySelector('.panel').getBoundingClientRect().top];
+  });
+  assert.ok(at[1] > 140 && at[1] < at[2] - 20, 'the xylophone is on screen above the panel');
+  await page.evaluate(() => { window.__rq.timeScale = 1; });
+  for (let k = 0; k < 14; k++) {
+    const t = await page.evaluate(() => window.__rq.game.players[0].board.time);
+    await page.touchscreen.tap(at[0], at[1]);
+    await page.waitForFunction((t) => window.__rq.game.players[0].board.time > t + 0.2, t);
+  }
+  assert.deepEqual(await page.evaluate(() => [!!window.__rq.save.stickers.xylo, !!window.__rq.save.stickers.twinkle, window.__rq.game.players[0].choices.length]), [true, true, 0]);
+  // a day win (level 1): a rainbow; a night win (level 10): fireworks fill the star pool
+  for (const [n, want] of [[1, 'rainbow'], [10, 'fireworks']]) {
+    await start(n);
+    await page.evaluate(() => { const g = window.__rq.game; for (const c of g.level.solution) window.__rq.action(g.players[0], c); window.__rq.action(g.players[0], 'GO'); });
+    await page.waitForFunction(() => window.__rq.game.players[0].state === 'won', null, { timeout: 120000 });
+    const t0 = await page.evaluate(() => window.__rq.game.players[0].board.time);
+    const seen = await page.waitForFunction(([t0, want]) => {
+      const b = window.__rq.game.players[0].board;
+      if (want === 'rainbow' ? b.rainbowMesh && b.rainbowMesh.material.opacity > 0.3 : (b.pools?.stars.length || 0) > 60) return true;
+      return b.time > t0 + 4 ? 'timeout' : false;
+    }, [t0, want], { timeout: 90000 }).then((h) => h.jsonValue());
+    assert.equal(seen, true, `${want} after a win on level ${n}`);
+  }
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

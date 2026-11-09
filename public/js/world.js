@@ -26,7 +26,7 @@ export const THEMES = {
   reef:   { sky: ['#0f6fae', '#8ee6ee'], skyLow: '#0a3f73', ground: ['#f2dfb0', '#ecd6a2'], rim: ['#e3cb93', '#dbc28a'], dirt: '#a8865a', rock: '#5d7380', fog: '#6cc8dc', sun: '#d8fbff', sunI: 2.1, hemi: ['#c4f6ff', '#2a6a7a'], hemiI: 1.3, cloud: '#ffffff', hill: ['#6f8fa0', '#f0dca8'], water: 'goo', noClouds: true, noIslands: true, extras: 'reef' },
   space:  { sky: ['#2a1f66', '#5b4aa8'], skyLow: '#0d0b2e', ground: ['#d6d0e6', '#ccc5de'], rim: ['#ada3c8', '#a59bc0'], dirt: '#5b4f80', rock: '#4a4068', fog: '#2b2266', sun: '#fff4e8', sunI: 2.5, hemi: ['#d4ccff', '#3a2a5a'], hemiI: 1.05, cloud: '#ffffff', stars: 1, hill: ['#8a7fb0', '#dcd5ee'], water: 'goo', noClouds: true, noIslands: true, extras: 'space' },
   garden: { critters: ['butterflies', 'balloons'], sky: ['#7cc4ee', '#fff0f4'], ground: ['#a6d97c', '#9bd172'], rim: ['#8cc466', '#84bb5f'], dirt: '#8a5a44', rock: '#7a7068', fog: '#ffe9f1', sun: '#fff0e6', sunI: 2.5, hemi: ['#fff0f6', '#5d7d3c'], hemiI: 1.12, cloud: '#ffffff', hill: ['#6aa84a', '#8fcf63'], islandTree: '#ffb7d5', extras: 'garden' },
-  toy:    { drift: 'soap', critters: ['toyPlanes', 'jackBox'], sky: ['#8fd3ff', '#fff4d6'], ground: ['#cdeccf', '#bfe5c2'], rim: ['#ffe7ad', '#ffe09a'], dirt: '#e58b6a', rock: '#9c89b8', fog: '#fff1e0', sun: '#fff6e8', sunI: 2.6, hemi: ['#fffaf0', '#7a9a8a'], hemiI: 1.15, cloud: '#ffffff', hill: ['#ff8fab', '#ffc2d1'], islandTree: '#5cd17a' },
+  toy:    { drift: 'soap', critters: ['toyPlanes', 'jackBox', 'xylophone'], sky: ['#8fd3ff', '#fff4d6'], ground: ['#cdeccf', '#bfe5c2'], rim: ['#ffe7ad', '#ffe09a'], dirt: '#e58b6a', rock: '#9c89b8', fog: '#fff1e0', sun: '#fff6e8', sunI: 2.6, hemi: ['#fffaf0', '#7a9a8a'], hemiI: 1.15, cloud: '#ffffff', hill: ['#ff8fab', '#ffc2d1'], islandTree: '#5cd17a' },
   candy:  { drift: 'sprinkles', critters: ['butterflies'], sky: ['#ff9fd0', '#fff2fa'], ground: ['#ffe4f1', '#ffd9ec'], rim: ['#ffc2df', '#ffb9da'], dirt: '#8a4b33', rock: '#6b3a28', fog: '#ffe6f3', sun: '#fff0f6', sunI: 2.5, hemi: ['#fff0fa', '#b0688a'], hemiI: 1.15, cloud: '#ffffff', hill: ['#a8653f', '#fff7fb'] },
 };
 
@@ -740,6 +740,7 @@ export class Board {
           this.animators.push((t) => { if (later > 0 && t > later) { this.burstConfetti(gx, gz, 4.5, 70); this.burstStars(gx, 3.5, gz, 24, 1.3); later = -1; } });
           Object.assign(this.mood, { start: 'cheer', goal: 'cheer', driver: 'cheer' });
           for (const b of this.folks.goal) b.userData.jump();
+          if (this.theme.tod === 'night') this.fireworks(); else this.rainbow();
         }
         run.opts.onArrive?.();
       }
@@ -895,7 +896,7 @@ export class Board {
       return im;
     };
     const conf = mk(new THREE.PlaneGeometry(0.24, 0.15), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), 220);
-    const star = mk(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: starTexture(), transparent: true, depthWrite: false }), 160);
+    const star = mk(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: starTexture(), transparent: true, depthWrite: false }), 320); // room for a night win's fireworks
     this.pools = { conf, star, confs: [], stars: [] };
     return this.pools;
   }
@@ -912,6 +913,68 @@ export class Board {
         rot: new THREE.Euler(Math.random() * 6, Math.random() * 6, Math.random() * 6), spin: new THREE.Vector3(Math.random() * 10, Math.random() * 10, Math.random() * 10),
       });
     }
+  }
+
+  /** Night wins: rockets whoosh up behind the board, leaving sparks, and burst into stars of one colour. */
+  fireworks(n = 5) {
+    const P = this.fxPools();
+    const ext = this.trackExtent, cols = ['#ff5d5d', '#ffd23f', '#5fd3ff', '#6bd36b', '#c57bff', '#ff8cc6'];
+    const per = Math.max(16, Math.round(50 * this.q.particles));
+    for (let i = 0; i < n; i++) {
+      const at = this.time + 0.25 + i * 0.5 + Math.random() * 0.2, x = (Math.random() - 0.5) * ext.x * 1.5, z = -ext.z * (0.1 + Math.random() * 0.7);
+      const top = 7.5 + Math.random() * 3, color = new THREE.Color(cols[(i + Math.floor(Math.random() * 6)) % cols.length]);
+      let done = false;
+      this.animators.push((t) => {
+        if (done || t < at) return;
+        const k = (t - at) / 0.75;
+        if (k < 1) { // rising: a little trail of golden sparks
+          if (P.stars.length < P.star.instanceMatrix.count) P.stars.push({ life: 0, max: 0.3, size: 0.16, color: new THREE.Color('#ffe2a0'), pos: new THREE.Vector3(x, 0.4 + Math.sin(k * Math.PI / 2) * top, z), vel: new THREE.Vector3((Math.random() - 0.5) * 0.3, -0.6, (Math.random() - 0.5) * 0.3) });
+          return;
+        }
+        done = true;
+        this.onPop?.(); // main.js plays the bang
+        for (let j = 0; j < per && P.stars.length < P.star.instanceMatrix.count; j++) {
+          const u = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2, s = Math.sqrt(1 - u * u), v = 3.6 + Math.random() * 0.9;
+          P.stars.push({ life: 0, max: 1.2 + Math.random() * 0.6, size: 0.6 + Math.random() * 0.3, color, pos: new THREE.Vector3(x, 0.4 + top, z), vel: new THREE.Vector3(Math.cos(a) * s * v, u * v + 0.8, Math.sin(a) * s * v) });
+        }
+      });
+    }
+  }
+
+  /** Day wins: a rainbow arches up beyond the far edge of the board, stays a few seconds and fades. */
+  rainbow() {
+    if (this.rainbowMesh) return;
+    const ext = this.trackExtent, R = Math.max(ext.x, 5) * 1.0, bands = ['#ff4b4b', '#ff9a2e', '#ffe14a', '#5fd36b', '#4aa8ff', '#6a5cff', '#b06cff'];
+    const g = new THREE.RingGeometry(R * 0.78, R, 48, bands.length, 0, Math.PI).toNonIndexed();
+    const p = g.attributes.position, col = new Float32Array(p.count * 3), c = new THREE.Color();
+    for (let i = 0; i < p.count; i += 3) {
+      const r = (Math.hypot(p.getX(i), p.getY(i)) + Math.hypot(p.getX(i + 1), p.getY(i + 1)) + Math.hypot(p.getX(i + 2), p.getY(i + 2))) / 3;
+      c.set(bands[Math.min(bands.length - 1, Math.floor(((R - r) / (R * 0.22)) * bands.length))]); // red on the outside
+      for (let j = 0; j < 3; j++) c.toArray(col, (i + j) * 3);
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const m = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, fog: false });
+    const mesh = new THREE.Mesh(g, m);
+    mesh.position.set(0, -5.5, -ext.z - 3); // its feet go down behind the island, which hides them
+    mesh.rotation.x = -0.35; // leaning back a little towards the steep camera
+    this.root.add(mesh);
+    // shrink it until its top is clear of the top of the view (the top bar); no room at all (a landscape phone): no rainbow
+    // (the top bar is a smaller share of a tall portrait view than of a short landscape one)
+    const top = new THREE.Vector3(), clear = this.camera.aspect < 1 ? 0.8 : 0.55;
+    for (let i = 0; ; i++) {
+      mesh.updateMatrixWorld(true);
+      if (mesh.localToWorld(top.set(0, R, 0)).project(this.camera).y < clear) break;
+      if (i === 6) { this.root.remove(mesh); g.dispose(); m.dispose(); return; }
+      mesh.scale.multiplyScalar(0.85);
+    }
+    this.rainbowMesh = mesh;
+    const t0 = this.time;
+    this.animators.push((t) => {
+      if (!this.rainbowMesh) return;
+      const k = t - t0;
+      m.opacity = 0.7 * Math.min(1, k / 0.9) * (k > 6 ? Math.max(0, 1 - (k - 6) / 1.5) : 1);
+      if (k > 7.5) { this.root.remove(mesh); g.dispose(); m.dispose(); this.rainbowMesh = null; }
+    });
   }
 
   /** Golden twinkling stars that fly up and out (a win, a placed piece). */
@@ -1275,7 +1338,7 @@ function mulberry(a) {
 }
 
 // Toy Town toys you can tap (their model is a wrapper with one inner part, see scenery2.js `bigger`)
-const NIGHT_CRITTERS = new Set(['volcano', 'truck', 'jackBox']); // toys don't sleep
+const NIGHT_CRITTERS = new Set(['volcano', 'truck', 'jackBox', 'xylophone']); // toys don't sleep
 const POKEABLE = new Set(['teddy', 'spinTop', 'balloon', 'toyBlocks']);
 
 /**

@@ -81,6 +81,10 @@ export const sfx = {
   // a dump truck tipping its load: beep beep, then a rattle of rocks
   dump: () => { for (const at of [0, 0.3]) tone(1050, 0.16, { type: 'square', vol: 0.06, at }); for (let i = 0; i < 6; i++) noise(0.09, { vol: 0.2, freq: 900 - i * 90, q: 2, at: 0.7 + i * 0.06 }); },
   // a jack-in-the-box: a few music-box notes, then POP! and a boing
+  // the Toy Town xylophone: C D E F G A, a bright wooden plink with a little overtone
+  note: (i) => { const f = [523.25, 587.33, 659.25, 698.46, 783.99, 880][i] || 523.25; tone(f, 0.5, { type: 'sine', vol: 0.2, attack: 0.002 }); tone(f * 4, 0.12, { type: 'sine', vol: 0.05, attack: 0.002 }); tone(f * 2, 0.25, { type: 'triangle', vol: 0.04, attack: 0.002 }); },
+  // a firework: a soft thump, then a crackle
+  firework: () => { noise(0.35, { vol: 0.35, freq: 220, q: 0.6, type: 'lowpass' }); for (let i = 0; i < 6; i++) noise(0.05, { vol: 0.12, freq: 4000, q: 1, at: 0.15 + i * 0.07 + Math.random() * 0.04 }); },
   jack: () => { [784, 880, 988].forEach((f, i) => tone(f, 0.1, { type: 'triangle', vol: 0.1, at: i * 0.07 })); noise(0.08, { vol: 0.3, freq: 2200, at: 0.22 }); tone(240, 0.35, { type: 'sine', vol: 0.22, slide: 600, at: 0.24 }); },
   error: () => { tone(180, 0.2, { type: 'square', vol: 0.12 }); tone(140, 0.25, { type: 'square', vol: 0.1, at: 0.12 }); },
   chuff: () => noise(0.12, { vol: 0.14, freq: 700, q: 0.6 }),
