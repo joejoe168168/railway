@@ -306,6 +306,40 @@ function edgeRing(extent, blocked) {
   return { along, free, starts, YAW: [-Math.PI / 2, 0, Math.PI / 2, Math.PI] };
 }
 
+function turtleGeometry() {
+  // a sea turtle facing -z: a domed shell with darker plates, a pale belly, head and four flippers
+  const shell = '#3f8f5a', plate = '#2e6e45', skin = '#9ccf7a';
+  const fl = (x, z, ang) => [new THREE.SphereGeometry(0.2, 8, 6).rotateY(ang), skin, x, -0.04, z, 1.5, 0.22, 0.55];
+  return painted([
+    [new THREE.SphereGeometry(0.5, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), shell, 0, 0, 0, 1, 0.55, 1.2],
+    ...[[0, 0.28, -0.12], [0, 0.28, 0.2], [-0.24, 0.2, 0.04], [0.24, 0.2, 0.04]].map(([x, y, z]) => [new THREE.SphereGeometry(0.13, 8, 5), plate, x, y, z, 1, 0.35, 1.1]),
+    [new THREE.CylinderGeometry(0.5, 0.5, 0.06, 14), '#f2e6b8', 0, -0.02, 0, 1, 1, 1.2],                 // belly
+    [new THREE.SphereGeometry(0.16, 10, 8), skin, 0, 0.04, -0.68, 1, 0.9, 1.2],                         // head
+    [new THREE.SphereGeometry(0.03, 6, 4), '#1d1d1d', 0.08, 0.1, -0.78],
+    [new THREE.SphereGeometry(0.03, 6, 4), '#1d1d1d', -0.08, 0.1, -0.78],
+    fl(-0.55, -0.3, 0.5), fl(0.55, -0.3, -0.5),                                                       // front flippers
+    fl(-0.38, 0.45, -0.4), fl(0.38, 0.45, 0.4),                                                       // back flippers
+  ]);
+}
+
+function goatGeometry() {
+  // a little white mountain goat facing -z: woolly body, dark legs and hooves, curled horns, a beard
+  const wool = '#f4f1ea', dark = '#4a4040', horn = '#b8a88a';
+  const leg = (x, z) => [new THREE.CylinderGeometry(0.05, 0.045, 0.34, 6), dark, x, 0.17, z];
+  return painted([
+    [new THREE.SphereGeometry(0.3, 12, 8), wool, 0, 0.5, 0.02, 0.85, 0.8, 1.35],                       // body
+    [new THREE.SphereGeometry(0.16, 10, 8), wool, 0, 0.74, -0.42, 0.9, 1, 1.15],                       // head
+    [new THREE.SphereGeometry(0.07, 8, 6), '#ddd6c8', 0, 0.68, -0.56],                                  // muzzle
+    [new THREE.ConeGeometry(0.05, 0.14, 6).rotateX(Math.PI), wool, 0, 0.55, -0.5],                      // beard
+    [new THREE.TorusGeometry(0.07, 0.025, 4, 8, Math.PI * 1.3).rotateY(Math.PI / 2), horn, -0.07, 0.9, -0.38],
+    [new THREE.TorusGeometry(0.07, 0.025, 4, 8, Math.PI * 1.3).rotateY(Math.PI / 2), horn, 0.07, 0.9, -0.38],
+    [new THREE.SphereGeometry(0.03, 6, 4), '#1d1d1d', -0.08, 0.79, -0.53],
+    [new THREE.SphereGeometry(0.03, 6, 4), '#1d1d1d', 0.08, 0.79, -0.53],
+    [new THREE.SphereGeometry(0.06, 6, 4), wool, 0, 0.6, 0.42],                                         // tail
+    leg(-0.13, -0.24), leg(0.13, -0.24), leg(-0.13, 0.26), leg(0.13, 0.26),
+  ]);
+}
+
 const dummy = new THREE.Object3D();
 const euler = new THREE.Euler(0, 0, 0, 'YXZ');
 
@@ -871,6 +905,80 @@ export function critters(kinds, root, rnd, extent, Q, { birdColor = '#3d3a4a', p
       return 'ufo';
     });
     out.ufo = ufo;
+  }
+
+  if (kinds.includes('turtle')) {
+    // a sea turtle swimming slow loops in the far water beyond the reef; tap it and it does a somersault
+    const im = new THREE.InstancedMesh(turtleGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true }), 1);
+    im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    im.frustumCulled = false;
+    root.add(im);
+    const tu = { pos: new THREE.Vector3(), flip: -99, ph: rnd() * 6.3 }, Rx = extent.x * 0.8, cz = -extent.z - 5, K = 2;
+    const eu = new THREE.Euler(0, 0, 0, 'YXZ');
+    let now = 0;
+    anims.push((t) => {
+      now = t;
+      const a = t * 0.09 + tu.ph, k = (t - tu.flip) / 1.4, flipping = k >= 0 && k < 1;
+      tu.pos.set(Math.sin(a) * Rx, 3.2 + Math.sin(t * 0.6) * 0.35 + (flipping ? Math.sin(k * Math.PI) * 0.8 : 0), cz + Math.cos(a) * 1.8);
+      const vx = Math.cos(a) * Rx, vz = -Math.sin(a) * 1.8;
+      // nose along its path, rolling gently as it paddles; a full head-over-heels turn when tapped
+      eu.set((flipping ? -k * Math.PI * 2 : 0) + 0.15, Math.atan2(-vx, -vz), Math.sin(t * 1.6) * 0.12);
+      dummy.position.copy(tu.pos);
+      dummy.quaternion.setFromEuler(eu);
+      dummy.scale.set(K, K * (1 + Math.sin(t * 3.2) * 0.04), K);
+      dummy.updateMatrix();
+      im.setMatrixAt(0, dummy.matrix);
+      im.instanceMatrix.needsUpdate = true;
+    });
+    hitters.push((ray) => {
+      if (ray.ray.distanceSqToPoint(tu.pos) > 1.9 * 1.9 || now - tu.flip < 1.5) return null;
+      tu.flip = now;
+      return 'turtle';
+    });
+    out.turtle = tu;
+  }
+
+  if (kinds.includes('goat')) {
+    // a mountain goat bounding round the edge of the island, turning back before any track; tap it and it leaps
+    const ring = edgeRing(extent, blocked);
+    const im = new THREE.InstancedMesh(goatGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true }), 1);
+    im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    im.frustumCulled = false;
+    im.castShadow = true;
+    im.count = ring.starts.length ? 1 : 0;
+    root.add(im);
+    out.goat = im;
+    const g = { u: ring.starts[Math.floor(rnd() * ring.starts.length)] ?? 0, dir: rnd() < 0.5 ? 1 : -1, leap: -99, ph: rnd() * 6.3 };
+    const eu = new THREE.Euler(0, 0, 0, 'YXZ');
+    let now = 0, last = 0;
+    anims.push((t) => {
+      if (!im.count) return;
+      const dt = Math.min(0.1, Math.max(0, t - last));
+      last = now = t;
+      const k = t - g.leap, leaping = k >= 0 && k < 1.2;
+      // bounds along for a while, then stops to look about
+      const resting = !leaping && Math.sin(t * 0.3 + g.ph) > 0.6;
+      const next = g.u + g.dir * dt * (resting ? 0 : leaping ? 1.8 : 0.8);
+      if (ring.free(next)) g.u = next; else g.dir = -g.dir;
+      const [x, z, side] = ring.along(g.u);
+      const bound = resting ? 0 : Math.abs(Math.sin(t * 6 + g.ph)) * 0.18;
+      dummy.position.set(x, bound + (leaping ? Math.sin((k / 1.2) * Math.PI) * 1.3 : 0), z);
+      eu.set(leaping ? -Math.sin((k / 1.2) * Math.PI * 2) * 0.4 : resting ? 0 : -bound * 0.8, ring.YAW[side] + (g.dir < 0 ? Math.PI : 0) + (resting ? Math.sin(t * 1.5) * 0.6 : 0), 0);
+      dummy.quaternion.setFromEuler(eu);
+      dummy.scale.setScalar(2);
+      dummy.updateMatrix();
+      im.setMatrixAt(0, dummy.matrix);
+      im.instanceMatrix.needsUpdate = true;
+    });
+    const at = new THREE.Vector3();
+    hitters.push((ray) => {
+      if (!im.count) return null;
+      im.getMatrixAt(0, dummy.matrix);
+      at.setFromMatrixPosition(dummy.matrix).y += 1;
+      if (ray.ray.distanceSqToPoint(at) > 1.4 * 1.4 || now - g.leap < 1.3) return null;
+      g.leap = now;
+      return 'goat';
+    });
   }
 
   if (kinds.includes('volcano')) {

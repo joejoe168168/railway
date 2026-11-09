@@ -627,3 +627,43 @@ test('Candy Land gingerbread man keeps off the track and jumps when tapped; the 
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('Misty Mountains goat keeps off the track and leaps when tapped; the Coral Reef turtle somersaults', { timeout: 240000 }, async () => {
+  const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
+  for (const [n, kind] of [[71, 'goat'], [91, 'turtle']]) {
+    await page.goto(BASE + '/?q=medium', { waitUntil: 'load' });
+    await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+    await page.evaluate((n) => { const s = window.__rq.save; s.settings.autoGo = false; s.settings.coach = false; s.settings.unlock = true; window.__rq.timeScale = 3; window.__rq.startSingle({ campaign: n }); }, n);
+    await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 2, null, { timeout: 60000 });
+    if (kind === 'goat') {
+      const worst = await page.evaluate(async () => {
+        const B = window.__rq.views.find((v) => v.player).board, L = B.level, im = B.critters.goat, M = im.matrix.clone(), P = B.camera.position.clone(), c = P.clone();
+        let w = 99;
+        for (let k = 0; k < 10; k++) {
+          await new Promise((r) => setTimeout(r, 250));
+          if (!im.count) return -1;
+          im.getMatrixAt(0, M); P.setFromMatrixPosition(M);
+          for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) if (L.tiles[y][x]) { B.cellPos(x, y, c); w = Math.min(w, Math.hypot(c.x - P.x, c.z - P.z)); }
+        }
+        return w;
+      });
+      assert.ok(worst > 1.2, `the goat keeps off the track (closest ${worst.toFixed(2)})`);
+    }
+    await page.evaluate(() => { window.__rq.timeScale = 0; });
+    const spot = await page.evaluate((kind) => {
+      const B = window.__rq.views.find((v) => v.player).board, v = window.__rq.views.find((w) => w.player), C = B.critters;
+      let p;
+      if (kind === 'turtle') p = C.turtle.pos.clone();
+      else { const M = C.goat.matrix.clone(); C.goat.getMatrixAt(0, M); p = B.camera.position.clone().setFromMatrixPosition(M).setY(1); }
+      const q = B.root.localToWorld(p).project(B.camera);
+      return [v.rect.x + ((q.x + 1) / 2) * v.rect.w, v.rect.y + ((1 - q.y) / 2) * v.rect.h, document.querySelector('.panel').getBoundingClientRect().top];
+    }, kind);
+    assert.ok(spot[0] > 10 && spot[0] < 380 && spot[1] > 90 && spot[1] < spot[2] - 15, `the ${kind} is on screen`);
+    await page.evaluate(() => { window.__rq.timeScale = 1; });
+    await page.touchscreen.tap(spot[0], spot[1]);
+    await page.waitForFunction((k) => !!window.__rq.save.stickers[k], kind, { timeout: 30000 });
+    assert.equal(await page.evaluate(() => window.__rq.game.players[0].choices.length), 0, 'no piece was placed');
+  }
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

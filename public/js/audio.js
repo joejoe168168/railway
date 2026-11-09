@@ -89,6 +89,10 @@ export const sfx = {
   giggle: () => [880, 988, 1175, 988, 1319].forEach((f, i) => tone(f, 0.08, { type: 'square', vol: 0.05, at: i * 0.07, slide: 60 })),
   // the flying saucer's tractor beam: a wobbly rising hum, then a whoosh as it zips off
   beam: () => { tone(220, 1.5, { type: 'sine', vol: 0.12, slide: 660 }); tone(330, 1.5, { type: 'triangle', vol: 0.05, slide: 990 }); noise(0.6, { vol: 0.1, freq: 2500, q: 1.5, at: 1.6 }); },
+  // the mountain goat: a wobbly "meh-eh-eh"
+  bleat: () => { for (let i = 0; i < 4; i++) tone(420 - i * 12, 0.09, { type: 'sawtooth', vol: 0.06, at: i * 0.085, slide: i % 2 ? 40 : -40 }); },
+  // the sea turtle's somersault: a string of bubbly blubs
+  blub: () => { for (let i = 0; i < 5; i++) tone(300 + i * 90, 0.07, { type: 'sine', vol: 0.12, at: i * 0.09, slide: 260 }); },
   jack: () => { [784, 880, 988].forEach((f, i) => tone(f, 0.1, { type: 'triangle', vol: 0.1, at: i * 0.07 })); noise(0.08, { vol: 0.3, freq: 2200, at: 0.22 }); tone(240, 0.35, { type: 'sine', vol: 0.22, slide: 600, at: 0.24 }); },
   error: () => { tone(180, 0.2, { type: 'square', vol: 0.12 }); tone(140, 0.25, { type: 'square', vol: 0.1, at: 0.12 }); },
   chuff: () => noise(0.12, { vol: 0.14, freq: 700, q: 0.6 }),

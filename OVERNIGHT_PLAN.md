@@ -218,6 +218,14 @@ Screenshots taken with headless Chromium (Playwright) at 390×844, 844×390 and 
 - New smoke test: the gingerbread man never comes within a cell of the track and jumps when tapped; the saucer is on screen and beams when tapped (stickers, no piece placed) (38 tests).
 - All 38 tests pass; pushed, offline cache railquest-v18, deployed with `wrangler deploy` to https://railway.tszwing.net. Not merged to main.
 
+### Round 31
+- origin/main had nothing new.
+- Coral Reef: a sea turtle (domed shell with darker plates, pale belly, head, four flippers) swims slow loops in the open water beyond the reef, rolling gently as it paddles. Tap it: a string of bubbly blubs and a head-over-heels somersault. One draw call; level 91 on medium 345.
+- Misty Mountains: a little white mountain goat (woolly body, curled horns, a beard, dark legs) bounds round the edge of the island on the shared `edgeRing()`, turning back before any track, gap or station, and now and then stops to look about. Tap it: a wobbly bleat and a big leap. One draw call; level 71 on medium 273.
+- Content: stickers 🐢 Turtle twirl and 🐐 Mountain goat (74). New mission: tap 5 things that move on the boards (29); the "tap 3 animals" mission counts goats and turtles.
+- New smoke test: the goat never comes within a cell of the track and leaps when tapped; the turtle is on screen and somersaults (stickers, no piece placed) (39 tests).
+- All 39 tests pass; pushed, offline cache railquest-v19, deployed with `wrangler deploy` to https://railway.tszwing.net. Not merged to main.
+
 ## Notes for Joe (roadmap work kept apart from this branch)
 This branch (`overnight-upgrade`) has Phase 1 of the roadmap (sticker book, Rush; PR #7) plus tonight's work. It does **not** have:
 - **Phase 2** on local branch `phase2` (`b56aa21`, not pushed): switches, rivers, cows + whistle, night levels (levels 91–130), boss levels with two trains, engine shed, player cards, drone view, tilt, rumble, break reminder, ghost race, weekly cup, move to a new phone. Unit-tested after merging; the full browser pass was not finished.
