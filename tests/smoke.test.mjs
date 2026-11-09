@@ -515,6 +515,23 @@ test('Toy Town: a jack-in-the-box pops open when tapped (also at night); How to 
   await ctx.close();
 });
 
+test('phone performance: draw calls on Medium stay well inside the budget (the train and passengers are merged)', { timeout: 150000 }, async () => {
+  const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
+  const calls = {};
+  for (const [n, limit] of [[1, 300], [126, 440]]) {
+    await page.goto(BASE + '/?q=medium', { waitUntil: 'load' });
+    await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+    await page.evaluate((n) => { window.__rq.save.settings.autoGo = false; window.__rq.save.settings.coach = false; window.__rq.save.settings.unlock = true; window.__rq.startSingle({ campaign: n }); }, n);
+    await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 2, null, { timeout: 60000 });
+    calls[n] = await page.evaluate(() => window.__rq.renderInfo.calls);
+    assert.ok(calls[n] <= limit, `level ${n}: ${calls[n]} draw calls (limit ${limit})`);
+    const train = await page.evaluate(() => { let k = 0; window.__rq.game.players[0].board.train.group.traverseVisible((o) => { if (o.isMesh && o.layers.isEnabled(0) && !o.userData.isOutline) k++; }); return k; });
+    assert.ok(train <= 40, `the train is ${train} meshes`);
+  }
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('split screen, Super mode: the look-countdown is in each panel, not over the boards', { timeout: 180000 }, async () => {
   const { ctx, page, errors } = await open({ width: 320, height: 568 }, true);
   await page.evaluate(() => { window.__rq.timeScale = 4; window.__rq.save.settings.superSec = 5; window.__rq.save.settings.coach = false; window.__rq.startLocal(2); });

@@ -5,7 +5,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { DX, DY, opp, turn, simulate } from './level.js';
 import { CELL, M, mat, tileSampler, trackGeoms, trackPiece, bufferStop, makeScenery, station, makeTrain, textSprite, tunnelHill, tunnelPortal } from './models.js';
-import { fxTime, skyDome, waterMaterial, addOutlines, bean, starTexture, miniIsland, puffyCloud } from './fx.js';
+import { fxTime, skyDome, waterMaterial, addOutlines, bean, starTexture, miniIsland, puffyCloud, mergeParts, HIDDEN_LAYER } from './fx.js';
 import { quality } from './quality.js';
 import { worldExtras, extraAnimator, drift } from './scenery2.js';
 import { critters } from './critters.js';
@@ -255,7 +255,7 @@ export class Board {
       // the canopy covers the middle of the platform, so people stand at the open ends
       const spots = [-1.62, 1.62, -1.08, 1.08];
       for (let k = 0; k < n; k++) {
-        const b = bean(rnd(), { scale: 1.35 });
+        const b = bean(rnd(), { scale: 1.35, merge: true });
         b.position.set(0.95 + (rnd() - 0.5) * 0.12, 0.28, spots[k] + (rnd() - 0.5) * 0.1);
         b.rotation.y = -Math.PI / 2 + (rnd() - 0.5) * 0.5;
         if (Q.outlines) addOutlines(b, { minSize: 0.2 });
@@ -299,7 +299,7 @@ export class Board {
       if (obj.userData.bob) { const k = obj.userData.bob; this.animators.push((t) => { obj.position.y = Math.abs(Math.sin(t * 2.2 * k + s.y)) * 0.05; obj.rotation.y = s.rot + Math.sin(t * 0.4 * k) * 0.6; }); }
       // a glow only changes its (shared) material, so a glowing crystal can still be merged
       const moves = obj.userData.sway || obj.userData.spin || obj.userData.bob || (extra && !obj.userData.glow);
-      if (POKEABLE.has(s.kind) && !moves) { mergePainted(obj.children[0]); mergeStill([obj.children[0]], obj.children[0]); } // a tappable toy hops as one piece
+      if (POKEABLE.has(s.kind) && !moves) { mergeParts(obj.children[0]); mergeStill([obj.children[0]], obj.children[0]); } // a tappable toy hops as one piece
       else if (!moves) still.push(obj); // a pond's water is skipped by the merge and stays its own mesh
       // sways or bobs as one piece, or a pond (its water stays its own mesh): merge inside it
       else if (!obj.userData.spin && !extra) mergeStill([obj], obj);
@@ -1283,44 +1283,6 @@ const POKEABLE = new Set(['teddy', 'spinTop', 'balloon', 'toyBlocks']);
  * mesh per material (or, with parent = the object itself, the parts of something that moves as one). The originals stay in place but on a layer no camera renders, so any
  * non-mesh children (sprites) keep working. Textured, transparent and shader materials are kept.
  */
-const HIDDEN_LAYER = 31;
-/**
- * Merge a little toy's plain painted parts into one mesh, with each part's colour baked into the
- * vertices: a block tower of four colours is one draw call, not four. Lit, textured or see-through
- * parts are left for mergeStill.
- */
-const paintedMats = new Map();
-function mergePainted(parent) {
-  parent.updateMatrixWorld(true);
-  const inv = new THREE.Matrix4().copy(parent.matrixWorld).invert(), local = new THREE.Matrix4();
-  const groups = new Map();
-  parent.traverse((o) => {
-    const m = o.material;
-    if (!o.isMesh || o.isInstancedMesh || !o.visible || Array.isArray(m) || !m.isMeshStandardMaterial) return;
-    if (m.map || m.transparent || m.vertexColors || m.side !== THREE.FrontSide || m.emissive.getHex() !== 0) return;
-    const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
-    for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
-    if (!g.attributes.normal) g.computeVertexNormals();
-    g.applyMatrix4(local.multiplyMatrices(inv, o.matrixWorld));
-    const n = g.attributes.position.count, col = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) { col[i * 3] = m.color.r; col[i * 3 + 1] = m.color.g; col[i * 3 + 2] = m.color.b; }
-    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    const key = `${m.roughness}|${m.metalness}|${m.flatShading}|${o.castShadow}|${o.receiveShadow}`;
-    if (!groups.has(key)) groups.set(key, { m, cast: o.castShadow, receive: o.receiveShadow, list: [] });
-    groups.get(key).list.push(g);
-    o.layers.set(HIDDEN_LAYER);
-    o.userData.painted = true;
-  });
-  for (const [key, { m, cast, receive, list }] of groups) {
-    if (!paintedMats.has(key)) paintedMats.set(key, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: m.roughness, metalness: m.metalness, flatShading: m.flatShading }));
-    const merged = new THREE.Mesh(mergeGeometries(list), paintedMats.get(key));
-    merged.castShadow = cast;
-    merged.receiveShadow = receive;
-    parent.add(merged);
-    for (const g of list) g.dispose();
-  }
-}
-
 function mergeStill(objects, parent, skip = null) {
   if (!objects.length) return;
   const skipped = (o) => { for (let q = o; q; q = q.parent) if (q === skip) return true; return false; };
@@ -1332,7 +1294,7 @@ function mergeStill(objects, parent, skip = null) {
     obj.traverse((o) => {
       const m = o.material;
       if (!o.isMesh || o.isInstancedMesh || !o.visible || Array.isArray(m) || m.map || m.transparent || m.isShaderMaterial || m.vertexColors) return;
-      if ((skip && skipped(o)) || o.userData.painted) return;
+      if ((skip && skipped(o)) || o.userData.painted || !o.layers.isEnabled(0)) return;
       const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
       for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
       if (!g.attributes.normal) g.computeVertexNormals();

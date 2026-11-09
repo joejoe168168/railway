@@ -195,6 +195,12 @@ Screenshots taken with headless Chromium (Playwright) at 390×844, 844×390 and 
 - Content: sticker 🎁 Surprise! (68); the "play with 3 toys" mission counts jack-in-the-boxes.
 - Test: a jack-in-the-box is on screen by day and at night and pops when tapped (sticker, no piece placed); How to play shows the real sticker count (35 tests).
 
+### Round 28
+- origin/main had nothing new.
+- Performance: Toy Town had reached 496 draw calls on Medium (budget ~500), so before adding anything I broke the count down by object. The scenery was not the problem: the player's train alone was 139 draw calls on every level of every world (dozens of little parts, each with its own material instance and, on Medium and High, its own outline), and each waiting passenger ~12. Now each car's still parts are merged into a few meshes with their colours baked into the vertices (glowing windows and lamps merged by colour and glow, so night mode still lights them); wheels, coupling rods, the blinking eyes, the Toy Train's key and the driver stay separate, each merged within itself. Passengers: body, hat and cheeks in one mesh, eyes in another, arms on their own. Merged meshes get one dark ink outline. The outline pass now skips parts hidden by a merge, and the scenery merge skips them too.
+- Medium (390×844): level 1 362 → 255 draw calls, level 10 (night) 354 → 246, Toy Town 121 458 → 349, 126 496 → 387, 130 485 → 377. High (desktop) Toy Town 126: 632. Garage close-ups and levels look the same.
+- New test: on Medium, level 1 stays ≤ 300 draw calls, Toy Town 126 ≤ 440, and the train is ≤ 40 meshes (36 tests).
+
 ## Notes for Joe (roadmap work kept apart from this branch)
 This branch (`overnight-upgrade`) has Phase 1 of the roadmap (sticker book, Rush; PR #7) plus tonight's work. It does **not** have:
 - **Phase 2** on local branch `phase2` (`b56aa21`, not pushed): switches, rivers, cows + whistle, night levels (levels 91–130), boss levels with two trains, engine shed, player cards, drone view, tilt, rumble, break reminder, ghost race, weekly cup, move to a new phone. Unit-tested after merging; the full browser pass was not finished.

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { bean } from './fx.js';
+import { bean, mergeParts } from './fx.js';
 import { EXTRA_SCENERY } from './scenery2.js';
 
 export const CELL = 2;
@@ -809,7 +809,7 @@ export function patternTexture(pattern, color) {
   return t;
 }
 
-export function makeTrain(color, { ghost = false, skin = null, driver = false } = {}) {
+export function makeTrain(color, { ghost = false, skin = null, driver = false, merge = true } = {}) {
   const pattern = skin?.pattern || 'plain';
   if (skin?.color) color = skin.color;
   if (pattern === 'gold') color = '#f2c14e';
@@ -961,6 +961,7 @@ export function makeTrain(color, { ghost = false, skin = null, driver = false } 
         for (const x of [-0.45, 0, 0.45]) part(new THREE.CylinderGeometry(0.03, 0.03, 0.05, 8).rotateX(Math.PI / 2), gold, x, 0, 0, rod);
         return rod;
       });
+      loco.userData.rods = rods;
       const spin = wheels[0].mesh, r = wheels[0].r;
       const place = () => { const th = spin.rotation.y; for (const rod of rods) rod.position.set(c * Math.cos(th), wy + c * Math.sin(th), rod.position.z); };
       rollers.push(place);
@@ -974,7 +975,7 @@ export function makeTrain(color, { ghost = false, skin = null, driver = false } 
   // the driver leans out of the cab window
   let drv = null;
   if (driver && !ghost && engine === 'steam') {
-    drv = bean(0.37, { color: '#ffd8b0', hat: 'driver', scale: 0.78 });
+    drv = bean(0.37, { color: '#ffd8b0', hat: 'driver', scale: 0.78, merge });
     drv.position.set(-0.42, 0.5, 0.27);
     drv.rotation.y = 0.55;
     lb.add(drv);
@@ -1062,6 +1063,15 @@ export function makeTrain(color, { ghost = false, skin = null, driver = false } 
   const group = new THREE.Group();
   group.add(loco, car1, car2);
   if (loco.userData.key) { const key = loco.userData.key; rollers.push(() => { key.rotation.x = wheels[0].mesh.rotation.y * 0.5; }); }
+  // a train was ~140 draw calls, one per little part: merge each car's still parts into a few meshes.
+  // Wheels, coupling rods, the blinking eyes, the wind-up key and the driver move, so they stay apart
+  // (each merged within itself).
+  if (merge && !ghost) {
+    const moving = [...wheels.map((w) => w.mesh), loco.userData.eyes, loco.userData.key, drv, ...(loco.userData.rods || [])].filter(Boolean);
+    for (const o of moving) o.userData.moving = true;
+    for (const part of [loco, car1, car2]) if (part.userData.body) mergeParts(part.userData.body, { skip: (o) => o.userData.moving });
+    for (const o of moving) if (o !== drv) mergeParts(o, { uniform: true });
+  }
   // turn the wheels by a distance rolled (and the rods and wind-up key with them)
   const roll = (d) => { for (const w of wheels) w.mesh.rotation.y -= d / w.r; for (const f of rollers) f(); };
   return { group, parts: [loco, car1, car2], offsets: [0, 1.42, 2.72], wheels, roll, color, driver: drv };

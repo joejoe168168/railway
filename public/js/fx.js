@@ -163,7 +163,8 @@ function hullGeometry(g) {
 
 export function addOutlines(root, { minSize = 0.12 } = {}) {
   const meshes = [];
-  root.traverse((o) => { if (o.isMesh && !o.userData.noOutline && !o.userData.isOutline) meshes.push(o); });
+  // (parts hidden by a merge are skipped: their merged mesh gets the outline)
+  root.traverse((o) => { if (o.isMesh && !o.userData.noOutline && !o.userData.isOutline && o.layers.isEnabled(0)) meshes.push(o); });
   const box = new THREE.Box3(), size = new THREE.Vector3();
   for (const o of meshes) {
     const mt = o.material;
@@ -172,7 +173,8 @@ export function addOutlines(root, { minSize = 0.12 } = {}) {
     o.geometry.computeBoundingBox();
     box.copy(o.geometry.boundingBox).getSize(size);
     if (Math.max(size.x, size.y, size.z) < minSize) continue;
-    const c = mt.map ? new THREE.Color('#3a2f45') : mt.color.clone().multiplyScalar(0.32);
+    // textured or merged (vertex-coloured, many colours in one mesh): one dark ink colour
+    const c = mt.map || mt.vertexColors ? new THREE.Color('#3a2f45') : mt.color.clone().multiplyScalar(0.32);
     c.lerp(new THREE.Color('#2a2040'), 0.35);
     const hull = new THREE.Mesh(hullGeometry(o.geometry), outlineMaterial(c));
     hull.userData.isOutline = true;
@@ -203,7 +205,7 @@ const bm = (c, o = {}) => {
  * A little round passenger: bean body, big shiny eyes, rosy cheeks, stubby arms and a hat.
  * Faces +z. userData.anim(t, mood) makes it idle (breathe, blink, look around), wave or jump.
  */
-export function bean(rnd, { color, hat, scale = 1 } = {}) {
+export function bean(rnd, { color, hat, scale = 1, merge = false } = {}) {
   const g = new THREE.Group();
   const body = new THREE.Group();
   g.add(body);
@@ -271,6 +273,8 @@ export function bean(rnd, { color, hat, scale = 1 } = {}) {
     body.add(crown, brim);
   }
   g.scale.setScalar(scale);
+  // body, hat and face in one mesh, the eyes in another (they blink); the arms wave on their own
+  if (merge) { mergeParts(body, { skip: (o) => o === eyes || arms.includes(o), uniform: true }); mergeParts(eyes, { uniform: true }); }
   const phase = rnd * 10;
   let blinkAt = 1 + rnd * 3, jumpT = -1;
   g.userData.jump = () => { jumpT = 0; };
@@ -387,4 +391,60 @@ export function puffyCloud(color, rnd, detail = 2) {
   const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 1, emissive: color, emissiveIntensity: 0.24 }));
   m.scale.y = 0.62;
   return m;
+}
+
+/** Layer for meshes replaced by a merged copy: never drawn, never hit by taps. */
+export const HIDDEN_LAYER = 31;
+const paintedMats = new Map();
+/**
+ * Merge the still parts of a model into a few meshes, so it costs a few draw calls instead of one per part.
+ * Plain painted parts become one vertex-coloured mesh per kind of surface (with `uniform`, just one);
+ * glowing parts (windows, lamps) are merged by colour and glow, keeping their material so night mode
+ * still lights them. Textured and see-through parts are left alone, and so is any subtree for which
+ * skip(object) is true (wheels, blinking eyes and other moving parts). Merged copies go into `parent`.
+ */
+export function mergeParts(parent, { skip = null, uniform = false } = {}) {
+  parent.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(parent.matrixWorld).invert(), local = new THREE.Matrix4();
+  const painted = new Map(), glowing = new Map();
+  const visit = (o) => {
+    if (o !== parent && skip && skip(o)) return;
+    const m = o.material;
+    if (o.isMesh && !o.isInstancedMesh && o.visible && o.layers.isEnabled(0) && !Array.isArray(m) && m?.isMeshStandardMaterial && !m.map && !m.transparent && !m.vertexColors && m.side === THREE.FrontSide && !o.userData.isOutline) {
+      const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+      for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
+      if (!g.attributes.normal) g.computeVertexNormals();
+      g.applyMatrix4(local.multiplyMatrices(inv, o.matrixWorld));
+      const lit = m.emissive.getHex() !== 0 && m.emissiveIntensity > 0;
+      let key;
+      if (lit) key = `${m.color.getHex()}|${m.emissive.getHex()}|${m.emissiveIntensity}|${m.roughness}|${o.castShadow}`;
+      else {
+        const n = g.attributes.position.count, col = new Float32Array(n * 3);
+        for (let i = 0; i < n; i++) { col[i * 3] = m.color.r; col[i * 3 + 1] = m.color.g; col[i * 3 + 2] = m.color.b; }
+        g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+        key = uniform ? `u|${o.castShadow}` : `${m.roughness}|${m.metalness}|${m.flatShading}|${o.castShadow}|${o.receiveShadow}`;
+      }
+      const groups = lit ? glowing : painted;
+      if (!groups.has(key)) groups.set(key, { m, cast: o.castShadow, receive: o.receiveShadow, list: [] });
+      groups.get(key).list.push(g);
+      o.layers.set(HIDDEN_LAYER);
+      o.userData.painted = true;
+    }
+    for (const c of o.children) visit(c);
+  };
+  visit(parent);
+  for (const [key, { m, cast, receive, list }] of painted) {
+    const mk = uniform ? `u|${m.flatShading}` : key;
+    if (!paintedMats.has(mk)) paintedMats.set(mk, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: uniform ? 0.6 : m.roughness, metalness: uniform ? 0.1 : m.metalness, flatShading: m.flatShading }));
+    const merged = new THREE.Mesh(mergeGeometries(list), paintedMats.get(mk));
+    merged.castShadow = cast; merged.receiveShadow = receive;
+    parent.add(merged);
+    for (const g of list) g.dispose();
+  }
+  for (const { m, cast, receive, list } of glowing.values()) {
+    const merged = new THREE.Mesh(mergeGeometries(list), m);
+    merged.castShadow = cast; merged.receiveShadow = receive;
+    parent.add(merged);
+    for (const g of list) g.dispose();
+  }
 }
