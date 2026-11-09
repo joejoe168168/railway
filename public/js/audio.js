@@ -80,6 +80,8 @@ export const sfx = {
   rumble: () => { noise(1.4, { vol: 0.45, freq: 160, q: 0.5, type: 'lowpass' }); tone(70, 1.2, { type: 'sawtooth', vol: 0.12, slide: -30 }); noise(0.5, { vol: 0.3, freq: 600, q: 0.6, at: 0.15 }); },
   // a dump truck tipping its load: beep beep, then a rattle of rocks
   dump: () => { for (const at of [0, 0.3]) tone(1050, 0.16, { type: 'square', vol: 0.06, at }); for (let i = 0; i < 6; i++) noise(0.09, { vol: 0.2, freq: 900 - i * 90, q: 2, at: 0.7 + i * 0.06 }); },
+  // a jack-in-the-box: a few music-box notes, then POP! and a boing
+  jack: () => { [784, 880, 988].forEach((f, i) => tone(f, 0.1, { type: 'triangle', vol: 0.1, at: i * 0.07 })); noise(0.08, { vol: 0.3, freq: 2200, at: 0.22 }); tone(240, 0.35, { type: 'sine', vol: 0.22, slide: 600, at: 0.24 }); },
   error: () => { tone(180, 0.2, { type: 'square', vol: 0.12 }); tone(140, 0.25, { type: 'square', vol: 0.1, at: 0.12 }); },
   chuff: () => noise(0.12, { vol: 0.14, freq: 700, q: 0.6 }),
   whistle: () => {

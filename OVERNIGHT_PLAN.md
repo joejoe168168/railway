@@ -188,6 +188,13 @@ Screenshots taken with headless Chromium (Playwright) at 390×844, 844×390 and 
 - Content: sticker 🚚 Dump truck (67).
 - Test: the truck never comes within 1.5 of the track while driving, and tips its load when tapped (sticker, no piece placed) (34 tests).
 
+### Round 27
+- origin/main had nothing new.
+- Toy Town: one or two jack-in-the-boxes on empty bits of the floor (clear of track and scenery, towards the front so they are on screen): a red box with yellow and blue stripes and a brass crank, which gives a little shake every few seconds. Tap one: a music-box tune, then POP, the lid flies open (hinged at the back, so it opens away from the camera; first try it flipped towards the camera and hid the clown) and a clown with a frilly collar, red nose and pointed hat springs out, leaning towards the camera so its face shows, bobs on its spring and ducks back in. Three draw calls for all of them; they stay out at night (toys don't sleep). Placed from the world's own random numbers, so levels and saves are untouched. Toy Town on medium: 435–496 draw calls across its 10 levels (budget ~500).
+- How to play was out of date: it said 45 stickers (now counted live, 68) and only listed the Tram and Bullet engines. New card "👀 Tap everything!" lists what reacts to a tap in each world; the horn card includes the Toy Train's squeak.
+- Content: sticker 🎁 Surprise! (68); the "play with 3 toys" mission counts jack-in-the-boxes.
+- Test: a jack-in-the-box is on screen by day and at night and pops when tapped (sticker, no piece placed); How to play shows the real sticker count (35 tests).
+
 ## Notes for Joe (roadmap work kept apart from this branch)
 This branch (`overnight-upgrade`) has Phase 1 of the roadmap (sticker book, Rush; PR #7) plus tonight's work. It does **not** have:
 - **Phase 2** on local branch `phase2` (`b56aa21`, not pushed): switches, rivers, cows + whistle, night levels (levels 91–130), boss levels with two trains, engine shed, player cards, drone view, tilt, rumble, break reminder, ghost race, weekly cup, move to a new phone. Unit-tested after merging; the full browser pass was not finished.

@@ -490,6 +490,31 @@ test('Stone Quarry: the dump truck keeps off the track and scenery, and tips its
   await ctx.close();
 });
 
+test('Toy Town: a jack-in-the-box pops open when tapped (also at night); How to play counts every sticker', { timeout: 150000 }, async () => {
+  const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
+  for (const n of [121, 130]) {
+    await page.goto(BASE + '/?q=medium', { waitUntil: 'load' });
+    await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+    await page.evaluate((n) => { window.__rq.timeScale = 4; window.__rq.save.settings.autoGo = false; window.__rq.save.settings.coach = false; window.__rq.save.settings.unlock = true; window.__rq.startSingle({ campaign: n }); }, n);
+    await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 60000 });
+    const spots = await page.evaluate(() => { const v = window.__rq.views.find((w) => w.player), B = v.board, top = document.querySelector('.panel').getBoundingClientRect().top; return (B.critters?.jacks || []).map((j) => { const q = B.root.localToWorld(j.pos.clone().setY(0.9)).project(B.camera); return [v.rect.x + ((q.x + 1) / 2) * v.rect.w, v.rect.y + ((1 - q.y) / 2) * v.rect.h]; }).filter(([x, y]) => x > 10 && x < innerWidth - 10 && y < top - 10); });
+    assert.ok(spots.length > 0, `a jack-in-the-box on screen (level ${n})`);
+    if (n === 130) continue; // night: they are there too
+    await page.evaluate(() => { window.__rq.timeScale = 1; });
+    await page.touchscreen.tap(spots[0][0], spots[0][1]);
+    assert.ok(await page.evaluate(() => window.__rq.game.players[0].board.critters.jacks.some((j) => j.pop > 0)), 'it pops');
+    await page.waitForFunction(() => !!window.__rq.save.stickers.jack, null, { timeout: 5000 });
+    assert.equal(await page.evaluate(() => window.__rq.game.players[0].choices.length), 0, 'no piece was placed');
+  }
+  await page.goto(BASE + '/', { waitUntil: 'load' });
+  await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+  await page.evaluate(() => window.__rq.show('help'));
+  const [shown, total] = await page.evaluate(() => [document.querySelector('#help-sticker-n').textContent, document.querySelector('#sticker-count').textContent.split('/')[1]]);
+  assert.equal(shown, total);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('split screen, Super mode: the look-countdown is in each panel, not over the boards', { timeout: 180000 }, async () => {
   const { ctx, page, errors } = await open({ width: 320, height: 568 }, true);
   await page.evaluate(() => { window.__rq.timeScale = 4; window.__rq.save.settings.superSec = 5; window.__rq.save.settings.coach = false; window.__rq.startLocal(2); });

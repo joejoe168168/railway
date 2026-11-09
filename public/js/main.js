@@ -1562,7 +1562,7 @@ function endDrag(e) {
 }
 canvas.addEventListener('pointercancel', endDrag);
 const POKE_WAIT = { moon: 2400, plane: 1600, heli: 1400, volcano: 2200 };
-const POKE_SFX = { duck: sfx.quack, toyBlocks: sfx.clatter, moon: sfx.twinkle, plane: sfx.zoom, heli: sfx.wokka, volcano: sfx.rumble, truck: sfx.dump };
+const POKE_SFX = { duck: sfx.quack, toyBlocks: sfx.clatter, moon: sfx.twinkle, plane: sfx.zoom, heli: sfx.wokka, volcano: sfx.rumble, truck: sfx.dump, jack: sfx.jack };
 canvas.addEventListener('pointerup', (e) => {
   const drag = endDrag(e);
   if (!drag || !game || drag.placed) return;
@@ -1713,6 +1713,7 @@ function renderWallet() {
     + `<span class="${save.condition <= 0 ? 'broken' : ''}">🔧 ${save.condition <= 0 ? 'Needs repair' : `${save.condition}/${max}`}</span>`;
   renderMissions();
   $('#sticker-count').textContent = `${Object.keys(save.stickers).length}/${STICKERS.length}`;
+  const helpN = $('#help-sticker-n'); if (helpN) helpN.textContent = String(STICKERS.length);
   const dc = dailyChallenge();
   const done = save.daily.done[dc.date];
   $('#daily-sub').textContent = done ? `✅ Done · best ${done}s` : `Today: ${DIFFICULTY[dc.difficulty].label}`;

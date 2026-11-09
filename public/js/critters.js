@@ -155,6 +155,36 @@ function truckGeometries() {
   return [body, bed];
 }
 
+function jackGeometries() {
+  // a jack-in-the-box: a striped box with a crank, a lid hinged at the back, and a clown on a spring
+  const box = (x, y, z) => new THREE.BoxGeometry(x, y, z);
+  const body = painted([
+    [box(0.62, 0.6, 0.62), '#ff5a5f', 0, 0.3, 0],
+    [box(0.64, 0.1, 0.64), '#ffd23f', 0, 0.12, 0],
+    [box(0.64, 0.1, 0.64), '#3a86ff', 0, 0.48, 0],
+    [new THREE.CylinderGeometry(0.03, 0.03, 0.14, 6).rotateZ(Math.PI / 2), '#c9a227', 0.38, 0.32, 0],  // crank
+    [box(0.04, 0.2, 0.04), '#c9a227', 0.45, 0.24, 0],
+    [new THREE.SphereGeometry(0.05, 8, 6), '#ff5a5f', 0.45, 0.14, 0],
+  ]);
+  // the lid: hinged on its back edge (at the origin), reaching forwards; it opens up and away from the camera
+  const lid = painted([[box(0.66, 0.06, 0.66), '#ffd23f', 0, 0.03, 0.33], [new THREE.SphereGeometry(0.05, 8, 6), '#ff5a5f', 0, 0.07, 0.6]]);
+  // the clown, standing on the origin: a coiled spring, a frilly collar, a round face, red nose, a hat
+  const coil = [];
+  for (let i = 0; i < 4; i++) coil.push([new THREE.TorusGeometry(0.13, 0.025, 6, 14).rotateX(Math.PI / 2), '#b8bcc8', 0, 0.06 + i * 0.1, 0]);
+  const clown = painted([
+    ...coil,
+    [new THREE.CylinderGeometry(0.22, 0.12, 0.08, 10), '#ffffff', 0, 0.46, 0],
+    [new THREE.SphereGeometry(0.17, 12, 10), '#ffe0c2', 0, 0.62, 0],
+    [new THREE.SphereGeometry(0.05, 8, 6), '#ff3b3b', 0, 0.61, 0.16],
+    [new THREE.SphereGeometry(0.025, 6, 4), '#222222', -0.06, 0.67, 0.14],
+    [new THREE.SphereGeometry(0.025, 6, 4), '#222222', 0.06, 0.67, 0.14],
+    [new THREE.TorusGeometry(0.05, 0.012, 5, 10, Math.PI).rotateZ(Math.PI), '#c0306a', 0, 0.56, 0.155],
+    [new THREE.ConeGeometry(0.12, 0.26, 10), '#3a86ff', 0, 0.86, 0],
+    [new THREE.SphereGeometry(0.04, 8, 6), '#ffd23f', 0, 1.0, 0],
+  ]);
+  return [body, lid, clown];
+}
+
 function duckGeometry() {
   // facing -z: a plump body with a raised tail, a round head, an orange beak
   return painted([
@@ -596,6 +626,58 @@ export function critters(kinds, root, rnd, extent, Q, { birdColor = '#3d3a4a', p
         tr.dump = now;
         return 'truck';
       });
+    }
+  }
+  if (kinds.includes('jackBox')) {
+    // jack-in-the-boxes on empty bits of the floor (off the track and the scenery, near enough the middle
+    // to be on screen); now and then one gives a little shake; tap it and the clown pops out
+    const spots = [];
+    for (let z = extent.z - 2.2; z > -extent.z + 2 && spots.length < 2; z -= 0.5) for (let x = -extent.x + 3; x < extent.x - 3; x += 0.5) {
+      if (spots.length >= 2) break;
+      const ok = [...blocked, ...props].every((b) => Math.hypot(b.x - x, b.z - z) > b.r * 0.75 + 0.95) && spots.every((p) => Math.hypot(p.x - x, p.z - z) > 6);
+      if (ok && rnd() < 0.08) spots.push({ x, z });
+    }
+    if (spots.length) {
+      const [bodyGeo, lidGeo, clownGeo] = jackGeometries();
+      const n = spots.length;
+      const mk = (g) => { const im = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial({ vertexColors: true }), n); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.frustumCulled = false; im.castShadow = true; root.add(im); return im; };
+      const body = mk(bodyGeo), lid = mk(lidGeo), clown = mk(clownGeo);
+      // facing the camera (+z), turned only a little, so the clown's face can be seen
+      const jacks = spots.map((p) => ({ pos: new THREE.Vector3(p.x, 0, p.z), rot: (rnd() - 0.5) * 0.6, pop: -99, ph: rnd() * 10 }));
+      const K = 2.1, lean = new THREE.Euler(), M = new THREE.Matrix4(), L = new THREE.Matrix4(), rise = new THREE.Matrix4(), base = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(K, K, K);
+      let now = 0;
+      anims.push((t) => {
+        now = t;
+        jacks.forEach((j, i) => {
+          const k = t - j.pop, popping = k >= 0 && k < 3;
+          // a tease every few seconds: the box wobbles as if the clown wants out
+          const tease = !popping && ((t + j.ph) % 6) < 0.4 ? Math.sin(((t + j.ph) % 6) * 40) * 0.05 : 0;
+          q.setFromAxisAngle(up, j.rot);
+          base.compose(j.pos, q, one).multiply(L.makeRotationZ(tease));
+          body.setMatrixAt(i, base);
+          // lid flies open, the clown springs up and bobs, then ducks back in and the lid shuts
+          const open = popping ? (k < 0.12 ? k / 0.12 : k < 2.5 ? 1 : Math.max(0, 1 - (k - 2.5) / 0.3)) : 0;
+          lid.setMatrixAt(i, M.multiplyMatrices(base, L.makeRotationX(-open * 1.9).setPosition(0, 0.6, -0.33)));
+          let h = 0;
+          if (popping) h = k < 0.12 ? k / 0.12 : k < 2.3 ? 1 + Math.sin((k - 0.12) * 14) * 0.25 * Math.exp(-(k - 0.12) * 2.2) : Math.max(0, 1 - (k - 2.3) / 0.25);
+          // it rises out of the box (inside the solid box it can't be seen); shut, it isn't drawn at all
+          // leaning out towards the camera (which looks down steeply), wobbling on its spring
+          if (popping && h > 0) rise.makeRotationFromEuler(lean.set(0.45 * h, 0, Math.sin(k * 9) * 0.15 * Math.exp(-k))).setPosition(0, 0.6 - (1 - h) * 1.0, 0);
+          else rise.makeScale(0, 0, 0);
+          clown.setMatrixAt(i, M.multiplyMatrices(base, rise));
+        });
+        body.instanceMatrix.needsUpdate = lid.instanceMatrix.needsUpdate = clown.instanceMatrix.needsUpdate = true;
+      });
+      const at = new THREE.Vector3();
+      hitters.push((ray) => {
+        for (const j of jacks) {
+          if (ray.ray.distanceSqToPoint(at.copy(j.pos).setY(0.45 * K)) > 1.2 * 1.2 || now - j.pop < 3.1) continue;
+          j.pop = now;
+          return 'jack';
+        }
+        return null;
+      });
+      out.jacks = jacks;
     }
   }
   if (kinds.includes('volcano')) {
