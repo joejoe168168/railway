@@ -27,13 +27,16 @@ const save = (() => {
   return upgradeSave({
     stars: d.stars || {},
     name: d.name || '',
-    settings: { lang: 'en-US', engine: 'auto', gfx: 'auto', micOn: false, autoGo: true, preview: false, superSec: 0, sound: true, unlock: false, ...settings },
+    settings: { lang: 'en-US', engine: 'auto', gfx: 'auto', micOn: false, autoGo: true, preview: false, superSec: 0, sound: true, buzz: true, unlock: false, ...settings },
   }, d);
 })();
 function persist() {
   try { localStorage.setItem(STORE_KEY, JSON.stringify(save)); } catch { /* ignore */ }
 }
 setSound(save.settings.sound);
+// a little buzz in the hand on phones (placing a piece, a crash, a win); Settings can turn it off
+const touchPhone = matchMedia('(pointer: coarse)').matches;
+const buzz = (pattern) => { if (save.settings.buzz && touchPhone) navigator.vibrate?.(pattern); };
 
 // ---------------- renderer ----------------
 const canvas = $('#scene');
@@ -639,6 +642,7 @@ function action(p, a) {
     if (p.choices.length >= total) { sfx.error(); toastFor(p, 'All pieces placed', 'Press GO — or undo to change', ''); return; }
     p.choices.push(a);
     sfx.place();
+    buzz(12);
     flashButton(p, a);
     applyChoices(p);
   } else if (a === 'UNDO') {
@@ -717,6 +721,7 @@ function launch(p) {
     onCrash: (reason) => {
       if (game !== g) return;
       sfx.crash();
+      buzz([45, 35, 70]);
       p.state = 'crashed';
       if (g.rush) p.crashes++; // Rush costs time instead of train damage
       else if (single) p.lastHit = damage(p);
@@ -861,6 +866,7 @@ function arrived(p) {
   p.time = time;
   p.state = 'won';
   sfx.win();
+  buzz([20, 40, 20, 40, 90]);
   renderPanel(p);
   if (game.mode === 'local') {
     if (game.roundOver) return;
@@ -1210,6 +1216,8 @@ function renderSettings() {
   $('#set-autogo').checked = s.autoGo;
   $('#set-cross').checked = s.preview;
   $('#set-sound').checked = s.sound;
+  $('#set-buzz').checked = s.buzz !== false;
+  $('#set-buzz-row').hidden = !(touchPhone && navigator.vibrate);
   $('#set-unlock').checked = s.unlock;
   $('#set-gfx').value = s.gfx || 'auto';
   $('#set-gfx-now').textContent = s.gfx === 'auto' ? `(now: ${quality.tier})` : '';
@@ -1259,6 +1267,7 @@ function renderEngineNote() {
 }
 $('#set-autogo').addEventListener('change', (e) => { save.settings.autoGo = e.target.checked; persist(); });
 $('#set-cross').addEventListener('change', (e) => { save.settings.preview = e.target.checked; persist(); });
+$('#set-buzz').addEventListener('change', (e) => { save.settings.buzz = e.target.checked; persist(); buzz(30); });
 $('#set-sound').addEventListener('change', (e) => { save.settings.sound = e.target.checked; setSound(e.target.checked); persist(); syncSoundBtn(); });
 $('#set-unlock').addEventListener('change', (e) => { save.settings.unlock = e.target.checked; persist(); });
 $('#set-reset').addEventListener('click', () => {
@@ -1503,6 +1512,7 @@ function drawPiece(p, gi, d) {
     if (p.choices[gi] === c) return true;
     p.choices[gi] = c;
     sfx.place();
+    buzz(12);
     flashButton(p, c);
     applyChoices(p);
     return true;
@@ -1600,6 +1610,7 @@ canvas.addEventListener('pointerup', (e) => {
     const order = ['S', 'L', 'R'];
     p.choices[gi] = order[(order.indexOf(p.choices[gi]) + 1) % 3];
     sfx.place();
+    buzz(12);
     applyChoices(p);
   } else if (gi === p.choices.length) {
     action(p, 'S');

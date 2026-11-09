@@ -667,3 +667,20 @@ test('Misty Mountains goat keeps off the track and leaps when tapped; the Coral 
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('night: the engine shines a headlight beam; phones buzz on a placed piece unless Buzz is off', { timeout: 180000 }, async () => {
+  const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
+  await page.evaluate(() => { window.__buzzes = []; navigator.vibrate = (p) => { window.__buzzes.push(p); return true; }; });
+  await page.evaluate(() => { const s = window.__rq.save; s.settings.autoGo = false; s.settings.coach = false; s.settings.unlock = true; window.__rq.timeScale = 3; window.__rq.startSingle({ campaign: 10 }); });
+  await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1, null, { timeout: 60000 });
+  const beam = await page.evaluate(() => { let n = 0; window.__rq.game.players[0].board.train.parts[0].traverse((o) => { if (o.isMesh && o.material?.blending === 2 && o.geometry?.type === 'CylinderGeometry') n++; }); return n; });
+  assert.equal(beam, 1, 'one headlight beam on the engine');
+  await page.evaluate(() => { const g = window.__rq.game; window.__rq.action(g.players[0], g.level.solution[0]); });
+  const on = await page.evaluate(() => window.__buzzes.length);
+  await page.evaluate(() => { const g = window.__rq.game; window.__rq.save.settings.buzz = false; window.__rq.action(g.players[0], 'UNDO'); window.__rq.action(g.players[0], g.level.solution[0]); });
+  const off = await page.evaluate(() => window.__buzzes.length);
+  assert.ok(on >= 1, 'a placed piece buzzes');
+  assert.equal(off, on, 'no buzz with Buzz turned off');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

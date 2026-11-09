@@ -260,6 +260,7 @@ export const STICKER_GROUPS = [
     { id: 'jack', icon: '🎁', name: 'Surprise!', how: 'Tap a jack-in-the-box in Toy Town', ev: 'poke', test: (e) => e.kind === 'jack' },
     { id: 'dump', icon: '🚚', name: 'Dump truck', how: 'Tap the dump truck in Stone Quarry and it tips its rocks', ev: 'poke', test: (e) => e.kind === 'truck' },
     { id: 'erupt', icon: '🔥', name: 'Lava show', how: 'Tap the volcano at Lava Ridge and watch it erupt', ev: 'poke', test: (e) => e.kind === 'volcano' },
+    { id: 'nightowl', icon: '🌙', name: 'Night owl', how: 'Finish 5 puzzles at night', check: (s) => (s.tally.nights || 0) >= 5 },
     { id: 'turtle', icon: '🐢', name: 'Turtle twirl', how: 'Tap the sea turtle in Coral Reef', ev: 'poke', test: (e) => e.kind === 'turtle' },
     { id: 'goat', icon: '🐐', name: 'Mountain goat', how: 'Tap the goat in Misty Mountains and watch it leap', ev: 'poke', test: (e) => e.kind === 'goat' },
     { id: 'ufo', icon: '🛸', name: 'Beam me up!', how: 'Tap the flying saucer over Star Station', ev: 'poke', test: (e) => e.kind === 'ufo' },
@@ -312,6 +313,7 @@ export function stickerEvent(s, ev, d = {}) {
   if (ev === 'voice') s.tally.voice++;
   if (ev === 'gadget' && d.id && !s.tally.gadgets.includes(d.id)) s.tally.gadgets.push(d.id);
   if (ev === 'toot' && d.engine && !s.tally.horns.includes(d.engine)) s.tally.horns.push(d.engine);
+  if (ev === 'win' && d.night) s.tally.nights = (s.tally.nights || 0) + 1;
   const out = [];
   for (const k of STICKERS) {
     if (s.stickers[k.id]) continue;

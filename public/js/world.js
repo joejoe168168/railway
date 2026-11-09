@@ -443,13 +443,22 @@ export class Board {
         if (k > 0.4) next = t + 2.2 + ((next * 7.3) % 1) * 2.5;
       });
     }
+    const loco = this.train.parts[0];
     if (this.q.name !== 'low') {
-      const loco = this.train.parts[0];
       const head = new THREE.SpotLight('#fff1c4', 30, 10, 0.55, 0.7, 1.6);
       head.position.set(0.8, 0.9, 0);
       head.target.position.set(4, 0, 0);
       loco.userData.body.add(head, head.target);
     }
+    // a soft beam you can see in the dark, from the lamp forward and down onto the track (one mesh, every tier)
+    const beamGeo = new THREE.CylinderGeometry(0.12, 0.95, 3.2, 18, 1, true);
+    beamGeo.translate(0, -1.6, 0);
+    beamGeo.rotateZ(Math.PI / 2 - 0.22); // its narrow end at the lamp, pointing forwards (+x) and a little down
+    const beam = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color: '#ffe9a8', transparent: true, opacity: 0.16, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+    beam.position.set(0.8, 0.9, 0);
+    beam.userData.noNight = true;
+    loco.userData.body.add(beam);
+    this.animators.push((t) => { beam.material.opacity = 0.14 + Math.sin(t * 7) * 0.015; });
   }
 
   /**

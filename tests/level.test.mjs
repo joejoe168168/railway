@@ -152,3 +152,14 @@ test('Band practice: tooting all four horns (old saves start with no horns count
   assert.ok(got.includes('band'));
   assert.deepEqual(s.tally.horns, ['steam', 'tram', 'bullet', 'toy']);
 });
+
+test('Night owl: the fifth puzzle won at night earns it (old saves start counting from nothing)', async () => {
+  const { stickerEvent } = await import('../public/js/progress.js');
+  const s = upgradeSave({ settings: {}, stars: {} }, { stars: {}, tally: { crash: 0, voice: 0, gadgets: [], horns: [] }, owned: { paints: ['red'], patterns: ['plain'] }, skin: { paint: 'red', pattern: 'plain' } });
+  const win = { stars: 1, hints: 0, crashes: 0, gaps: 2, time: 30, night: true };
+  for (let i = 0; i < 4; i++) stickerEvent(s, 'win', win);
+  stickerEvent(s, 'win', { ...win, night: false });
+  assert.equal(!!s.stickers.nightowl, false);
+  assert.ok(stickerEvent(s, 'win', win).map((k) => k.id).includes('nightowl'));
+  assert.equal(s.tally.nights, 5);
+});
