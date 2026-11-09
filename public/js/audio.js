@@ -85,6 +85,10 @@ export const sfx = {
   note: (i) => { const f = [523.25, 587.33, 659.25, 698.46, 783.99, 880][i] || 523.25; tone(f, 0.5, { type: 'sine', vol: 0.2, attack: 0.002 }); tone(f * 4, 0.12, { type: 'sine', vol: 0.05, attack: 0.002 }); tone(f * 2, 0.25, { type: 'triangle', vol: 0.04, attack: 0.002 }); },
   // a firework: a soft thump, then a crackle
   firework: () => { noise(0.35, { vol: 0.35, freq: 220, q: 0.6, type: 'lowpass' }); for (let i = 0; i < 6; i++) noise(0.05, { vol: 0.12, freq: 4000, q: 1, at: 0.15 + i * 0.07 + Math.random() * 0.04 }); },
+  // the gingerbread man: a quick giggly run up the scale ("can't catch me!")
+  giggle: () => [880, 988, 1175, 988, 1319].forEach((f, i) => tone(f, 0.08, { type: 'square', vol: 0.05, at: i * 0.07, slide: 60 })),
+  // the flying saucer's tractor beam: a wobbly rising hum, then a whoosh as it zips off
+  beam: () => { tone(220, 1.5, { type: 'sine', vol: 0.12, slide: 660 }); tone(330, 1.5, { type: 'triangle', vol: 0.05, slide: 990 }); noise(0.6, { vol: 0.1, freq: 2500, q: 1.5, at: 1.6 }); },
   jack: () => { [784, 880, 988].forEach((f, i) => tone(f, 0.1, { type: 'triangle', vol: 0.1, at: i * 0.07 })); noise(0.08, { vol: 0.3, freq: 2200, at: 0.22 }); tone(240, 0.35, { type: 'sine', vol: 0.22, slide: 600, at: 0.24 }); },
   error: () => { tone(180, 0.2, { type: 'square', vol: 0.12 }); tone(140, 0.25, { type: 'square', vol: 0.1, at: 0.12 }); },
   chuff: () => noise(0.12, { vol: 0.14, freq: 700, q: 0.6 }),

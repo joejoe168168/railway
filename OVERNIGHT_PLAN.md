@@ -209,6 +209,15 @@ Screenshots taken with headless Chromium (Playwright) at 390×844, 844×390 and 
 - New smoke test: the xylophone is on screen and 14 taps play the tune (both stickers, no piece placed); a day win shows the rainbow, a night win fills the sky with fireworks (37 tests).
 - All 37 tests pass; pushed, offline cache bumped to railquest-v17 and deployed with `wrangler deploy` to https://railway.tszwing.net (Rounds 28 and 29 together). Not merged to main.
 
+### Round 30
+- origin/main had nothing new.
+- Candy Land: a gingerbread man (a flat cookie with white icing eyes, smile, buttons and cuffs, and a red bow tie) runs round the edge of the island, turning back before any track, gap or station, two of them on Medium and High. A flat cookie seen side-on is just a brown stick (the first try, running along the sides), so he always faces the camera and rocks from foot to foot as he runs. Tap him: a giggle, a big jump with a spin, and he runs off twice as fast. One draw call; level 85 on medium 327. The penguins' walk round the edge is now a shared `edgeRing()`.
+- Star Station: a flying saucer (silver disc, glass dome with a little green pilot, a ring of coloured lights) drifts about the far sky. Tap it: a rising hum, it wobbles and shines a green tractor beam down, then whooshes off to one side and back. Two draw calls (the beam is additive and only drawn while it shines). Like the helicopter it is up in the sky above the board, so on a landscape phone it is above the view.
+- Checked a day win on the smallest portrait phone (320×568): there is no sky above the board, so no rainbow, as intended.
+- Content: stickers 🛸 Beam me up! and 🍪 Can't catch me! (72); the "tap something flying" mission counts the saucer.
+- New smoke test: the gingerbread man never comes within a cell of the track and jumps when tapped; the saucer is on screen and beams when tapped (stickers, no piece placed) (38 tests).
+- All 38 tests pass; pushed, offline cache railquest-v18, deployed with `wrangler deploy` to https://railway.tszwing.net. Not merged to main.
+
 ## Notes for Joe (roadmap work kept apart from this branch)
 This branch (`overnight-upgrade`) has Phase 1 of the roadmap (sticker book, Rush; PR #7) plus tonight's work. It does **not** have:
 - **Phase 2** on local branch `phase2` (`b56aa21`, not pushed): switches, rivers, cows + whistle, night levels (levels 91–130), boss levels with two trains, engine shed, player cards, drone view, tilt, rumble, break reminder, ghost race, weekly cup, move to a new phone. Unit-tested after merging; the full browser pass was not finished.

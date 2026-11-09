@@ -251,6 +251,61 @@ function xyloFrameGeometry() {
   ]);
 }
 
+function gingerGeometry() {
+  // a gingerbread man facing -z: a flat cookie with white icing (eyes, smile, buttons, cuffs) and a red bow tie
+  const cookie = '#c27a3a', icing = '#ffffff', T = 0.12;
+  const box = (x, y, z) => new THREE.BoxGeometry(x, y, z);
+  const limb = (len) => new THREE.CapsuleGeometry(0.075, len, 3, 8);
+  return painted([
+    [new THREE.CylinderGeometry(0.2, 0.2, T, 14).rotateX(Math.PI / 2), cookie, 0, 0.82, 0],          // head
+    [new THREE.CapsuleGeometry(0.17, 0.2, 3, 10), cookie, 0, 0.48, 0, 1, 1, 0.42],                   // body
+    [limb(0.22).rotateZ(1.1), cookie, -0.24, 0.56, 0, 1, 1, 0.8],                                    // arms
+    [limb(0.22).rotateZ(-1.1), cookie, 0.24, 0.56, 0, 1, 1, 0.8],
+    [limb(0.22).rotateZ(0.3), cookie, -0.1, 0.18, 0, 1, 1, 0.8],                                     // legs
+    [limb(0.22).rotateZ(-0.3), cookie, 0.1, 0.18, 0, 1, 1, 0.8],
+    [new THREE.SphereGeometry(0.03, 6, 4), icing, -0.07, 0.86, -0.065],                              // eyes
+    [new THREE.SphereGeometry(0.03, 6, 4), icing, 0.07, 0.86, -0.065],
+    [new THREE.TorusGeometry(0.07, 0.014, 4, 10, Math.PI).rotateZ(Math.PI), icing, 0, 0.78, -0.065], // smile
+    ...[0.52, 0.42].map((y) => [new THREE.SphereGeometry(0.032, 6, 4), icing, 0, y, -0.075]),         // buttons
+    [box(0.16, 0.06, 0.04), '#e8453c', 0, 0.62, -0.07],                                               // bow tie
+    ...[[-0.39, 0.68], [0.39, 0.68], [-0.17, 0.02], [0.17, 0.02]].map(([x, y]) => [box(0.12, 0.025, 0.11), icing, x, y, 0]), // icing cuffs
+  ]);
+}
+
+function ufoGeometries() {
+  // a flying saucer: silver disc, a glass dome with a little green pilot, a ring of lights; and its beam
+  const saucer = painted([
+    [new THREE.SphereGeometry(0.9, 18, 8), '#c9d1e6', 0, 0, 0, 1, 0.22, 1],
+    [new THREE.CylinderGeometry(0.42, 0.62, 0.14, 16), '#8f98b8', 0, -0.17, 0],
+    [new THREE.SphereGeometry(0.42, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), '#a7f0ff', 0, 0.12, 0],
+    [new THREE.SphereGeometry(0.15, 10, 8), '#7ee081', 0, 0.26, 0],                                   // the pilot
+    [new THREE.SphereGeometry(0.045, 6, 4), '#222222', -0.06, 0.3, -0.12],
+    [new THREE.SphereGeometry(0.045, 6, 4), '#222222', 0.06, 0.3, -0.12],
+    ...Array.from({ length: 8 }, (_, i) => [new THREE.SphereGeometry(0.07, 6, 4), ['#ffd23f', '#ff5a8a', '#5ec8f2', '#7ee081'][i % 4], Math.cos((i / 8) * Math.PI * 2) * 0.8, 0, Math.sin((i / 8) * Math.PI * 2) * 0.8]),
+  ]);
+  const beam = new THREE.CylinderGeometry(0.35, 1.2, 3.2, 20, 1, true);
+  beam.translate(0, -1.75, 0);
+  return [saucer, beam];
+}
+
+// The outer ring of the island (one cell in from the edge), walked by penguins and the gingerbread man:
+// along(u) -> [x, z, side]; free(u) is false within reach of anything in `blocked` (track, stations).
+function edgeRing(extent, blocked) {
+  const ex = extent.x - 1, ez = extent.z - 1, per = 4 * (ex + ez);
+  const along = (u) => {
+    u = ((u % per) + per) % per;
+    if (u < 2 * ex) return [-ex + u, ez, 0];
+    u -= 2 * ex; if (u < 2 * ez) return [ex, ez - u, 1];
+    u -= 2 * ez; if (u < 2 * ex) return [ex - u, -ez, 2];
+    u -= 2 * ex; return [-ex, -ez + u, 3];
+  };
+  const free = (u) => { const [x, z] = along(u); return !blocked.some((b) => Math.hypot(b.x - x, b.z - z) < b.r); };
+  const starts = [];
+  for (let u = 0; u < per; u += 0.5) if (free(u)) starts.push(u);
+  // facing (-z) along each side: +x, -z, -x, +z
+  return { along, free, starts, YAW: [-Math.PI / 2, 0, Math.PI / 2, Math.PI] };
+}
+
 const dummy = new THREE.Object3D();
 const euler = new THREE.Euler(0, 0, 0, 'YXZ');
 
@@ -446,20 +501,7 @@ export function critters(kinds, root, rnd, extent, Q, { birdColor = '#3d3a4a', p
     im.castShadow = true;
     root.add(im);
     out.penguins = im;
-    // the ring: a rectangle one cell in from the island's edge, walked clockwise seen from above
-    const ex = extent.x - 1, ez = extent.z - 1, per = 4 * (ex + ez);
-    const along = (u) => {
-      u = ((u % per) + per) % per;
-      if (u < 2 * ex) return [-ex + u, ez, 0];
-      u -= 2 * ex; if (u < 2 * ez) return [ex, ez - u, 1];
-      u -= 2 * ez; if (u < 2 * ex) return [ex - u, -ez, 2];
-      u -= 2 * ex; return [-ex, -ez + u, 3];
-    };
-    // facing (-z) along each side: +x, -z, -x, +z
-    const YAW = [-Math.PI / 2, 0, Math.PI / 2, Math.PI];
-    const free = (u) => { const [x, z] = along(u); return !blocked.some((b) => Math.hypot(b.x - x, b.z - z) < b.r); };
-    const starts = [];
-    for (let u = 0; u < per; u += 0.5) if (free(u)) starts.push(u);
+    const { along, free, starts, YAW } = edgeRing(extent, blocked);
     const pens = starts.length ? Array.from({ length: n }, (_, i) => ({ u: starts[Math.floor(((i + rnd()) / n) * starts.length)], dir: rnd() < 0.5 ? 1 : -1, sp: 0.35 + rnd() * 0.2, ph: rnd() * 6.3, hop: -99 })) : [];
     im.count = pens.length; // no free stretch of ring: no penguins
     let now = 0, last = 0;
@@ -752,6 +794,85 @@ export function critters(kinds, root, rnd, extent, Q, { birdColor = '#3d3a4a', p
       out.xylophone = { grp, bars };
     }
   }
+  if (kinds.includes('gingerbread')) {
+    // a gingerbread man running round the edge of Candy Land, turning back before any track; tap him and he jumps
+    const ring = edgeRing(extent, blocked);
+    const n = ring.starts.length ? (Q.name === 'low' ? 1 : 2) : 0;
+    const im = new THREE.InstancedMesh(gingerGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true }), Math.max(1, n));
+    im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    im.frustumCulled = false;
+    im.castShadow = true;
+    im.count = n;
+    root.add(im);
+    out.gingerbread = im;
+    const men = Array.from({ length: n }, (_, i) => ({ u: ring.starts[Math.floor(((i + rnd()) / n) * ring.starts.length)], dir: rnd() < 0.5 ? 1 : -1, ph: rnd() * 6.3, jump: -99 }));
+    const eu = new THREE.Euler(0, 0, 0, 'YXZ');
+    let now = 0, last = 0;
+    anims.push((t) => {
+      const dt = Math.min(0.1, Math.max(0, t - last));
+      last = now = t;
+      men.forEach((m, i) => {
+        const k = t - m.jump, jumping = k >= 0 && k < 1.1;
+        const next = m.u + m.dir * dt * (jumping ? 2.6 : 1.1); // runs off fast after a tap
+        if (ring.free(next)) m.u = next; else m.dir = -m.dir;
+        const [x, z] = ring.along(m.u);
+        const stride = Math.sin(t * 12 + m.ph);
+        dummy.position.set(x, Math.abs(stride) * 0.08 + (jumping ? Math.sin((k / 1.1) * Math.PI) * 1.1 : 0), z);
+        // a flat cookie side-on is just a brown stick, so he always faces the camera (+z) and rocks from foot to foot
+        eu.set(0, Math.PI + (jumping ? (k / 1.1) * Math.PI * 2 : 0), stride * 0.22);
+        dummy.quaternion.setFromEuler(eu);
+        dummy.scale.setScalar(2.4);
+        dummy.updateMatrix();
+        im.setMatrixAt(i, dummy.matrix);
+      });
+      im.instanceMatrix.needsUpdate = true;
+    });
+    const at = new THREE.Vector3();
+    hitters.push((ray) => {
+      for (let i = 0; i < men.length; i++) {
+        im.getMatrixAt(i, dummy.matrix);
+        at.setFromMatrixPosition(dummy.matrix).y += 1.2;
+        if (ray.ray.distanceSqToPoint(at) > 1.5 * 1.5 || now - men[i].jump < 1.2) continue;
+        men[i].jump = now;
+        return 'gingerbread';
+      }
+      return null;
+    });
+  }
+
+  if (kinds.includes('ufo')) {
+    // a flying saucer drifting about the far sky; tap it and it shines its tractor beam, wobbles and zips off and back
+    const [saucerGeo, beamGeo] = ufoGeometries();
+    const saucer = new THREE.Mesh(saucerGeo, new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#262a40' }));
+    saucer.userData.noNight = true; // its glow is its own: night mode must not turn it into a lit window
+    const beamMat = new THREE.MeshBasicMaterial({ color: '#5dff9a', transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+    const beam = new THREE.Mesh(beamGeo, beamMat);
+    beam.visible = false;
+    const grp = new THREE.Group();
+    grp.add(saucer, beam);
+    root.add(grp);
+    const ufo = { pos: grp.position, zap: -99, ph: rnd() * 6.3 }, K = 1.5, Rx = extent.x * 0.75, cz = -extent.z - 5.5;
+    grp.scale.setScalar(K);
+    let now = 0;
+    anims.push((t) => {
+      now = t;
+      const k = t - ufo.zap, zapping = k >= 0 && k < 3.2;
+      const a = t * 0.11 + ufo.ph;
+      let x = Math.sin(a) * Rx, y = 3.4 + Math.sin(t * 0.9) * 0.3;
+      if (zapping && k > 1.6) { const u = (k - 1.6) / 1.6; x += Math.sin(u * Math.PI) * extent.x * 1.4 * Math.sign(Math.sin(ufo.ph) || 1); y += Math.sin(u * Math.PI) * 0.6; } // zip off and back
+      grp.position.set(x, y, cz + Math.cos(a * 1.7) * 1.2);
+      grp.rotation.set(Math.sin(t * 1.3) * 0.05 + (zapping && k < 1.6 ? Math.sin(k * 18) * 0.12 : 0), t * 0.8, Math.cos(t * 1.1) * 0.05);
+      beam.visible = zapping && k < 1.6;
+      beamMat.opacity = beam.visible ? 0.55 * Math.sin((k / 1.6) * Math.PI) : 0;
+    });
+    hitters.push((ray) => {
+      if (ray.ray.distanceSqToPoint(ufo.pos) > 2 * 2 || now - ufo.zap < 3.3) return null;
+      ufo.zap = now;
+      return 'ufo';
+    });
+    out.ufo = ufo;
+  }
+
   if (kinds.includes('volcano')) {
     // a smoking volcano on a floating island in the far sky; tap it and it erupts
     const grp = new THREE.Group();

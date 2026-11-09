@@ -585,3 +585,45 @@ test('Toy Town xylophone plays Twinkle, Twinkle; a day win brings a rainbow, a n
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('Candy Land gingerbread man keeps off the track and jumps when tapped; the Star Station flying saucer beams', { timeout: 240000 }, async () => {
+  const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
+  for (const [n, kind, sticker] of [[81, 'gingerbread', 'ginger'], [101, 'ufo', 'ufo']]) {
+    await page.goto(BASE + '/?q=medium', { waitUntil: 'load' });
+    await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+    await page.evaluate((n) => { const s = window.__rq.save; s.settings.autoGo = false; s.settings.coach = false; s.settings.unlock = true; window.__rq.timeScale = 3; window.__rq.startSingle({ campaign: n }); }, n);
+    await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 2, null, { timeout: 60000 });
+    if (kind === 'gingerbread') {
+      const worst = await page.evaluate(async () => {
+        const B = window.__rq.views.find((v) => v.player).board, L = B.level, im = B.critters.gingerbread, M = im.matrix.clone(), P = B.camera.position.clone(), c = P.clone();
+        let w = 99;
+        for (let k = 0; k < 10; k++) {
+          await new Promise((r) => setTimeout(r, 250));
+          for (let i = 0; i < im.count; i++) { im.getMatrixAt(i, M); P.setFromMatrixPosition(M); for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) if (L.tiles[y][x]) { B.cellPos(x, y, c); w = Math.min(w, Math.hypot(c.x - P.x, c.z - P.z)); } }
+        }
+        return im.count ? w : -1;
+      });
+      assert.ok(worst > 1.2, `the gingerbread man keeps off the track (closest ${worst.toFixed(2)})`);
+    }
+    await page.evaluate(() => { window.__rq.timeScale = 0; });
+    const spot = await page.evaluate((kind) => {
+      const B = window.__rq.views.find((v) => v.player).board, v = window.__rq.views.find((w) => w.player), C = B.critters, panel = document.querySelector('.panel').getBoundingClientRect().top;
+      const pts = [];
+      if (kind === 'ufo') pts.push(C.ufo.pos.clone());
+      else { const M = C.gingerbread.matrix.clone(); for (let i = 0; i < C.gingerbread.count; i++) { C.gingerbread.getMatrixAt(i, M); pts.push(B.camera.position.clone().setFromMatrixPosition(M).setY(1.2)); } }
+      for (const p of pts) {
+        const q = B.root.localToWorld(p).project(B.camera), x = v.rect.x + ((q.x + 1) / 2) * v.rect.w, y = v.rect.y + ((1 - q.y) / 2) * v.rect.h;
+        if (x > 15 && x < innerWidth - 15 && y > 90 && y < panel - 15) return [x, y];
+      }
+      return null;
+    }, kind);
+    assert.ok(spot, `the ${kind} is on screen`);
+    await page.evaluate(() => { window.__rq.timeScale = 1; });
+    await page.touchscreen.tap(...spot);
+    await page.waitForFunction((k) => !!window.__rq.save.stickers[k], sticker, { timeout: 30000 });
+    if (kind === 'ufo') assert.ok(await page.evaluate(() => window.__rq.views.find((v) => v.player).board.critters.ufo.zap > 0), 'the saucer was zapped');
+    assert.equal(await page.evaluate(() => window.__rq.game.players[0].choices.length), 0, 'no piece was placed');
+  }
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
