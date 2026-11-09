@@ -684,3 +684,46 @@ test('night: the engine shines a headlight beam; phones buzz on a placed piece u
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('smallest notched landscape phone: six pieces and a full gadget belt still leave GO in the panel', { timeout: 120000 }, async () => {
+  const { ctx, page, errors } = await open({ width: 568, height: 320 }, true);
+  await page.goto(BASE + '/?q=low&safe=0,34,21,34', { waitUntil: 'load' });
+  await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+  await page.evaluate(() => { const s = window.__rq.save; s.settings.autoGo = false; s.settings.coach = false; s.settings.unlock = true; s.settings.superSec = 3; for (const k of Object.keys(s.gadgets || {})) s.gadgets[k] = 3; window.__rq.timeScale = 3; window.__rq.startSingle({ campaign: 86 }); });
+  await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1, null, { timeout: 60000 });
+  await page.waitForTimeout(400);
+  const r = await page.evaluate(() => {
+    const el = document.querySelector('#panels .panel'), p = el.getBoundingClientRect(), go = document.querySelector('#panels .pbtn.go').getBoundingClientRect();
+    const btns = [...document.querySelectorAll('#panels .pbtn, #panels .gbtn')].map((e) => e.getBoundingClientRect()).filter((q) => q.width > 0);
+    return { pieces: window.__rq.game.level.gapCount, gadgets: document.querySelectorAll('#panels .gbtn').length, goInside: go.top >= p.top && go.bottom <= p.bottom + 1 && go.bottom <= innerHeight - 21, scrolls: el.scrollHeight > el.clientHeight + 1, smallest: Math.round(Math.min(...btns.map((q) => Math.min(q.width, q.height)))) };
+  });
+  assert.ok(r.pieces >= 5 && r.gadgets >= 3, JSON.stringify(r));
+  assert.ok(r.goInside && !r.scrolls, `GO fits: ${JSON.stringify(r)}`);
+  assert.ok(r.smallest >= 34, `buttons stay tappable: ${JSON.stringify(r)}`);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('Blossom Garden lanterns send up a sky lantern when tapped; Sunny Canyon tumbleweeds bounce', { timeout: 240000 }, async () => {
+  const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
+  for (const [n, list, sticker] of [[111, 'skyLanterns', 'skylantern'], [31, 'tumbleweeds', 'tumble']]) {
+    await page.goto(BASE + '/?q=medium', { waitUntil: 'load' });
+    await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+    await page.evaluate((n) => { const s = window.__rq.save; s.settings.autoGo = false; s.settings.coach = false; s.settings.unlock = true; window.__rq.timeScale = 3; window.__rq.startSingle({ campaign: n }); }, n);
+    await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 2, null, { timeout: 60000 });
+    await page.evaluate(() => { window.__rq.timeScale = 0; });
+    const pts = await page.evaluate((list) => {
+      const B = window.__rq.views.find((v) => v.player).board, v = window.__rq.views.find((w) => w.player), C = B.critters, top = document.querySelector('.panel').getBoundingClientRect().top;
+      const src = list === 'skyLanterns' ? C.skyLanterns.spots.map((s) => s.pos) : C.tumbleweeds.map((w) => w.pos);
+      return src.map((p) => { const q = B.root.localToWorld(p.clone()).project(B.camera); return [v.rect.x + ((q.x + 1) / 2) * v.rect.w, v.rect.y + ((1 - q.y) / 2) * v.rect.h]; }).filter(([x, y]) => x > 15 && x < innerWidth - 15 && y > 100 && y < top - 15);
+    }, list);
+    assert.ok(pts.length > 0, `a ${list} target is on screen`);
+    await page.evaluate(() => { window.__rq.timeScale = 1; });
+    await page.touchscreen.tap(...pts[0]);
+    await page.waitForFunction((k) => !!window.__rq.save.stickers[k], sticker, { timeout: 30000 });
+    if (list === 'skyLanterns') assert.equal(await page.evaluate(() => window.__rq.views.find((v) => v.player).board.critters.skyLanterns.flying.length), 1, 'a sky lantern is flying');
+    assert.equal(await page.evaluate(() => window.__rq.game.players[0].choices.length), 0, 'no piece was placed');
+  }
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

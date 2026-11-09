@@ -574,6 +574,11 @@ body.solo.land-short .toast { font-size: 16px; padding: 8px 14px; }
   .panel.side .pbtn.sm, .panel.side .pbtn.mic { min-height: 42px; font-size: 17px; }
   .panel.side .pbtn small { font-size: 10px; }
   .panel.side .pbtn.go { min-height: 44px; }
+  /* all six buttons in one row, icons only (with a full gadget belt and six pieces, GO was pushed out of the panel) */
+  .panel.side .btns { grid-template-columns: repeat(6, 1fr); }
+  .panel.side .pbtn:not(.go) small { display: none; }
+  .panel.side .pbtn:not(.go) { min-height: 42px; font-size: 21px; }
+  .panel.side .gbtn { min-width: 40px; min-height: 40px; }
 }
 /* landscape: Play and Today's Trip share the row without pushing past the screen edge */
 .hero-row > .big-btn { min-width: 0; }

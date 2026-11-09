@@ -261,6 +261,8 @@ export const STICKER_GROUPS = [
     { id: 'dump', icon: '🚚', name: 'Dump truck', how: 'Tap the dump truck in Stone Quarry and it tips its rocks', ev: 'poke', test: (e) => e.kind === 'truck' },
     { id: 'erupt', icon: '🔥', name: 'Lava show', how: 'Tap the volcano at Lava Ridge and watch it erupt', ev: 'poke', test: (e) => e.kind === 'volcano' },
     { id: 'nightowl', icon: '🌙', name: 'Night owl', how: 'Finish 5 puzzles at night', check: (s) => (s.tally.nights || 0) >= 5 },
+    { id: 'skylantern', icon: '🏮', name: 'Sky lantern', how: 'Tap a red lantern in Blossom Garden and watch a lantern float away', ev: 'poke', test: (e) => e.kind === 'lantern' },
+    { id: 'tumble', icon: '🌵', name: 'Tumble!', how: 'Tap a tumbleweed in Sunny Canyon', ev: 'poke', test: (e) => e.kind === 'tumbleweed' },
     { id: 'turtle', icon: '🐢', name: 'Turtle twirl', how: 'Tap the sea turtle in Coral Reef', ev: 'poke', test: (e) => e.kind === 'turtle' },
     { id: 'goat', icon: '🐐', name: 'Mountain goat', how: 'Tap the goat in Misty Mountains and watch it leap', ev: 'poke', test: (e) => e.kind === 'goat' },
     { id: 'ufo', icon: '🛸', name: 'Beam me up!', how: 'Tap the flying saucer over Star Station', ev: 'poke', test: (e) => e.kind === 'ufo' },

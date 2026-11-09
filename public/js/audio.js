@@ -93,6 +93,8 @@ export const sfx = {
   bleat: () => { for (let i = 0; i < 4; i++) tone(420 - i * 12, 0.09, { type: 'sawtooth', vol: 0.06, at: i * 0.085, slide: i % 2 ? 40 : -40 }); },
   // the sea turtle's somersault: a string of bubbly blubs
   blub: () => { for (let i = 0; i < 5; i++) tone(300 + i * 90, 0.07, { type: 'sine', vol: 0.12, at: i * 0.09, slide: 260 }); },
+  // a sky lantern floating up: soft rising bell notes
+  float: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.6, { type: 'sine', vol: 0.08, at: i * 0.18, attack: 0.04 })),
   jack: () => { [784, 880, 988].forEach((f, i) => tone(f, 0.1, { type: 'triangle', vol: 0.1, at: i * 0.07 })); noise(0.08, { vol: 0.3, freq: 2200, at: 0.22 }); tone(240, 0.35, { type: 'sine', vol: 0.22, slide: 600, at: 0.24 }); },
   error: () => { tone(180, 0.2, { type: 'square', vol: 0.12 }); tone(140, 0.25, { type: 'square', vol: 0.1, at: 0.12 }); },
   chuff: () => noise(0.12, { vol: 0.14, freq: 700, q: 0.6 }),

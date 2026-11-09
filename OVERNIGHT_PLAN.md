@@ -234,6 +234,15 @@ Screenshots taken with headless Chromium (Playwright) at 390×844, 844×390 and 
 - Tests: smoke test (the engine has one headlight beam at night; placing a piece buzzes, and doesn't with Buzz off) and a unit test (the fifth night win earns Night owl, a day win doesn't count) (41 tests).
 - All 41 tests pass; pushed, offline cache railquest-v20, deployed with `wrangler deploy` to https://railway.tszwing.net. Not merged to main.
 
+### Round 33
+- origin/main had nothing new.
+- Phones, a real bug: on the smallest landscape phone (568×320) with a notch, a Candy Land level with six pieces and a full gadget belt in Super mode pushed GO out of the docked panel (only its top edge showed; the panel had to scroll). On screens under 360 px tall the six buttons now share one row with icons only (GO keeps its word), gadget buttons are 40 px, and the panel takes 45% of the width instead of 40%, so every button stays ≥ 36 px. Checked 640×360, 568×320 (notched) and 360×640: GO inside the panel, no scrolling, nothing overlapping.
+- Blossom Garden: tap one of the red lanterns and a glowing paper sky lantern grows out of it and floats up and away, swaying, then fades (up to four at once, one draw call; by day and at night, when it is prettiest). Its lantern positions come from the scenery, so nothing new is placed.
+- Sunny Canyon: the tumbleweeds can be tapped: one great bounce.
+- Content: stickers 🏮 Sky lantern and 🌵 Tumble! (77).
+- New smoke tests: GO fits the panel on a notched 568×320 phone with six pieces and four gadgets (buttons ≥ 34 px); a tapped lantern sends up a sky lantern and a tapped tumbleweed bounces (stickers, no piece placed) (43 tests).
+- All 43 tests pass; pushed, offline cache railquest-v21, deployed with `wrangler deploy` to https://railway.tszwing.net. Not merged to main.
+
 ## Notes for Joe (roadmap work kept apart from this branch)
 This branch (`overnight-upgrade`) has Phase 1 of the roadmap (sticker book, Rush; PR #7) plus tonight's work. It does **not** have:
 - **Phase 2** on local branch `phase2` (`b56aa21`, not pushed): switches, rivers, cows + whistle, night levels (levels 91–130), boss levels with two trains, engine shed, player cards, drone view, tilt, rumble, break reminder, ghost race, weekly cup, move to a new phone. Unit-tested after merging; the full browser pass was not finished.

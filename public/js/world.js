@@ -25,7 +25,7 @@ export const THEMES = {
   mountain: { critters: ['birds', 'goat'], drift: 'mist', sky: ['#7aa9d8', '#eef5fb'], ground: ['#9acb72', '#90c169'], rim: ['#7fae5c', '#77a655'], dirt: '#6e5b4c', rock: '#6a6f74', fog: '#e4edf5', sun: '#fff6e6', sunI: 2.4, hemi: ['#e6f0fb', '#56704a'], hemiI: 1.15, cloud: '#ffffff', hill: ['#7f8a78', '#6a9a50'], snowcap: true },
   reef:   { critters: ['turtle'], sky: ['#0f6fae', '#8ee6ee'], skyLow: '#0a3f73', ground: ['#f2dfb0', '#ecd6a2'], rim: ['#e3cb93', '#dbc28a'], dirt: '#a8865a', rock: '#5d7380', fog: '#6cc8dc', sun: '#d8fbff', sunI: 2.1, hemi: ['#c4f6ff', '#2a6a7a'], hemiI: 1.3, cloud: '#ffffff', hill: ['#6f8fa0', '#f0dca8'], water: 'goo', noClouds: true, noIslands: true, extras: 'reef' },
   space:  { critters: ['ufo'], sky: ['#2a1f66', '#5b4aa8'], skyLow: '#0d0b2e', ground: ['#d6d0e6', '#ccc5de'], rim: ['#ada3c8', '#a59bc0'], dirt: '#5b4f80', rock: '#4a4068', fog: '#2b2266', sun: '#fff4e8', sunI: 2.5, hemi: ['#d4ccff', '#3a2a5a'], hemiI: 1.05, cloud: '#ffffff', stars: 1, hill: ['#8a7fb0', '#dcd5ee'], water: 'goo', noClouds: true, noIslands: true, extras: 'space' },
-  garden: { critters: ['butterflies', 'balloons'], sky: ['#7cc4ee', '#fff0f4'], ground: ['#a6d97c', '#9bd172'], rim: ['#8cc466', '#84bb5f'], dirt: '#8a5a44', rock: '#7a7068', fog: '#ffe9f1', sun: '#fff0e6', sunI: 2.5, hemi: ['#fff0f6', '#5d7d3c'], hemiI: 1.12, cloud: '#ffffff', hill: ['#6aa84a', '#8fcf63'], islandTree: '#ffb7d5', extras: 'garden' },
+  garden: { critters: ['butterflies', 'balloons', 'skyLanterns'], sky: ['#7cc4ee', '#fff0f4'], ground: ['#a6d97c', '#9bd172'], rim: ['#8cc466', '#84bb5f'], dirt: '#8a5a44', rock: '#7a7068', fog: '#ffe9f1', sun: '#fff0e6', sunI: 2.5, hemi: ['#fff0f6', '#5d7d3c'], hemiI: 1.12, cloud: '#ffffff', hill: ['#6aa84a', '#8fcf63'], islandTree: '#ffb7d5', extras: 'garden' },
   toy:    { drift: 'soap', critters: ['toyPlanes', 'jackBox', 'xylophone'], sky: ['#8fd3ff', '#fff4d6'], ground: ['#cdeccf', '#bfe5c2'], rim: ['#ffe7ad', '#ffe09a'], dirt: '#e58b6a', rock: '#9c89b8', fog: '#fff1e0', sun: '#fff6e8', sunI: 2.6, hemi: ['#fffaf0', '#7a9a8a'], hemiI: 1.15, cloud: '#ffffff', hill: ['#ff8fab', '#ffc2d1'], islandTree: '#5cd17a' },
   candy:  { drift: 'sprinkles', critters: ['butterflies', 'gingerbread'], sky: ['#ff9fd0', '#fff2fa'], ground: ['#ffe4f1', '#ffd9ec'], rim: ['#ffc2df', '#ffb9da'], dirt: '#8a4b33', rock: '#6b3a28', fog: '#ffe6f3', sun: '#fff0f6', sunI: 2.5, hemi: ['#fff0fa', '#b0688a'], hemiI: 1.15, cloud: '#ffffff', hill: ['#a8653f', '#fff7fb'] },
 };
@@ -273,6 +273,7 @@ export class Board {
     // ---- scenery ----
     const still = []; // scenery with nothing animated, merged below
     const ponds = []; // where ducks can paddle
+    const lanterns = []; // Blossom Garden lanterns: tap one to send up a sky lantern
     const props = []; // where scenery stands (the quarry truck drives round it)
     for (const s of L.scenery) {
       const obj = makeScenery(s.kind, L.theme, s.r);
@@ -283,6 +284,7 @@ export class Board {
       obj.rotation.y = s.kind === 'house' || s.kind === 'windmill' ? Math.round(s.rot / (Math.PI / 2)) * (Math.PI / 2) * 0.25 : s.rot;
       obj.scale.setScalar((big ? 1.05 : s.scale) * 1.15);
       if (s.kind === 'pond') ponds.push({ x: obj.position.x, z: obj.position.z, r: 0.7 * obj.scale.x });
+      if (s.kind === 'lantern') { obj.updateMatrix(); lanterns.push(new THREE.Vector3(0.32, 0.93, 0).applyMatrix4(obj.matrix)); }
       props.push({ x: obj.position.x, z: obj.position.z, r: big ? 1.7 : 0.75 * obj.scale.x + 0.3 });
       if (POKEABLE.has(s.kind)) (this.pokeables || (this.pokeables = [])).push(obj); // tap a toy and it reacts
       // frozen ponds in the snow, lava pools at the volcano, pink syrup in Candy Land (they were all blue water)
@@ -328,7 +330,7 @@ export class Board {
       for (const g of L.gaps || []) block(g.x, g.y, 1.6);
       block(L.start.ox, L.start.oy, 3.6);
       block(L.dest.ox, L.dest.oy, 3);
-      this.critters = critters(kinds, this.root, rnd, { x: sx / 2, z: sz / 2 }, Q, { birdColor: T.birdColor, ponds, blocked, props });
+      this.critters = critters(kinds, this.root, rnd, { x: sx / 2, z: sz / 2 }, Q, { birdColor: T.birdColor, ponds, blocked, props, lanterns });
       this.animators.push(...this.critters.anims);
     }
     for (let i = 0; i < nClouds; i++) {
@@ -1347,7 +1349,7 @@ function mulberry(a) {
 }
 
 // Toy Town toys you can tap (their model is a wrapper with one inner part, see scenery2.js `bigger`)
-const NIGHT_CRITTERS = new Set(['volcano', 'truck', 'jackBox', 'xylophone', 'ufo']); // toys don't sleep, nor do flying saucers
+const NIGHT_CRITTERS = new Set(['volcano', 'truck', 'jackBox', 'xylophone', 'ufo', 'skyLanterns']); // toys don't sleep, nor do flying saucers
 const POKEABLE = new Set(['teddy', 'spinTop', 'balloon', 'toyBlocks']);
 
 /**

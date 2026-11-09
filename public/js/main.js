@@ -254,7 +254,8 @@ function layout() {
       st.transform = 'none'; st.top = st.bottom = st.left = st.right = st.width = st.maxWidth = st.maxHeight = '';
       if (side) {
         // docked on the right edge of this view, under the top bar
-        const pw = Math.min(n === 1 ? 300 : 210, Math.floor(v.rect.w * (n === 1 ? 0.4 : 0.46)));
+        // very short screens put the six buttons in one row (style.css), so the panel takes a little more width
+        const pw = Math.min(n === 1 ? 300 : 210, Math.floor(v.rect.w * (n === 1 ? (H < 361 ? 0.45 : 0.4) : 0.46)));
         const rightEdge = v.rect.x + v.rect.w - 8 - (i === n - 1 ? safe.right : 0);
         st.left = (rightEdge - pw) + 'px';
         st.width = pw + 'px';
@@ -1572,8 +1573,8 @@ function endDrag(e) {
   return drag;
 }
 canvas.addEventListener('pointercancel', endDrag);
-const POKE_WAIT = { moon: 2400, plane: 1600, heli: 1400, volcano: 2200, ufo: 3300, turtle: 1500 };
-const POKE_SFX = { duck: sfx.quack, toyBlocks: sfx.clatter, moon: sfx.twinkle, plane: sfx.zoom, heli: sfx.wokka, volcano: sfx.rumble, truck: sfx.dump, jack: sfx.jack, gingerbread: sfx.giggle, ufo: sfx.beam, goat: sfx.bleat, turtle: sfx.blub };
+const POKE_WAIT = { moon: 2400, plane: 1600, heli: 1400, volcano: 2200, ufo: 3300, turtle: 1500, lantern: 1800 };
+const POKE_SFX = { duck: sfx.quack, toyBlocks: sfx.clatter, moon: sfx.twinkle, plane: sfx.zoom, heli: sfx.wokka, volcano: sfx.rumble, truck: sfx.dump, jack: sfx.jack, gingerbread: sfx.giggle, ufo: sfx.beam, goat: sfx.bleat, turtle: sfx.blub, lantern: sfx.float };
 // the Toy Town xylophone: each tap plays the next note of a tune ("xylo4", "xylo0!" after its last note)
 function xylophone(hit) {
   sfx.note(parseInt(hit.slice(4), 10));

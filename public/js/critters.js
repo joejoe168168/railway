@@ -358,7 +358,7 @@ function setWing(im, i, pos, yaw, flap, side, scale, pitch = 0) {
  * blocked: [{ x, z, r }] places walkers keep clear of (track, stations).
  * Returns { anims, hit(raycaster) } — hit() makes a tapped butterfly, duck or penguin react and returns its kind.
  */
-export function critters(kinds, root, rnd, extent, Q, { birdColor = '#3d3a4a', ponds = [], blocked = [], props = [] } = {}) {
+export function critters(kinds, root, rnd, extent, Q, { birdColor = '#3d3a4a', ponds = [], blocked = [], props = [], lanterns = [] } = {}) {
   const anims = [];
   const hitters = [];
   const out = { anims, hit: (ray) => { for (const h of hitters) { const k = h(ray); if (k) return k; } return null; } };
@@ -453,12 +453,16 @@ export function critters(kinds, root, rnd, extent, Q, { birdColor = '#3d3a4a', p
     im.castShadow = true;
     root.add(im);
     const span = extent.x * 2 + 6;
-    const weeds = Array.from({ length: n }, (_, i) => ({ z: (i % 2 ? -1 : 1) * (extent.z - 1), off: rnd() * span, sp: 1.1 + rnd() * 0.8, ph: rnd() * 6.3, k: 0.8 + rnd() * 0.4 }));
+    const weeds = Array.from({ length: n }, (_, i) => ({ z: (i % 2 ? -1 : 1) * (extent.z - 1), off: rnd() * span, sp: 1.1 + rnd() * 0.8, ph: rnd() * 6.3, k: 0.8 + rnd() * 0.4, hop: -99, pos: new THREE.Vector3() }));
+    let now = 0;
     anims.push((t) => {
+      now = t;
       for (let i = 0; i < n; i++) {
         const w = weeds[i];
         const x = ((t * w.sp + w.off) % span) - span / 2;
-        dummy.position.set(x, 0.4 * w.k + Math.abs(Math.sin(t * 3.2 * w.sp + w.ph)) * 0.35, w.z + Math.sin(t * 0.7 + w.ph) * 0.4);
+        const k = (t - w.hop) / 1.1, big = k >= 0 && k < 1 ? Math.sin(k * Math.PI) * 2.2 : 0; // tapped: one great bounce
+        dummy.position.set(x, 0.4 * w.k + Math.abs(Math.sin(t * 3.2 * w.sp + w.ph)) * 0.35 + big, w.z + Math.sin(t * 0.7 + w.ph) * 0.4);
+        w.pos.copy(dummy.position);
         dummy.rotation.set(w.ph, 0, -(x + span / 2) / (0.42 * w.k));
         dummy.scale.setScalar(w.k);
         dummy.updateMatrix();
@@ -466,6 +470,55 @@ export function critters(kinds, root, rnd, extent, Q, { birdColor = '#3d3a4a', p
       }
       im.instanceMatrix.needsUpdate = true;
     });
+    hitters.push((ray) => {
+      for (const w of weeds) {
+        if (ray.ray.distanceSqToPoint(w.pos) > 1.1 * 1.1 || now - w.hop < 1.2) continue;
+        w.hop = now;
+        return 'tumbleweed';
+      }
+      return null;
+    });
+    out.tumbleweeds = weeds;
+  }
+  if (kinds.includes('skyLanterns') && lanterns.length) {
+    // Blossom Garden: tap a red lantern and a glowing paper sky lantern floats up from it, sways and fades away
+    const SKY = 4;
+    const lampGeo = painted([
+      [new THREE.CylinderGeometry(0.22, 0.16, 0.42, 10, 1, true), '#ffb35a', 0, 0, 0],
+      [new THREE.CylinderGeometry(0.16, 0.16, 0.03, 10), '#7a4a2a', 0, -0.21, 0],
+      [new THREE.SphereGeometry(0.07, 6, 4), '#fff1a0', 0, -0.17, 0],
+    ]);
+    const im = new THREE.InstancedMesh(lampGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, transparent: true }), SKY);
+    im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    im.frustumCulled = false;
+    im.count = 0;
+    root.add(im);
+    const flying = [], spots = lanterns.map((p) => ({ pos: new THREE.Vector3(p.x, p.y, p.z), last: -99 }));
+    let now = 0;
+    anims.push((t) => {
+      now = t;
+      for (let i = flying.length - 1; i >= 0; i--) if (t - flying[i].t0 > 7) flying.splice(i, 1);
+      flying.forEach((f, i) => {
+        const k = t - f.t0;
+        dummy.position.set(f.x + Math.sin(k * 1.3 + f.ph) * 0.35 * k * 0.4 + k * 0.25, f.y + k * 0.9, f.z - k * 0.35);
+        dummy.rotation.set(0, k * 0.6, Math.sin(k * 2 + f.ph) * 0.12);
+        dummy.scale.setScalar(2.5 * Math.min(1, k * 3) * (k > 6 ? Math.max(0.01, 1 - (k - 6)) : 1)); // grows out of the lantern, shrinks away at the end
+        dummy.updateMatrix();
+        im.setMatrixAt(i, dummy.matrix);
+      });
+      im.count = flying.length;
+      im.instanceMatrix.needsUpdate = true;
+    });
+    hitters.push((ray) => {
+      for (const s of spots) {
+        if (ray.ray.distanceSqToPoint(s.pos) > 0.9 * 0.9 || now - s.last < 1.5 || flying.length >= SKY) continue;
+        s.last = now;
+        flying.push({ x: s.pos.x, y: s.pos.y + 0.2, z: s.pos.z, t0: now, ph: rnd() * 6.3 });
+        return 'lantern';
+      }
+      return null;
+    });
+    out.skyLanterns = { spots, flying };
   }
   if (kinds.includes('balloons')) {
     // far beyond the board and high up, drifting slowly sideways and bobbing: they fill the empty sky on a portrait phone
