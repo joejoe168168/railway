@@ -47,6 +47,7 @@ export const DIFFICULTY = {
   space:    { label: 'Space',    w: 9, h: 9, gaps: [4, 5], minLen: 18, maxLen: 40, decoy: 0.9,  consec: 0.5, rocks: 0.5,  lure: 5, cross: 1, tunnels: 1, theme: 'space' },
   garden:   { label: 'Garden',   w: 9, h: 9, gaps: [4, 5], minLen: 18, maxLen: 42, decoy: 0.95, consec: 0.6, rocks: 0.55, lure: 5, cross: 1, tunnels: 1, theme: 'garden' },
   toy:      { label: 'Toy Town', w: 9, h: 9, gaps: [5, 6], minLen: 20, maxLen: 46, decoy: 1.0,  consec: 0.6, rocks: 0.6,  lure: 5, cross: 1, tunnels: 1, theme: 'toy' },
+  dino:     { label: 'Dino Valley', w: 9, h: 9, gaps: [5, 6], minLen: 20, maxLen: 46, decoy: 1.0,  consec: 0.6, rocks: 0.75, lure: 5, cross: 1, tunnels: 1, theme: 'dino' },
   ultimate: { label: 'Ultimate', w: 9, h: 9, gaps: [5, 6], minLen: 20, maxLen: 46, decoy: 1.0,  consec: 0.6, rocks: 0.7,  lure: 5, cross: 2, tunnels: 2, theme: 'candy' },
 };
 
@@ -71,6 +72,8 @@ export const WORLDS = [
     intro: ['🌸 Blossom Garden', 'Peach blossoms and red lanterns. Look for the crossing and the bamboo hill tunnel!'] },
   { theme: 'toy', name: 'Toy Town', difficulty: 'toy', icon: '🧸', blurb: '5–6 pieces · crossings · toy-block hills',
     intro: ['🧸 Toy Town', 'A train set in the playroom! Teddies, building blocks and balloons. Up to six pieces to find!'] },
+  { theme: 'dino', name: 'Dino Valley', difficulty: 'dino', icon: '🦕', blurb: '5–6 pieces · crossings · jungle hills',
+    intro: ['🦕 Dino Valley', 'Long, long ago! Ferns, giant eggs and a friendly long-neck dinosaur. Watch out for boulders on the rails.'] },
 ];
 export const LEVELS_PER_WORLD = 10;
 export const TOTAL_LEVELS = WORLDS.length * LEVELS_PER_WORLD;
@@ -151,6 +154,7 @@ const SCENERY = {
   space:  [['crater', 22], ['moonRock', 18], ['crystal', 16], ['rocket', 7], ['dish', 7], ['alien', 8]],
   garden: [['blossomTree', 30], ['bamboo', 16], ['lantern', 12], ['pavilion', 5], ['koiPond', 6], ['flowers', 10], ['rock', 6], ['house', 5]],
   toy:    [['toyBlocks', 18], ['teddy', 9], ['spinTop', 8], ['balloon', 10], ['duckPond', 5], ['tree', 18], ['house', 8], ['flowers', 8]],
+  dino:   [['fern', 26], ['cycad', 16], ['palm', 10], ['dinoEgg', 8], ['rock', 14], ['pond', 5], ['bush', 8]],
   candy:  [['lollipop', 22], ['candyCane', 16], ['cupcake', 12], ['gumdrop', 22], ['pond', 5], ['house', 6]],
 };
 

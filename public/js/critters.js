@@ -340,6 +340,25 @@ function goatGeometry() {
   ]);
 }
 
+function dinoGeometry() {
+  // a friendly long-neck dinosaur facing -z: round body, four stumpy legs, a long neck curving up to a small
+  // smiling head, a tapering tail, and darker spots along its back
+  const skin = '#6aa6e0', spot = '#4a7fc0', belly = '#dcecfa';
+  const leg = (x, z) => [new THREE.CylinderGeometry(0.13, 0.15, 0.55, 8), skin, x, 0.27, z];
+  return painted([
+    [new THREE.SphereGeometry(0.5, 14, 10), skin, 0, 0.78, 0.1, 0.9, 0.75, 1.3],                       // body
+    [new THREE.SphereGeometry(0.42, 12, 8), belly, 0, 0.66, 0.05, 0.8, 0.5, 1.1],                       // tummy
+    [new THREE.CylinderGeometry(0.11, 0.17, 1.0, 10).rotateX(0.55), skin, 0, 1.25, -0.6],               // neck
+    [new THREE.SphereGeometry(0.17, 10, 8), skin, 0, 1.72, -0.86, 0.9, 0.85, 1.25],                     // head
+    [new THREE.SphereGeometry(0.035, 6, 4), '#1d1d1d', -0.08, 1.78, -0.94],
+    [new THREE.SphereGeometry(0.035, 6, 4), '#1d1d1d', 0.08, 1.78, -0.94],
+    [new THREE.TorusGeometry(0.05, 0.012, 4, 8, Math.PI).rotateX(Math.PI / 2 - 0.4).rotateZ(Math.PI), '#2a4a3a', 0, 1.67, -1.01], // smile
+    [new THREE.ConeGeometry(0.2, 1.1, 8).rotateX(-Math.PI / 2 - 0.25), skin, 0, 0.72, 0.98],           // tail
+    ...[[0, 1.08, 0.05], [0, 1.02, 0.42], [0, 1.0, -0.3], [0.22, 0.92, 0.2], [-0.22, 0.92, -0.05]].map(([x, y, z]) => [new THREE.SphereGeometry(0.09, 6, 4), spot, x, y, z, 1, 0.4, 1]),
+    leg(-0.24, -0.32), leg(0.24, -0.32), leg(-0.24, 0.48), leg(0.24, 0.48),
+  ]);
+}
+
 const dummy = new THREE.Object3D();
 const euler = new THREE.Euler(0, 0, 0, 'YXZ');
 
@@ -1031,6 +1050,51 @@ export function critters(kinds, root, rnd, extent, Q, { birdColor = '#3d3a4a', p
       if (ray.ray.distanceSqToPoint(at) > 1.4 * 1.4 || now - g.leap < 1.3) return null;
       g.leap = now;
       return 'goat';
+    });
+  }
+
+  if (kinds.includes('dino')) {
+    // Dino Valley: a long-neck dinosaur plodding round the edge of the island, turning back before any track;
+    // it stops now and then to look about; tap it and it rears up and roars
+    const ring = edgeRing(extent, blocked);
+    const im = new THREE.InstancedMesh(dinoGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true }), 1);
+    im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    im.frustumCulled = false;
+    im.castShadow = true;
+    im.count = ring.starts.length ? 1 : 0;
+    root.add(im);
+    out.dino = im;
+    const d = { u: ring.starts[Math.floor(rnd() * ring.starts.length)] ?? 0, dir: rnd() < 0.5 ? 1 : -1, roar: -99, ph: rnd() * 6.3 };
+    const eu = new THREE.Euler(0, 0, 0, 'YXZ');
+    let now = 0, last = 0;
+    anims.push((t) => {
+      if (!im.count) return;
+      const dt = Math.min(0.1, Math.max(0, t - last));
+      last = now = t;
+      const k = (t - d.roar) / 1.8, roaring = k >= 0 && k < 1;
+      const resting = roaring || Math.sin(t * 0.25 + d.ph) > 0.55;
+      const next = d.u + d.dir * dt * (resting ? 0 : 0.45);
+      if (ring.free(next)) d.u = next; else d.dir = -d.dir;
+      const [x, z, side] = ring.along(d.u);
+      const plod = resting ? 0 : Math.sin(t * 4 + d.ph);
+      // rearing: tips back on its hind legs, then thumps down
+      const rear = roaring ? Math.sin(Math.min(1, k * 1.6) * Math.PI) * 0.45 : 0;
+      dummy.position.set(x, Math.abs(plod) * 0.05 + rear * 0.5, z);
+      eu.set(rear, ring.YAW[side] + (d.dir < 0 ? Math.PI : 0) + (resting && !roaring ? Math.sin(t * 0.8) * 0.5 : 0), plod * 0.04);
+      dummy.quaternion.setFromEuler(eu);
+      dummy.scale.setScalar(2.2);
+      dummy.updateMatrix();
+      im.setMatrixAt(0, dummy.matrix);
+      im.instanceMatrix.needsUpdate = true;
+    });
+    const at = new THREE.Vector3();
+    hitters.push((ray) => {
+      if (!im.count) return null;
+      im.getMatrixAt(0, dummy.matrix);
+      at.setFromMatrixPosition(dummy.matrix).y += 1.8;
+      if (ray.ray.distanceSqToPoint(at) > 2 * 2 || now - d.roar < 1.9) return null;
+      d.roar = now;
+      return 'dino';
     });
   }
 

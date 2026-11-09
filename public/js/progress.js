@@ -85,7 +85,7 @@ export const MISSIONS = [
   { id: 'flutter', text: 'Tap a butterfly in Green Valley 🦋', goal: 1, ev: 'poke', test: (e) => e.kind === 'butterfly' },
   { id: 'win5', text: 'Finish 5 levels', goal: 5, ev: 'win' },
   { id: 'nohint2', text: 'Finish 2 levels without a hint 💡', goal: 2, ev: 'win', test: (e) => e.hints === 0 },
-  { id: 'animals3', text: 'Tap 3 animals: butterflies, ducks, penguins, goats or turtles 🐾', goal: 3, ev: 'poke', test: (e) => ['butterfly', 'duck', 'penguin', 'goat', 'turtle'].includes(e.kind) },
+  { id: 'animals3', text: 'Tap 3 animals: butterflies, ducks, penguins, goats, turtles or dinosaurs 🐾', goal: 3, ev: 'poke', test: (e) => ['butterfly', 'duck', 'penguin', 'goat', 'turtle', 'dino'].includes(e.kind) },
   { id: 'toys3', text: 'Play with 3 toys in Toy Town 🧸', goal: 3, ev: 'poke', test: (e) => ['teddy', 'spinTop', 'balloon', 'toyBlocks', 'plane', 'jack', 'xylo'].includes(e.kind) },
   { id: 'sky1', text: 'Tap something flying: a toy plane, the helicopter, a flying saucer or the Moon 🚁', goal: 1, ev: 'poke', test: (e) => ['plane', 'heli', 'ufo', 'moon'].includes(e.kind) },
   { id: 'moon1', text: 'Wake up the Moon on a night puzzle 🌙', goal: 1, ev: 'poke', test: (e) => e.kind === 'moon' },
@@ -261,6 +261,7 @@ export const STICKER_GROUPS = [
     { id: 'dump', icon: '🚚', name: 'Dump truck', how: 'Tap the dump truck in Stone Quarry and it tips its rocks', ev: 'poke', test: (e) => e.kind === 'truck' },
     { id: 'erupt', icon: '🔥', name: 'Lava show', how: 'Tap the volcano at Lava Ridge and watch it erupt', ev: 'poke', test: (e) => e.kind === 'volcano' },
     { id: 'nightowl', icon: '🌙', name: 'Night owl', how: 'Finish 5 puzzles at night', check: (s) => (s.tally.nights || 0) >= 5 },
+    { id: 'roar', icon: '🦖', name: 'Roar!', how: 'Tap the long-neck dinosaur in Dino Valley', ev: 'poke', test: (e) => e.kind === 'dino' },
     { id: 'skylantern', icon: '🏮', name: 'Sky lantern', how: 'Tap a red lantern in Blossom Garden and watch a lantern float away', ev: 'poke', test: (e) => e.kind === 'lantern' },
     { id: 'tumble', icon: '🌵', name: 'Tumble!', how: 'Tap a tumbleweed in Sunny Canyon', ev: 'poke', test: (e) => e.kind === 'tumbleweed' },
     { id: 'turtle', icon: '🐢', name: 'Turtle twirl', how: 'Tap the sea turtle in Coral Reef', ev: 'poke', test: (e) => e.kind === 'turtle' },
@@ -330,8 +331,8 @@ export function stickerEvent(s, ev, d = {}) {
 
 // ---------------------------------------------------------------- adaptive difficulty & Today's Trip
 /** Puzzle kinds from gentle to hard. A player's skill (0-10) is a position on this ladder. */
-export const SKILL_LADDER = ['easy', 'moderate', 'hard', 'reef', 'junction', 'expert', 'tricky', 'tunnel', 'space', 'garden', 'master', 'toy', 'ultimate'];
-export const TRIP_THEMES = ['meadow', 'autumn', 'snow', 'desert', 'quarry', 'volcano', 'city', 'mountain', 'candy', 'reef', 'space', 'garden', 'toy'];
+export const SKILL_LADDER = ['easy', 'moderate', 'hard', 'reef', 'junction', 'expert', 'tricky', 'tunnel', 'space', 'garden', 'master', 'toy', 'dino', 'ultimate'];
+export const TRIP_THEMES = ['meadow', 'autumn', 'snow', 'desert', 'quarry', 'volcano', 'city', 'mountain', 'candy', 'reef', 'space', 'garden', 'toy', 'dino'];
 export const TRIP_BONUS = 40;
 
 /** Starting skill for a save that has none yet: from how far they got in Adventure. */

@@ -106,7 +106,8 @@ button { cursor: pointer; border: 0; }
 .d-space { background: linear-gradient(135deg, #8a7fe0, #2a1f66); }
 .d-garden { background: linear-gradient(135deg, #ff9cc4, #e0567f); }
 .d-toy { background: linear-gradient(135deg, #7cc6ff, #9b5de5); }
-.badge.reef { background: #0f8fb8; } .badge.space { background: #5b4aa8; } .badge.garden { background: #e0567f; } .badge.toy { background: #7b5cf0; }
+.d-dino { background: linear-gradient(135deg, #8fd16a, #3f8f3a); }
+.badge.reef { background: #0f8fb8; } .badge.space { background: #5b4aa8; } .badge.garden { background: #e0567f; } .badge.toy { background: #7b5cf0; } .badge.dino { background: #4f9a2f; }
 
 /* forms */
 .seg { display: inline-flex; background: #ece8f7; border-radius: 14px; padding: 4px; gap: 4px; margin-bottom: 12px; }

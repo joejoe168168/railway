@@ -243,6 +243,14 @@ Screenshots taken with headless Chromium (Playwright) at 390×844, 844×390 and 
 - New smoke tests: GO fits the panel on a notched 568×320 phone with six pieces and four gadgets (buttons ≥ 34 px); a tapped lantern sends up a sky lantern and a tapped tumbleweed bounces (stickers, no piece placed) (43 tests).
 - All 43 tests pass; pushed, offline cache railquest-v21, deployed with `wrangler deploy` to https://railway.tszwing.net. Not merged to main.
 
+### Round 34
+- origin/main had nothing new.
+- New world 🦕 Dino Valley, levels 131–140 (levels 1–130 and every old Quick Play difficulty checked identical to before, seed by seed; all ten new levels have exactly one answer): a warm jungle sky, ferns, little cycad palms with scaly trunks, palms, nests of big spotted dinosaur eggs, boulders on the rails (rocks 0.75) and mossy jungle tunnel hills topped with cycads or ferns. 5–6 pieces with a crossing and a tunnel, like Toy Town. A friendly long-neck dinosaur (sky blue: the first, mint green one vanished into the grass) plods round the edge of the island on `edgeRing()`, stopping to look about; tap it and it rears up on its hind legs with a deep roar. Medium: 269–290 draw calls.
+- Wired in everywhere a world goes: Quick Play button, both race difficulty menus, the online server's list, Today's Trip (between Toy Town and Ultimate), the world colour and the top-bar badge, "140 levels" on the title.
+- Content: stickers 🦖 Roar! and the Dino Valley world sticker (79); the "tap 3 animals" mission counts the dinosaur.
+- Tests: unit test (levels 131 and 140 are Dino Valley); smoke test (the dinosaur never comes within a cell of the track and roars when tapped; sticker, no piece placed) (44 tests).
+- All 44 tests pass; pushed, offline cache railquest-v22, deployed with `wrangler deploy` to https://railway.tszwing.net. Not merged to main.
+
 ## Notes for Joe (roadmap work kept apart from this branch)
 This branch (`overnight-upgrade`) has Phase 1 of the roadmap (sticker book, Rush; PR #7) plus tonight's work. It does **not** have:
 - **Phase 2** on local branch `phase2` (`b56aa21`, not pushed): switches, rivers, cows + whistle, night levels (levels 91–130), boss levels with two trains, engine shed, player cards, drone view, tilt, rumble, break reminder, ghost race, weekly cup, move to a new phone. Unit-tested after merging; the full browser pass was not finished.

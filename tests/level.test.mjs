@@ -107,6 +107,8 @@ test('old campaign levels never change when worlds are added (levels 1–110 kee
   assert.equal(campaignParams(110).theme, 'space');
   assert.equal(campaignParams(111).theme, 'garden');
   assert.equal(campaignParams(121).theme, 'toy');
+  assert.equal(campaignParams(131).theme, 'dino');
+  assert.equal(campaignParams(140).theme, 'dino');
   assert.equal(campaignParams(120).theme, 'garden');
   assert.equal(campaignParams(91).seed, 7919 * 91 + 12345);
 });

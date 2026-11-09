@@ -1153,7 +1153,7 @@ function unlocked(n) {
 function renderLevels() {
   const total = Object.values(save.stars).reduce((a, b) => a + b, 0);
   $('#total-stars').textContent = `★ ${total} / ${TOTAL_LEVELS * 3}`;
-  const wc = ['#2fb36b', '#ff8a2a', '#2f7fe0', '#c2408a', '#6f7b88', '#c8361f', '#3a6fd8', '#4f8a5b', '#ff4f9a', '#0f8fb8', '#5b4aa8', '#e0567f', '#7b5cf0'];
+  const wc = ['#2fb36b', '#ff8a2a', '#2f7fe0', '#c2408a', '#6f7b88', '#c8361f', '#3a6fd8', '#4f8a5b', '#ff4f9a', '#0f8fb8', '#5b4aa8', '#e0567f', '#7b5cf0', '#4f9a2f'];
   $('#worlds').innerHTML = WORLDS.map((w, i) => {
     const got = Array.from({ length: LEVELS_PER_WORLD }, (_, k) => save.stars[i * LEVELS_PER_WORLD + k + 1] || 0).reduce((a, b) => a + b, 0);
     return `<button class="world ${i === worldTab ? 'on' : ''}" data-w="${i}" style="--wc:${wc[i]}"><i>${w.icon}</i><b>${w.name}</b><small><span class="wb">${w.blurb} · </span>★${got}</small></button>`;
@@ -1574,7 +1574,7 @@ function endDrag(e) {
 }
 canvas.addEventListener('pointercancel', endDrag);
 const POKE_WAIT = { moon: 2400, plane: 1600, heli: 1400, volcano: 2200, ufo: 3300, turtle: 1500, lantern: 1800 };
-const POKE_SFX = { duck: sfx.quack, toyBlocks: sfx.clatter, moon: sfx.twinkle, plane: sfx.zoom, heli: sfx.wokka, volcano: sfx.rumble, truck: sfx.dump, jack: sfx.jack, gingerbread: sfx.giggle, ufo: sfx.beam, goat: sfx.bleat, turtle: sfx.blub, lantern: sfx.float };
+const POKE_SFX = { duck: sfx.quack, toyBlocks: sfx.clatter, moon: sfx.twinkle, plane: sfx.zoom, heli: sfx.wokka, volcano: sfx.rumble, truck: sfx.dump, jack: sfx.jack, gingerbread: sfx.giggle, ufo: sfx.beam, goat: sfx.bleat, turtle: sfx.blub, lantern: sfx.float, dino: sfx.roar };
 // the Toy Town xylophone: each tap plays the next note of a tune ("xylo4", "xylo0!" after its last note)
 function xylophone(hit) {
   sfx.note(parseInt(hit.slice(4), 10));

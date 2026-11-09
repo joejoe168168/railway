@@ -727,3 +727,37 @@ test('Blossom Garden lanterns send up a sky lantern when tapped; Sunny Canyon tu
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('Dino Valley: the long-neck dinosaur keeps off the track and roars when tapped', { timeout: 180000 }, async () => {
+  const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
+  await page.goto(BASE + '/?q=medium', { waitUntil: 'load' });
+  await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+  await page.evaluate(() => { const s = window.__rq.save; s.settings.autoGo = false; s.settings.coach = false; s.settings.unlock = true; window.__rq.timeScale = 3; window.__rq.startSingle({ campaign: 131 }); });
+  await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 2, null, { timeout: 60000 });
+  const worst = await page.evaluate(async () => {
+    const B = window.__rq.views.find((v) => v.player).board, L = B.level, im = B.critters.dino, M = im.matrix.clone(), P = B.camera.position.clone(), c = P.clone();
+    let w = 99;
+    for (let k = 0; k < 10; k++) {
+      await new Promise((r) => setTimeout(r, 250));
+      if (!im.count) return -1;
+      im.getMatrixAt(0, M); P.setFromMatrixPosition(M);
+      for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) if (L.tiles[y][x]) { B.cellPos(x, y, c); w = Math.min(w, Math.hypot(c.x - P.x, c.z - P.z)); }
+    }
+    return w;
+  });
+  assert.ok(worst > 1.2, `the dinosaur keeps off the track (closest ${worst.toFixed(2)})`);
+  await page.evaluate(() => { window.__rq.timeScale = 0; });
+  const spot = await page.evaluate(() => {
+    const B = window.__rq.views.find((v) => v.player).board, v = window.__rq.views.find((w) => w.player), M = B.critters.dino.matrix.clone();
+    B.critters.dino.getMatrixAt(0, M);
+    const q = B.root.localToWorld(B.camera.position.clone().setFromMatrixPosition(M).setY(1.8)).project(B.camera);
+    return [v.rect.x + ((q.x + 1) / 2) * v.rect.w, v.rect.y + ((1 - q.y) / 2) * v.rect.h, document.querySelector('.panel').getBoundingClientRect().top];
+  });
+  assert.ok(spot[0] > 5 && spot[0] < 385 && spot[1] > 90 && spot[1] < spot[2] - 10, 'the dinosaur is on screen');
+  await page.evaluate(() => { window.__rq.timeScale = 1; });
+  await page.touchscreen.tap(Math.min(380, Math.max(10, spot[0])), spot[1]);
+  await page.waitForFunction(() => !!window.__rq.save.stickers.roar, null, { timeout: 30000 });
+  assert.equal(await page.evaluate(() => window.__rq.game.players[0].choices.length), 0, 'no piece was placed');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

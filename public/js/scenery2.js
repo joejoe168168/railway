@@ -467,7 +467,58 @@ function duckPond(rnd) {
   return g;
 }
 
-export const EXTRA_SCENERY = { toyBlocks: bigger(1.35, toyBlocks), teddy: bigger(1.45, teddy), spinTop: bigger(1.4, spinTop), balloon: bigger(1.2, balloon), duckPond, blossomTree, bamboo, lantern, pavilion, koiPond, seaweed, coral, shell, starfish, chest, anchor, crater, rocket, dish, crystal, alien, moonRock, fishy: (r) => { const g = new THREE.Group(); const f = fish(r, 0.9); f.position.y = 0.5; g.add(f); g.userData.hover = f; return g; } };
+
+// Dino Valley: ferns, little cycad palms and nests of spotted dinosaur eggs.
+function fern(rnd) {
+  // fronds arching out from the middle
+  const g = new THREE.Group();
+  const greens = ['#3f9a3a', '#4fb046', '#5fc050'];
+  const n = 6 + Math.floor(rnd * 3);
+  for (let i = 0; i < n; i++) {
+    const f = mesh(new THREE.ConeGeometry(0.07, 0.62, 4), mat(greens[i % 3]), 0, 0, 0);
+    f.geometry = f.geometry.clone().translate(0, 0.31, 0);
+    f.rotation.set(0.95 + (i % 2) * 0.2, (i / n) * Math.PI * 2 + rnd, 0, 'YXZ');
+    f.position.y = 0.04;
+    g.add(f);
+  }
+  return g;
+}
+function cycad(rnd) {
+  // a short, fat scaly trunk with a crown of stiff feathery leaves
+  const g = new THREE.Group();
+  const h = 0.45 + rnd * 0.3;
+  g.add(mesh(new THREE.CylinderGeometry(0.14, 0.2, h, 7), mat('#8a6a42'), 0, h / 2, 0));
+  g.add(mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.06, 7), mat('#6f5434'), 0, h * 0.5, 0));
+  for (let i = 0; i < 7; i++) {
+    const leaf = mesh(new THREE.BoxGeometry(0.06, 0.02, 0.62), mat(i % 2 ? '#2f8a3a' : '#3fa048'), 0, 0, 0);
+    leaf.geometry = leaf.geometry.clone().translate(0, 0, 0.31);
+    leaf.position.y = h;
+    leaf.rotation.set(-0.55, (i / 7) * Math.PI * 2 + rnd, 0, 'YXZ');
+    g.add(leaf);
+  }
+  return g;
+}
+function dinoEgg(rnd) {
+  // a nest of straw with two or three big spotted eggs
+  const g = new THREE.Group();
+  g.add(mesh(new THREE.TorusGeometry(0.26, 0.09, 6, 12).rotateX(Math.PI / 2), mat('#c9a35a'), 0, 0.08, 0));
+  g.add(mesh(new THREE.CylinderGeometry(0.24, 0.2, 0.06, 12), mat('#a8823f'), 0, 0.03, 0));
+  const shells = ['#f4ecd6', '#dff0d0', '#e8e0f4'], spots = ['#8fbf6a', '#c08a5a', '#8a7ac0'];
+  const n = 2 + (rnd > 0.5 ? 1 : 0);
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2 + rnd * 3, c = Math.floor(rnd * 3 + i) % 3;
+    const egg = mesh(new THREE.SphereGeometry(0.13, 10, 8), mat(shells[c]), Math.cos(a) * 0.1, 0.17, Math.sin(a) * 0.1);
+    egg.scale.set(1, 1.35, 1);
+    g.add(egg);
+    for (let k = 0; k < 3; k++) {
+      const b = (k / 3) * Math.PI * 2 + i;
+      g.add(mesh(new THREE.SphereGeometry(0.03, 6, 4), mat(spots[c]), Math.cos(a) * 0.1 + Math.cos(b) * 0.12, 0.2 + (k - 1) * 0.04, Math.sin(a) * 0.1 + Math.sin(b) * 0.12));
+    }
+  }
+  return g;
+}
+
+export const EXTRA_SCENERY = { fern, cycad, dinoEgg: bigger(1.3, dinoEgg), toyBlocks: bigger(1.35, toyBlocks), teddy: bigger(1.45, teddy), spinTop: bigger(1.4, spinTop), balloon: bigger(1.2, balloon), duckPond, blossomTree, bamboo, lantern, pavilion, koiPond, seaweed, coral, shell, starfish, chest, anchor, crater, rocket, dish, crystal, alien, moonRock, fishy: (r) => { const g = new THREE.Group(); const f = fish(r, 0.9); f.position.y = 0.5; g.add(f); g.userData.hover = f; return g; } };
 
 /** Per-object animation for the new scenery, or null. */
 export function extraAnimator(obj, seed) {
