@@ -165,6 +165,14 @@ Screenshots taken with headless Chromium (Playwright) at 390×844, 844×390 and 
 - Phones: with four engines the Garage buttons wrapped into uneven rows (three rows at 320 px); they are an even grid now (2×2 on phones, one row in landscape), and long "earn it" notes wrap.
 - Tests: a unit test (the Toy Train comes with the 5th Toy Town level, the Engine shed still means the first three), and a smoke test (the Toy Train wins a level with its key turning; the steam engine has a rod each side) (30 tests).
 
+### Round 24
+- origin/main had nothing new.
+- Safe areas: desktop and headless browsers always report 0, so notches could never be checked. New testing aid `?safe=top,right,bottom,left` (px) pretends to be a notched phone; the CSS now reads `var(--sa-*, env(safe-area-inset-*))`, so real phones are unchanged. Checked a portrait iPhone (47 top, 34 bottom) and landscape with the notch left/right (47) and the home bar (21): top bar, panel, level pop-ups and the win state all stay clear; menus scroll inside their safe padding.
+- Title screen: when the menu backdrop is a night board, the moon sat half-hidden behind the title card, and because the backdrop is reframed every frame while it turns, the moon's free-sky search ran every frame. The backdrop has no moon now (and no search).
+- Worlds: 🚁 a little yellow helicopter (bubble window, tail rotor, skids, spinning blades; two instanced meshes) hovers in a lazy figure of eight in Junction City's sky; tap it and it hops and spins round with a wokka-wokka. Misty Mountains finally has mist: soft lumpy sheets drifting slowly across, low over the board (one instanced mesh, not on Low), faint enough that the track stays clear. Draw calls on medium: level 63 356, level 73 405.
+- Content: stickers 🚁 Whirlybird (tap the helicopter) and 🎺 Band practice (toot all four engines' horns; toots now say which engine, counted in `tally.horns`, which old saves start empty) (65). Mission: tap something flying, a toy plane, the helicopter or the Moon (26).
+- Tests: unit test for the horn tally on an old save; smoke test for the helicopter, the mist and a notched landscape phone via `?safe=` (32 tests).
+
 ## Notes for Joe (roadmap work kept apart from this branch)
 This branch (`overnight-upgrade`) has Phase 1 of the roadmap (sticker book, Rush; PR #7) plus tonight's work. It does **not** have:
 - **Phase 2** on local branch `phase2` (`b56aa21`, not pushed): switches, rivers, cows + whistle, night levels (levels 91–130), boss levels with two trains, engine shed, player cards, drone view, tilt, rumble, break reminder, ghost race, weekly cup, move to a new phone. Unit-tested after merging; the full browser pass was not finished.

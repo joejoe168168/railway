@@ -140,3 +140,15 @@ test('the Toy Train is earned with 5 Toy Town levels; the Engine shed sticker st
   assert.equal(skinOf(s).engine, 'toy');
   assert.equal(sticker('toytrain').check(s), true);
 });
+
+test('Band practice: tooting all four horns (old saves start with no horns counted)', async () => {
+  const { stickerEvent } = await import('../public/js/progress.js');
+  const s = upgradeSave({ settings: {}, stars: {} }, { stars: {}, tally: { crash: 3, voice: 0, gadgets: [] }, owned: { paints: ['red'], patterns: ['plain'] }, skin: { paint: 'red', pattern: 'plain' } });
+  assert.deepEqual(s.tally.horns, []);
+  assert.equal(s.tally.crash, 3, 'old counts kept');
+  for (const engine of ['steam', 'tram', 'steam', 'bullet']) stickerEvent(s, 'toot', { engine });
+  assert.equal(!!s.stickers.band, false);
+  const got = stickerEvent(s, 'toot', { engine: 'toy' }).map((k) => k.id);
+  assert.ok(got.includes('band'));
+  assert.deepEqual(s.tally.horns, ['steam', 'tram', 'bullet', 'toy']);
+});

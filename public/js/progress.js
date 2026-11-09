@@ -87,6 +87,7 @@ export const MISSIONS = [
   { id: 'nohint2', text: 'Finish 2 levels without a hint 💡', goal: 2, ev: 'win', test: (e) => e.hints === 0 },
   { id: 'animals3', text: 'Tap 3 animals: butterflies, ducks or penguins 🐾', goal: 3, ev: 'poke', test: (e) => ['butterfly', 'duck', 'penguin'].includes(e.kind) },
   { id: 'toys3', text: 'Play with 3 toys in Toy Town 🧸', goal: 3, ev: 'poke', test: (e) => ['teddy', 'spinTop', 'balloon', 'toyBlocks', 'plane'].includes(e.kind) },
+  { id: 'sky1', text: 'Tap something flying: a toy plane, the helicopter or the Moon 🚁', goal: 1, ev: 'poke', test: (e) => ['plane', 'heli', 'moon'].includes(e.kind) },
   { id: 'moon1', text: 'Wake up the Moon on a night puzzle 🌙', goal: 1, ev: 'poke', test: (e) => e.kind === 'moon' },
 ];
 export const MISSION_COINS = 20;
@@ -108,7 +109,7 @@ export function upgradeSave(s, d) {
   s.gadgets = d.gadgets || Object.fromEntries(GADGETS.map((g) => [g.id, 1]));
   s.missions = d.missions || { date: '', list: [], bonus: false };
   s.stickers = d.stickers || {}; // sticker id -> date earned
-  s.tally = { crash: 0, voice: 0, gadgets: [], ...(d.tally || {}) }; // running counts for stickers
+  s.tally = { crash: 0, voice: 0, gadgets: [], horns: [], ...(d.tally || {}) }; // running counts for stickers
   s.rushBest = d.rushBest || 0;
   s.condition = d.condition ?? maxCondition(s);
   s.daily = { last: '', streak: 0, best: 0, done: {}, ...(d.daily || {}) };
@@ -251,6 +252,8 @@ export const STICKER_GROUPS = [
     { id: 'golden', icon: '🌅', name: 'Golden hour', how: 'Finish a puzzle at sunset', test: (e) => e.sunset },
     { id: 'hug', icon: '🧸', name: 'Big hug', how: 'Tap a teddy bear in Toy Town', ev: 'poke', test: (e) => e.kind === 'teddy', secret: true },
     { id: 'timber', icon: '🧱', name: 'Timber!', how: 'Knock over a block tower in Toy Town', ev: 'poke', test: (e) => e.kind === 'toyBlocks' },
+    { id: 'heli', icon: '🚁', name: 'Whirlybird', how: 'Tap the helicopter over Junction City', ev: 'poke', test: (e) => e.kind === 'heli' },
+    { id: 'band', icon: '🎺', name: 'Band practice', how: 'Toot the horn of all four engines', check: (s) => ['steam', 'tram', 'bullet', 'toy'].every((id) => s.tally.horns.includes(id)) },
     { id: 'loop', icon: '✈️', name: 'Loop the loop', how: 'Tap a toy plane in the Toy Town sky', ev: 'poke', test: (e) => e.kind === 'plane' },
     { id: 'moon', icon: '🌝', name: 'Hello, Moon', how: 'Tap the sleepy Moon on a night puzzle', ev: 'poke', test: (e) => e.kind === 'moon' },
   ]],
@@ -296,6 +299,7 @@ export function stickerEvent(s, ev, d = {}) {
   if (ev === 'crash') s.tally.crash++;
   if (ev === 'voice') s.tally.voice++;
   if (ev === 'gadget' && d.id && !s.tally.gadgets.includes(d.id)) s.tally.gadgets.push(d.id);
+  if (ev === 'toot' && d.engine && !s.tally.horns.includes(d.engine)) s.tally.horns.push(d.engine);
   const out = [];
   for (const k of STICKERS) {
     if (s.stickers[k.id]) continue;

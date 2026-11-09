@@ -353,10 +353,10 @@ kbd { display: inline-block; min-width: 24px; padding: 0 6px; border-radius: 6px
    ===================================================================== */
 html, body { overscroll-behavior: none; touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-text-size-adjust: 100%; }
 input, select, textarea { -webkit-user-select: text; user-select: text; }
-.screen { padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); overscroll-behavior: contain; }
-#topbar { top: calc(8px + env(safe-area-inset-top)); left: calc(10px + env(safe-area-inset-left)); right: calc(10px + env(safe-area-inset-right)); }
-#opponents { top: calc(66px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right)); }
-#voice-bubble { top: calc(66px + env(safe-area-inset-top)); }
+.screen { padding: max(16px, var(--sa-t, env(safe-area-inset-top))) max(16px, var(--sa-r, env(safe-area-inset-right))) max(16px, var(--sa-b, env(safe-area-inset-bottom))) max(16px, var(--sa-l, env(safe-area-inset-left))); overscroll-behavior: contain; }
+#topbar { top: calc(8px + var(--sa-t, env(safe-area-inset-top))); left: calc(10px + var(--sa-l, env(safe-area-inset-left))); right: calc(10px + var(--sa-r, env(safe-area-inset-right))); }
+#opponents { top: calc(66px + var(--sa-t, env(safe-area-inset-top))); right: calc(10px + var(--sa-r, env(safe-area-inset-right))); }
+#voice-bubble { top: calc(66px + var(--sa-t, env(safe-area-inset-top))); }
 .icon-btn { width: 48px; height: 48px; flex: none; }
 .back { width: 48px; height: 48px; }
 .gbtn { min-width: 44px; min-height: 44px; }
@@ -532,13 +532,13 @@ body.land-short .tb-right { gap: 6px; }
   #rank-tabs button, .seg button { min-height: 44px; }
 }
 /* in a single-player level, pop-up messages sit under the top bar instead of over the board's middle */
-body.solo:not(.menu-open) #toast { top: calc(78px + env(safe-area-inset-top)); transform: translateX(-50%); }
+body.solo:not(.menu-open) #toast { top: calc(78px + var(--sa-t, env(safe-area-inset-top))); transform: translateX(-50%); }
 body.solo .toast { font-size: 20px; padding: 10px 18px; }
 /* landscape phones: keep them over the board, clear of the side panel */
-body.solo.land-short #toast { top: calc(56px + env(safe-area-inset-top)); left: calc((100% - 316px) / 2); }
+body.solo.land-short #toast { top: calc(56px + var(--sa-t, env(safe-area-inset-top))); left: calc((100% - 316px) / 2); }
 body.solo.land-short .toast { font-size: 16px; padding: 8px 14px; }
 /* a card never gets wider than the screen (the Online card was 520 px on a 390 px phone) */
-.card { max-width: calc(100vw - 2 * max(16px, env(safe-area-inset-left), env(safe-area-inset-right))); }
+.card { max-width: calc(100vw - 2 * max(16px, var(--sa-l, env(safe-area-inset-left)), var(--sa-r, env(safe-area-inset-right)))); }
 /* small phones (360 px and less): the Today's Trip dots and the level grid stay on screen */
 .big-btn.trip .hero-txt { min-width: 0; }
 .trip-dots { flex-shrink: 0; }
@@ -605,10 +605,10 @@ body.solo.land-short #toast { max-width: 316px; }
 @media (max-width: 480px) { .toast { font-size: 19px; padding: 10px 16px; } .toast small { font-size: 14px; } }
 @media (orientation: landscape) and (max-height: 560px) { .title-card .big-btn.trip .hero-txt { overflow: hidden; } .title-card .big-btn.trip .hero-txt small { font-size: 12px; overflow: hidden; text-overflow: ellipsis; } }
 /* landscape phones: the control panel is docked on the right, so opponents' cards go top-left (they covered the panel's header) */
-body.land-short #opponents { right: auto; left: calc(10px + env(safe-area-inset-left)); width: 190px; }
+body.land-short #opponents { right: auto; left: calc(10px + var(--sa-l, env(safe-area-inset-left))); width: 190px; }
 /* Super mode: while the "👀 3" countdown shows under the top bar, pop-ups sit below it (the level pop-up hid it) */
-body.solo:not(.menu-open):has(.dimmer .peek:not(:empty)) #toast { top: calc(124px + env(safe-area-inset-top)); }
-body.solo.land-short:has(.dimmer .peek:not(:empty)) #toast { top: calc(110px + env(safe-area-inset-top)); }
+body.solo:not(.menu-open):has(.dimmer .peek:not(:empty)) #toast { top: calc(124px + var(--sa-t, env(safe-area-inset-top))); }
+body.solo.land-short:has(.dimmer .peek:not(:empty)) #toast { top: calc(110px + var(--sa-t, env(safe-area-inset-top))); }
 /* phones: 13 worlds as a sideways strip, so the level buttons sit right under them instead of a screen further down */
 @media (max-width: 640px), (orientation: landscape) and (max-height: 560px) {
   .worlds { display: flex; overflow-x: auto; overflow-y: hidden; gap: 8px; padding: 2px 2px 8px; margin: 6px 0 10px; scroll-snap-type: x proximity; overscroll-behavior-x: contain; scrollbar-width: none; }
@@ -634,7 +634,7 @@ body.solo.land-short:has(.dimmer .peek:not(:empty)) #toast { top: calc(110px + e
   .panel:not(.side) .btns { gap: 4px; }
 }
 /* portrait phones in an online race: the opponents' cards sit top-right, so the Super mode "👀 3" countdown moves left of them */
-@media (max-width: 640px) { body:not(.land-short):has(#opponents:not([hidden])) .dimmer .peek { left: calc(10px + env(safe-area-inset-left)); transform: none; } }
+@media (max-width: 640px) { body:not(.land-short):has(#opponents:not([hidden])) .dimmer .peek { left: calc(10px + var(--sa-l, env(safe-area-inset-left))); transform: none; } }
 /* narrow phones, split-screen race: the round chip and the mic leave no room for the title (it showed "R."), so it steps aside */
 @media (max-width: 400px) { body:not(.solo):has(#tb-round:not([hidden])) .tb-title { display: none; } }
 /* split screen, Super mode: the "👀 3" countdown is in each player's panel header instead of over the board */

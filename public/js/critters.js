@@ -70,6 +70,31 @@ function toyPlaneGeometries() {
   return [body, prop];
 }
 
+function helicopterGeometries() {
+  // a little yellow helicopter facing -z: round cabin with a bubble window, tail boom, skids
+  const box = (x, y, z) => new THREE.BoxGeometry(x, y, z);
+  const body = painted([
+    [new THREE.SphereGeometry(0.36, 14, 10), '#ffc93c', 0, 0, 0, 1, 0.9, 1.25],
+    [new THREE.SphereGeometry(0.26, 12, 8), '#9fdcff', 0, 0.06, -0.24, 1.05, 0.85, 0.8],          // bubble window
+    [box(0.1, 0.1, 0.8), '#ffc93c', 0, 0.06, 0.66],                                                 // tail boom
+    [box(0.04, 0.26, 0.18), '#e8503a', 0, 0.16, 1.02],                                              // tail fin
+    [box(0.03, 0.22, 0.04), '#3a3a46', 0.05, 0.12, 1.04],                                           // tail rotor
+    [new THREE.CylinderGeometry(0.06, 0.06, 0.12, 8), '#3a3a46', 0, 0.38, 0],                      // rotor mast
+    [box(0.72, 0.06, 0.08), '#e8503a', 0, -0.06, 0],                                                // a red band
+    ...[-0.22, 0.22].flatMap((x) => [
+      [box(0.04, 0.04, 0.9), '#3a3a46', x, -0.42, -0.02],                                           // skids
+      [box(0.03, 0.16, 0.03), '#3a3a46', x * 0.8, -0.33, -0.2],
+      [box(0.03, 0.16, 0.03), '#3a3a46', x * 0.8, -0.33, 0.16],
+    ]),
+  ]);
+  const rotor = painted([
+    [box(1.7, 0.02, 0.1), '#4a4a58', 0, 0, 0],
+    [box(0.1, 0.02, 1.7), '#4a4a58', 0, 0, 0],
+    [new THREE.CylinderGeometry(0.07, 0.07, 0.06, 8), '#e8503a', 0, 0.02, 0],
+  ]);
+  return [body, rotor];
+}
+
 function duckGeometry() {
   // facing -z: a plump body with a raised tail, a round head, an orange beak
   return painted([
@@ -404,6 +429,41 @@ export function critters(kinds, root, rnd, extent, Q, { birdColor = '#3d3a4a', p
       return null;
     });
     out.planes = planes;
+  }
+  if (kinds.includes('helicopter')) {
+    // a helicopter hovering about in the far sky in a lazy figure of eight; tap it and it spins round
+    const [bodyGeo, rotorGeo] = helicopterGeometries();
+    const body = new THREE.InstancedMesh(bodyGeo, new THREE.MeshLambertMaterial({ vertexColors: true }), 1);
+    const rotor = new THREE.InstancedMesh(rotorGeo, new THREE.MeshLambertMaterial({ vertexColors: true }), 1);
+    for (const im of [body, rotor]) { im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.frustumCulled = false; root.add(im); }
+    const heli = { pos: new THREE.Vector3(), spin: -99, ph: rnd() * 6.3 };
+    const Rx = extent.x * 0.7, cz = -extent.z - 5, K = 1.9;
+    const eu = new THREE.Euler(0, 0, 0, 'YXZ'), blades = new THREE.Matrix4(), M = new THREE.Matrix4();
+    let now = 0;
+    anims.push((t) => {
+      now = t;
+      const a = t * 0.13 + heli.ph;
+      const vx = Math.cos(a) * Rx, vz = Math.cos(2 * a) * 2 * 1.6;
+      heli.pos.set(Math.sin(a) * Rx, 2.6 + Math.sin(t * 0.7) * 0.25, cz + Math.sin(2 * a) * 1.6);
+      const k = (t - heli.spin) / 1.3, spinning = k >= 0 && k < 1;
+      if (spinning) heli.pos.y += Math.sin(k * Math.PI) * 0.9;
+      // nose into the direction of travel, dipped a little; a full turn when tapped
+      eu.set(-0.12, Math.atan2(-vx, -vz) + (spinning ? k * Math.PI * 2 : 0), Math.sin(t * 0.9) * 0.06);
+      dummy.position.copy(heli.pos);
+      dummy.quaternion.setFromEuler(eu);
+      dummy.scale.setScalar(K);
+      dummy.updateMatrix();
+      body.setMatrixAt(0, dummy.matrix);
+      blades.makeRotationY(t * 18).setPosition(0, 0.46, 0);
+      rotor.setMatrixAt(0, M.multiplyMatrices(dummy.matrix, blades));
+      body.instanceMatrix.needsUpdate = rotor.instanceMatrix.needsUpdate = true;
+    });
+    hitters.push((ray) => {
+      if (ray.ray.distanceSqToPoint(heli.pos) > 2.2 * 2.2 || now - heli.spin < 1.4) return null;
+      heli.spin = now;
+      return 'heli';
+    });
+    out.heli = heli;
   }
   return out;
 }

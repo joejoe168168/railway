@@ -394,6 +394,43 @@ test('the wooden Toy Train drives a level to a win, its wind-up key turning; the
   await ctx.close();
 });
 
+test('Junction City: the helicopter spins round when tapped; Misty Mountains has mist; ?safe= keeps the bars out of a notch', { timeout: 180000 }, async () => {
+  const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
+  for (const n of [63, 73]) {
+    await page.goto(BASE + '/?q=medium', { waitUntil: 'load' });
+    await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+    await page.evaluate((n) => { window.__rq.timeScale = 4; window.__rq.save.settings.autoGo = false; window.__rq.save.settings.coach = false; window.__rq.save.settings.unlock = true; window.__rq.startSingle({ campaign: n }); }, n);
+    await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 60000 });
+    if (n === 73) {
+      const mist = await page.evaluate(() => { let k = 0; window.__rq.game.players[0].board.root.traverse((o) => { if (o.isInstancedMesh && o.material.map && o.renderOrder === 3) k++; }); return k; });
+      assert.equal(mist, 1, 'one mist mesh over the mountains');
+      continue;
+    }
+    await page.evaluate(() => { window.__rq.timeScale = 1; });
+    const [x, y] = await page.evaluate(() => { const v = window.__rq.views.find((w) => w.player), B = v.board, q = B.root.localToWorld(B.critters.heli.pos.clone()).project(B.camera); return [v.rect.x + ((q.x + 1) / 2) * v.rect.w, v.rect.y + ((1 - q.y) / 2) * v.rect.h]; });
+    assert.ok(y > 90 && y < 500, `the helicopter is in the sky (y ${Math.round(y)})`);
+    await page.touchscreen.tap(x, y);
+    assert.ok(await page.evaluate(() => window.__rq.game.players[0].board.critters.heli.spin > 0), 'it spins');
+    await page.waitForFunction(() => !!window.__rq.save.stickers.heli, null, { timeout: 8000 });
+    assert.equal(await page.evaluate(() => window.__rq.game.players[0].choices.length), 0, 'no piece was placed');
+  }
+  await ctx.close();
+  // a landscape phone with a notch on the left and a home bar: top bar and panel stay clear of them
+  const L = await open({ width: 844, height: 390 }, true);
+  await L.page.goto(BASE + '/?q=low&safe=0,47,21,47', { waitUntil: 'load' });
+  await L.page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+  await L.page.evaluate(() => { window.__rq.timeScale = 4; window.__rq.save.settings.autoGo = false; window.__rq.save.settings.coach = false; window.__rq.startSingle({ campaign: 47 }); });
+  await L.page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 60000 });
+  const r = await L.page.evaluate(() => {
+    const bar = [...document.querySelectorAll('#topbar > *')].map((e) => e.getBoundingClientRect()).filter((q) => q.width);
+    const p = document.querySelector('.panel').getBoundingClientRect();
+    return { barLeft: Math.min(...bar.map((q) => q.left)), barRight: Math.max(...bar.map((q) => q.right)), panelRight: p.right, panelBottom: p.bottom };
+  });
+  assert.ok(r.barLeft >= 47 && r.barRight <= 844 - 47 && r.panelRight <= 844 - 47 && r.panelBottom <= 390 - 21, JSON.stringify(r));
+  assert.deepEqual([...errors, ...L.errors], []);
+  await L.ctx.close();
+});
+
 test('split screen, Super mode: the look-countdown is in each panel, not over the boards', { timeout: 180000 }, async () => {
   const { ctx, page, errors } = await open({ width: 320, height: 568 }, true);
   await page.evaluate(() => { window.__rq.timeScale = 4; window.__rq.save.settings.superSec = 5; window.__rq.save.settings.coach = false; window.__rq.startLocal(2); });

@@ -632,6 +632,7 @@ const DRIFT = {
 };
 /** Petals, leaves, snowflakes (falling) or embers and soap bubbles (rising) drifting about over the board. Returns animators. */
 export function drift(kind, root, rnd, R0, Q) {
+  if (kind === 'mist') return mist(root, rnd, R0, Q);
   const D = DRIFT[kind];
   if (!D) return [];
   const n = Math.round(D.n * Q.particles);
@@ -665,6 +666,52 @@ export function drift(kind, root, rnd, R0, Q) {
     geo.attributes.position.needsUpdate = true;
     if (D.glow) pm.opacity = 0.75 + Math.sin(t * 5) * 0.2;
   }];
+}
+
+/**
+ * Misty Mountains: soft sheets of mist drifting slowly across, low over the board. Flat planes
+ * (seen from the steep camera they read as banks of fog), all in one instanced mesh; faint enough
+ * that the track stays easy to read.
+ */
+function mist(root, rnd, R0, Q) {
+  const n = Q.name === 'high' ? 9 : 6;
+  const span = R0 * 2.6;
+  const im = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: mistTexture(), color: '#f4f7ff', transparent: true, opacity: 0.6, depthWrite: false, fog: false }), n);
+  im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  im.frustumCulled = false;
+  im.renderOrder = 3; // over the board and its scenery
+  root.add(im);
+  const puffs = Array.from({ length: n }, (_, i) => ({ x: (i / n - 0.5) * span + rnd() * 2, z: (rnd() - 0.5) * span * 0.8, y: 1.3 + rnd() * 0.9, w: 6 + rnd() * 5, d: 3 + rnd() * 2.5, sp: 0.25 + rnd() * 0.2, rot: rnd() * 0.6 - 0.3, ph: rnd() * 6.3 }));
+  const dummy = new THREE.Object3D();
+  return [(t, dt) => {
+    puffs.forEach((p, i) => {
+      p.x += dt * p.sp;
+      if (p.x > span / 2 + p.w / 2) p.x -= span + p.w;
+      dummy.position.set(p.x, p.y + Math.sin(t * 0.3 + p.ph) * 0.15, p.z + Math.sin(t * 0.12 + p.ph) * 0.6);
+      dummy.rotation.set(0, p.rot, 0);
+      dummy.scale.set(p.w * (1 + Math.sin(t * 0.2 + p.ph) * 0.08), 1, p.d);
+      dummy.updateMatrix();
+      im.setMatrixAt(i, dummy.matrix);
+    });
+    im.instanceMatrix.needsUpdate = true;
+  }];
+}
+let mistTex = null;
+function mistTexture() {
+  if (mistTex) return mistTex;
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 64;
+  const ctx = c.getContext('2d');
+  // a few overlapping soft blobs, so a sheet of mist is lumpy rather than a plain oval
+  for (const [x, y, r] of [[40, 34, 26], [64, 28, 30], [90, 36, 24], [58, 40, 22]]) {
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, 'rgba(255,255,255,0.75)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 128, 64);
+  }
+  mistTex = new THREE.CanvasTexture(c);
+  return mistTex;
 }
 
 let leafTex = null;

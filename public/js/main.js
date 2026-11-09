@@ -194,9 +194,15 @@ function disposeViews() {
   views = [];
 }
 
+// Testing aid: ?safe=top,right,bottom,left (px) pretends to be a phone with a notch and a home bar
+// (desktop browsers always report 0). The CSS reads var(--sa-*) and falls back to env() on real phones.
+{
+  const fake = new URLSearchParams(location.search).get('safe');
+  if (fake) fake.split(',').forEach((v, i) => document.documentElement.style.setProperty('--sa-' + 'trbl'[i], (Number(v) || 0) + 'px'));
+}
 // Safe-area insets (notch, rounded corners, home bar) as numbers, read from CSS env().
 const safeProbe = document.createElement('div');
-safeProbe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
+safeProbe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;padding:var(--sa-t, env(safe-area-inset-top)) var(--sa-r, env(safe-area-inset-right)) var(--sa-b, env(safe-area-inset-bottom)) var(--sa-l, env(safe-area-inset-left))';
 document.body.appendChild(safeProbe);
 function safeArea() {
   const cs = getComputedStyle(safeProbe);
@@ -1553,8 +1559,8 @@ function endDrag(e) {
   return drag;
 }
 canvas.addEventListener('pointercancel', endDrag);
-const POKE_WAIT = { moon: 2400, plane: 1600 };
-const POKE_SFX = { duck: sfx.quack, toyBlocks: sfx.clatter, moon: sfx.twinkle, plane: sfx.zoom };
+const POKE_WAIT = { moon: 2400, plane: 1600, heli: 1400 };
+const POKE_SFX = { duck: sfx.quack, toyBlocks: sfx.clatter, moon: sfx.twinkle, plane: sfx.zoom, heli: sfx.wokka };
 canvas.addEventListener('pointerup', (e) => {
   const drag = endDrag(e);
   if (!drag || !game || drag.placed) return;
@@ -1573,7 +1579,7 @@ canvas.addEventListener('pointerup', (e) => {
   }
   // tap your train (not a gap) to toot its horn
   if (gapAt(cellAt(v, e.clientX, e.clientY)) < 0 && v.board.hitTrain(...ndcIn(v, e.clientX, e.clientY))) {
-    if (v.board.toot()) { horn(v.player?.skin?.engine); noteEvent('toot'); }
+    if (v.board.toot()) { const engine = v.player?.skin?.engine || 'steam'; horn(engine); noteEvent('toot', { engine }); }
     return;
   }
   const p = v.player;

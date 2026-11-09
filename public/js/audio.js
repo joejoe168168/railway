@@ -74,6 +74,8 @@ export const sfx = {
   twinkle: () => [784, 988, 1175, 1568, 1976].forEach((f, i) => tone(f, 0.28, { type: 'sine', vol: 0.1, at: i * 0.08 })),
   // a toy plane looping the loop: a wind-up whirr that swoops up and back down
   zoom: () => { tone(300, 0.7, { type: 'sawtooth', vol: 0.05, slide: 500 }); tone(800, 0.7, { type: 'triangle', vol: 0.08, slide: -450, at: 0.65 }); noise(0.5, { vol: 0.08, freq: 3000, q: 2 }); },
+  // a helicopter spinning round: a quick wokka-wokka of the blades
+  wokka: () => { for (let i = 0; i < 8; i++) noise(0.05, { vol: 0.16, freq: 260 + i * 25, q: 1.2, at: i * 0.09, type: 'lowpass' }); tone(180, 0.8, { type: 'triangle', vol: 0.06, slide: 120 }); },
   error: () => { tone(180, 0.2, { type: 'square', vol: 0.12 }); tone(140, 0.25, { type: 'square', vol: 0.1, at: 0.12 }); },
   chuff: () => noise(0.12, { vol: 0.14, freq: 700, q: 0.6 }),
   whistle: () => {
