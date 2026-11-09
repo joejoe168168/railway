@@ -1562,7 +1562,7 @@ function endDrag(e) {
 }
 canvas.addEventListener('pointercancel', endDrag);
 const POKE_WAIT = { moon: 2400, plane: 1600, heli: 1400, volcano: 2200 };
-const POKE_SFX = { duck: sfx.quack, toyBlocks: sfx.clatter, moon: sfx.twinkle, plane: sfx.zoom, heli: sfx.wokka, volcano: sfx.rumble };
+const POKE_SFX = { duck: sfx.quack, toyBlocks: sfx.clatter, moon: sfx.twinkle, plane: sfx.zoom, heli: sfx.wokka, volcano: sfx.rumble, truck: sfx.dump };
 canvas.addEventListener('pointerup', (e) => {
   const drag = endDrag(e);
   if (!drag || !game || drag.placed) return;

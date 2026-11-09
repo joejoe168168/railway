@@ -78,6 +78,8 @@ export const sfx = {
   wokka: () => { for (let i = 0; i < 8; i++) noise(0.05, { vol: 0.16, freq: 260 + i * 25, q: 1.2, at: i * 0.09, type: 'lowpass' }); tone(180, 0.8, { type: 'triangle', vol: 0.06, slide: 120 }); },
   // a volcano erupting: a deep rumble and a boom
   rumble: () => { noise(1.4, { vol: 0.45, freq: 160, q: 0.5, type: 'lowpass' }); tone(70, 1.2, { type: 'sawtooth', vol: 0.12, slide: -30 }); noise(0.5, { vol: 0.3, freq: 600, q: 0.6, at: 0.15 }); },
+  // a dump truck tipping its load: beep beep, then a rattle of rocks
+  dump: () => { for (const at of [0, 0.3]) tone(1050, 0.16, { type: 'square', vol: 0.06, at }); for (let i = 0; i < 6; i++) noise(0.09, { vol: 0.2, freq: 900 - i * 90, q: 2, at: 0.7 + i * 0.06 }); },
   error: () => { tone(180, 0.2, { type: 'square', vol: 0.12 }); tone(140, 0.25, { type: 'square', vol: 0.1, at: 0.12 }); },
   chuff: () => noise(0.12, { vol: 0.14, freq: 700, q: 0.6 }),
   whistle: () => {

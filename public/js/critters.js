@@ -127,6 +127,34 @@ function volcanoGeometry() {
   return merged;
 }
 
+function truckGeometries() {
+  // a little yellow dump truck facing -z: chassis, cab with windows, six chunky wheels; the tipping
+  // bed with its load of rocks is separate (it turns about its back edge, at the origin of its own shape)
+  const box = (x, y, z) => new THREE.BoxGeometry(x, y, z);
+  const wheel = () => new THREE.CylinderGeometry(0.16, 0.16, 0.12, 10).rotateZ(Math.PI / 2);
+  const body = painted([
+    [box(0.62, 0.12, 1.5), '#3a3a46', 0, 0.22, 0],
+    [box(0.6, 0.42, 0.42), '#ffc21a', 0, 0.48, -0.5],
+    [box(0.62, 0.18, 0.3), '#9fdcff', 0, 0.56, -0.52],     // windows all round the cab
+    [box(0.3, 0.06, 0.06), '#ffe680', 0, 0.36, -0.72],     // headlights bar
+    [box(0.64, 0.08, 0.12), '#2a2a33', 0, 0.2, -0.76],     // bumper
+    ...[-0.5, 0.15, 0.5].flatMap((z) => [[wheel(), '#26262e', -0.33, 0.16, z], [wheel(), '#26262e', 0.33, 0.16, z]]),
+  ]);
+  // bed: built with its back-bottom edge at the origin, extending forwards (-z)
+  const bed = painted([
+    [box(0.64, 0.06, 0.95), '#ff9f1c', 0, 0.03, -0.475],
+    [box(0.06, 0.32, 0.95), '#ff9f1c', -0.29, 0.19, -0.475],
+    [box(0.06, 0.32, 0.95), '#ff9f1c', 0.29, 0.19, -0.475],
+    [box(0.64, 0.4, 0.06), '#ff9f1c', 0, 0.2, -0.95],         // front wall, a little taller
+    [box(0.64, 0.3, 0.05), '#e88a10', 0, 0.18, -0.02],        // tailgate
+    [new THREE.IcosahedronGeometry(0.17, 0), '#8f8a86', -0.12, 0.3, -0.3],
+    [new THREE.IcosahedronGeometry(0.15, 0), '#a39d98', 0.12, 0.32, -0.55],
+    [new THREE.IcosahedronGeometry(0.16, 0), '#7f7a76', -0.06, 0.34, -0.75],
+    [new THREE.IcosahedronGeometry(0.13, 0), '#9a948f', 0.14, 0.28, -0.2],
+  ]);
+  return [body, bed];
+}
+
 function duckGeometry() {
   // facing -z: a plump body with a raised tail, a round head, an orange beak
   return painted([
@@ -195,7 +223,7 @@ function setWing(im, i, pos, yaw, flap, side, scale, pitch = 0) {
  * blocked: [{ x, z, r }] places walkers keep clear of (track, stations).
  * Returns { anims, hit(raycaster) } — hit() makes a tapped butterfly, duck or penguin react and returns its kind.
  */
-export function critters(kinds, root, rnd, extent, Q, { birdColor = '#3d3a4a', ponds = [], blocked = [] } = {}) {
+export function critters(kinds, root, rnd, extent, Q, { birdColor = '#3d3a4a', ponds = [], blocked = [], props = [] } = {}) {
   const anims = [];
   const hitters = [];
   const out = { anims, hit: (ray) => { for (const h of hitters) { const k = h(ray); if (k) return k; } return null; } };
@@ -497,6 +525,79 @@ export function critters(kinds, root, rnd, extent, Q, { birdColor = '#3d3a4a', p
     });
     out.heli = heli;
   }
+  if (kinds.includes('truck')) {
+    // a dump truck on the very edge of the island, outside the scenery; it drives along a free stretch
+    // and backs up (amber light flashing) when track, a station or scenery is ahead. Tap it: it tips its load
+    const [bodyGeo, bedGeo] = truckGeometries();
+    const body = new THREE.InstancedMesh(bodyGeo, new THREE.MeshLambertMaterial({ vertexColors: true }), 1);
+    const bed = new THREE.InstancedMesh(bedGeo, new THREE.MeshLambertMaterial({ vertexColors: true }), 1);
+    const beacon = new THREE.InstancedMesh(new THREE.SphereGeometry(0.07, 8, 6), new THREE.MeshBasicMaterial({ color: '#ffffff' }), 1);
+    for (const im of [body, bed, beacon]) { im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.frustumCulled = false; im.castShadow = im !== beacon; root.add(im); }
+    const ex = extent.x - 0.45, ez = extent.z - 0.45, per = 4 * (ex + ez), K = 1.35, half = 0.95 * K;
+    const along = (u) => {
+      u = ((u % per) + per) % per;
+      if (u < 2 * ex) return [-ex + u, ez, 0];
+      u -= 2 * ex; if (u < 2 * ez) return [ex, ez - u, 1];
+      u -= 2 * ez; if (u < 2 * ex) return [ex - u, -ez, 2];
+      u -= 2 * ex; return [-ex, -ez + u, 3];
+    };
+    const YAW = [-Math.PI / 2, 0, Math.PI / 2, Math.PI];
+    const obstacles = [...blocked, ...props];
+    const clear = (u) => { const [x, z] = along(u); return !obstacles.some((b) => Math.hypot(b.x - x, b.z - z) < b.r + 0.45); };
+    const free = (u) => clear(u) && clear(u - half) && clear(u + half);
+    // the longest free stretch of the edge: the truck lives there
+    let best = null, run = null;
+    for (let u = 0; u < per * 2; u += 0.25) {
+      if (free(u)) { if (!run) run = { a: u, b: u }; run.b = u; if (!best || run.b - run.a > best.b - best.a) best = { ...run }; }
+      else run = null;
+      if (u >= per && !run) break;
+    }
+    if (!best || best.b - best.a < 3) { body.count = bed.count = beacon.count = 0; } // nowhere to drive: no truck
+    else {
+      const tr = { u: (best.a + best.b) / 2, dir: 1, yaw: null, dump: -99, pos: new THREE.Vector3(), lo: best.a, hi: Math.min(best.b, best.a + per - 1) };
+      out.truck = tr;
+      const eu = new THREE.Euler(0, 0, 0, 'YXZ'), M = new THREE.Matrix4(), tip = new THREE.Matrix4(), v = new THREE.Vector3(), amber = new THREE.Color();
+      let last = 0, now = 0;
+      anims.push((t) => {
+        const dt = Math.min(0.1, Math.max(0, t - last));
+        last = now = t;
+        const k = t - tr.dump, dumping = k >= 0 && k < 2.8;
+        if (!dumping) {
+          tr.u += tr.dir * dt * (tr.dir > 0 ? 0.9 : 0.6); // backs up slower
+          if (tr.u > tr.hi) { tr.u = tr.hi; tr.dir = -1; }
+          if (tr.u < tr.lo) { tr.u = tr.lo; tr.dir = 1; }
+        }
+        const [x, z, side] = along(tr.u);
+        const [x2, z2] = along(tr.u + 0.6); // look ahead: turn smoothly round a corner
+        const target = Math.atan2(-(x2 - x), -(z2 - z)) || YAW[side];
+        if (tr.yaw === null) tr.yaw = target;
+        tr.yaw += Math.atan2(Math.sin(target - tr.yaw), Math.cos(target - tr.yaw)) * Math.min(1, dt * 6);
+        tr.pos.set(x, Math.abs(Math.sin(t * 9)) * 0.015, z);
+        eu.set(0, tr.yaw, 0);
+        dummy.position.copy(tr.pos);
+        dummy.quaternion.setFromEuler(eu);
+        dummy.scale.setScalar(K);
+        dummy.updateMatrix();
+        body.setMatrixAt(0, dummy.matrix);
+        // the bed tips back about its back edge, holds, then comes down again
+        const ang = dumping ? (k < 0.6 ? k / 0.6 : k < 2 ? 1 : 1 - (k - 2) / 0.8) * 0.9 : 0;
+        tip.makeRotationX(ang).setPosition(0, 0.3, 0.72);
+        bed.setMatrixAt(0, M.multiplyMatrices(dummy.matrix, tip));
+        // a beacon on the cab roof, flashing amber while backing up or tipping
+        tip.makeTranslation(0, 0.74, -0.5);
+        beacon.setMatrixAt(0, M.multiplyMatrices(dummy.matrix, tip));
+        const flash = (tr.dir < 0 || dumping) && Math.sin(t * 14) > 0;
+        beacon.setColorAt(0, amber.setRGB(1, flash ? 0.62 : 0.85, flash ? 0.1 : 0.55));
+        beacon.instanceColor.needsUpdate = true;
+        body.instanceMatrix.needsUpdate = bed.instanceMatrix.needsUpdate = beacon.instanceMatrix.needsUpdate = true;
+      });
+      hitters.push((ray) => {
+        if (ray.ray.distanceSqToPoint(v.copy(tr.pos).setY(0.5)) > 1.6 * 1.6 || now - tr.dump < 3) return null;
+        tr.dump = now;
+        return 'truck';
+      });
+    }
+  }
   if (kinds.includes('volcano')) {
     // a smoking volcano on a floating island in the far sky; tap it and it erupts
     const grp = new THREE.Group();
@@ -552,7 +653,7 @@ export function critters(kinds, root, rnd, extent, Q, { birdColor = '#3d3a4a', p
     });
     hitters.push((ray) => {
       grp.updateMatrixWorld();
-      if (now - erupt < 2.8) return null;
+      if (!grp.visible || now - erupt < 2.8) return null;
       // anywhere on the mountain counts: near the crater, or on the cone below it
       for (const y of [3, 1, -1]) { world.set(0, y, 0); grp.localToWorld(world); if (ray.ray.distanceSqToPoint(world) < (y === 3 ? 2.6 : 3.4) ** 2) {
         erupt = now;
@@ -561,7 +662,11 @@ export function critters(kinds, root, rnd, extent, Q, { birdColor = '#3d3a4a', p
       } }
       return null;
     });
-    out.volcano = { grp, get erupt() { return erupt; } };
+    out.volcano = {
+      grp, side, get erupt() { return erupt; },
+      /** Hidden (with its smoke) when this framing puts its crater behind the top bar: only its underside would peek out. */
+      show(on) { grp.visible = fx.visible = on; },
+    };
   }
   return out;
 }

@@ -180,6 +180,14 @@ Screenshots taken with headless Chromium (Playwright) at 390×844, 844×390 and 
 - Content: sticker 🔥 Lava show (66). The sticker pop-up waits for the eruption, like the moon's and the planes'.
 - Test: the volcano is in the open sky on a portrait phone and erupts when tapped (sticker, no piece placed); a notched 3-player landscape race has arrow-only buttons with nothing overlapping (33 tests).
 
+### Round 26
+- origin/main had nothing new.
+- Stone Quarry, the last world with nothing going on: a little yellow dump truck (cab, six wheels, an orange tipping bed full of rocks, a beacon on the roof). It drives along the very edge of the island, outside the scenery, on the longest free stretch: the board passes it where every track, gap, station and piece of scenery stands, and it backs up slowly with its beacon flashing amber before any of them (round corners it turns smoothly). If no stretch is 3 units long there is no truck (7 of the 10 quarry levels have one). Tap it: beep beep, the bed tips back and the rocks rattle. Three draw calls.
+- Night: animals are asleep at night, but the volcano and the truck now stay out on night levels; at Lava Ridge's night level the glowing volcano and the moon take opposite sides of the sky.
+- Landscape: the volcano's crater sat behind the top bar and only its dark underside peeked out under the title chip (by day too). For each framing it is now hidden (smoke and all, and not tappable) when its crater would be behind the top bar.
+- Content: sticker 🚚 Dump truck (67).
+- Test: the truck never comes within 1.5 of the track while driving, and tips its load when tapped (sticker, no piece placed) (34 tests).
+
 ## Notes for Joe (roadmap work kept apart from this branch)
 This branch (`overnight-upgrade`) has Phase 1 of the roadmap (sticker book, Rush; PR #7) plus tonight's work. It does **not** have:
 - **Phase 2** on local branch `phase2` (`b56aa21`, not pushed): switches, rivers, cows + whistle, night levels (levels 91–130), boss levels with two trains, engine shed, player cards, drone view, tilt, rumble, break reminder, ghost race, weekly cup, move to a new phone. Unit-tested after merging; the full browser pass was not finished.

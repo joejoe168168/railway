@@ -19,7 +19,7 @@ export const THEMES = {
   autumn: { critters: ['birds', 'balloons', 'ducks'], drift: 'leaves', sky: ['#f5a26f', '#ffe9cf'], ground: ['#b8c46a', '#adba60'], rim: ['#9caa50', '#94a24a'], dirt: '#8e5a3a', rock: '#6f5a4e', fog: '#ffe3c4', sun: '#ffd9a8', sunI: 2.5, hemi: ['#ffe0c2', '#7a5a2c'], hemiI: 1.05, cloud: '#fff5ea' },
   snow:   { drift: 'snow', critters: ['penguins'], sky: ['#8cb8e6', '#eef5ff'], ground: ['#f5f8fc', '#e9f0f8'], rim: ['#dce7f3', '#d3e0ee'], dirt: '#7d6e68', rock: '#5f6670', fog: '#e8f1fb', sun: '#f4f8ff', sunI: 2.2, hemi: ['#e6f0ff', '#8090a8'], hemiI: 1.15, cloud: '#ffffff' },
   desert: { drift: 'dust', critters: ['tumbleweeds', 'birds', 'balloons'], sky: ['#ff9f6b', '#ffe6b5'], ground: ['#f0cd8c', '#e7c27d'], rim: ['#dcae67', '#d4a55f'], dirt: '#b3703d', rock: '#93583a', fog: '#ffe0b5', sun: '#ffe2b0', sunI: 2.8, hemi: ['#ffe8c8', '#9a6a3a'], hemiI: 1.0, cloud: '#fff8ee' },
-  quarry: { critters: ['birds'], sky: ['#9fb7c9', '#eef1f2'], ground: ['#c9c2a8', '#bfb89d'], rim: ['#aaa38a', '#a19a82'], dirt: '#857565', rock: '#6f6a64', fog: '#e7eaea', sun: '#fff4e0', sunI: 2.5, hemi: ['#eef2f5', '#6f6a5a'], hemiI: 1.1, cloud: '#ffffff' },
+  quarry: { critters: ['birds', 'truck'], sky: ['#9fb7c9', '#eef1f2'], ground: ['#c9c2a8', '#bfb89d'], rim: ['#aaa38a', '#a19a82'], dirt: '#857565', rock: '#6f6a64', fog: '#e7eaea', sun: '#fff4e0', sunI: 2.5, hemi: ['#eef2f5', '#6f6a5a'], hemiI: 1.1, cloud: '#ffffff' },
   volcano: { drift: 'embers', critters: ['birds', 'volcano'], birdColor: '#3a2a2e', sky: ['#5a3a6e', '#ff9e6b'], ground: ['#a8907f', '#9f8776'], rim: ['#7f6a60', '#776258'], dirt: '#4a3530', rock: '#3d3230', fog: '#c98a7a', sun: '#ffc39a', sunI: 2.6, hemi: ['#ffd0b5', '#4a2a2a'], hemiI: 1.0, cloud: '#e8d6d6' },
   city:   { critters: ['birds', 'helicopter'], birdColor: '#6b6f7a', sky: ['#5fa8f0', '#e3f1ff'], ground: ['#b4dc8c', '#a9d282'], rim: ['#b9b4ae', '#afaaa4'], dirt: '#7d7068', rock: '#6c6a70', fog: '#dcecfb', sun: '#fff3dc', sunI: 2.6, hemi: ['#e2f0ff', '#5f7050'], hemiI: 1.1, cloud: '#ffffff', hill: ['#6fae55', '#8a8378'] },
   mountain: { critters: ['birds'], drift: 'mist', sky: ['#7aa9d8', '#eef5fb'], ground: ['#9acb72', '#90c169'], rim: ['#7fae5c', '#77a655'], dirt: '#6e5b4c', rock: '#6a6f74', fog: '#e4edf5', sun: '#fff6e6', sunI: 2.4, hemi: ['#e6f0fb', '#56704a'], hemiI: 1.15, cloud: '#ffffff', hill: ['#7f8a78', '#6a9a50'], snowcap: true },
@@ -273,6 +273,7 @@ export class Board {
     // ---- scenery ----
     const still = []; // scenery with nothing animated, merged below
     const ponds = []; // where ducks can paddle
+    const props = []; // where scenery stands (the quarry truck drives round it)
     for (const s of L.scenery) {
       const obj = makeScenery(s.kind, L.theme, s.r);
       obj.name = s.kind;
@@ -282,6 +283,7 @@ export class Board {
       obj.rotation.y = s.kind === 'house' || s.kind === 'windmill' ? Math.round(s.rot / (Math.PI / 2)) * (Math.PI / 2) * 0.25 : s.rot;
       obj.scale.setScalar((big ? 1.05 : s.scale) * 1.15);
       if (s.kind === 'pond') ponds.push({ x: obj.position.x, z: obj.position.z, r: 0.7 * obj.scale.x });
+      props.push({ x: obj.position.x, z: obj.position.z, r: big ? 1.7 : 0.75 * obj.scale.x + 0.3 });
       if (POKEABLE.has(s.kind)) (this.pokeables || (this.pokeables = [])).push(obj); // tap a toy and it reacts
       // frozen ponds in the snow, lava pools at the volcano, pink syrup in Candy Land (they were all blue water)
       if (obj.userData.water && Q.water) obj.userData.water.material = waterMaterial(T.water || POND_STYLE[L.theme] || 'water');
@@ -316,7 +318,9 @@ export class Board {
     // falling leaves, snow or rising embers in some worlds (not on the low tier)
     if (T.drift && Q.name !== 'low') this.animators.push(...drift(T.drift, this.root, rnd, R0, Q));
     // butterflies, ducks, penguins, birds and balloons (daytime; no birds on the low tier)
-    if (T.critters && T.tod !== 'night') {
+    // at night the animals are asleep, but the volcano still smokes and the quarry truck still works
+    const kinds = T.tod === 'night' ? (T.critters || []).filter((k) => NIGHT_CRITTERS.has(k)) : T.critters || [];
+    if (kinds.length) {
       // walkers (penguins) turn round before any track, gap or station (the waiting train sits by the start)
       const blocked = [];
       const block = (x, y, r) => { const p = this.cellPos(x, y, tmpV); blocked.push({ x: p.x, z: p.z, r }); };
@@ -324,7 +328,7 @@ export class Board {
       for (const g of L.gaps || []) block(g.x, g.y, 1.6);
       block(L.start.ox, L.start.oy, 3.6);
       block(L.dest.ox, L.dest.oy, 3);
-      this.critters = critters(T.critters, this.root, rnd, { x: sx / 2, z: sz / 2 }, Q, { birdColor: T.birdColor, ponds, blocked });
+      this.critters = critters(kinds, this.root, rnd, { x: sx / 2, z: sz / 2 }, Q, { birdColor: T.birdColor, ponds, blocked, props });
       this.animators.push(...this.critters.anims);
     }
     for (let i = 0; i < nClouds; i++) {
@@ -409,6 +413,7 @@ export class Board {
     if (this.theme.extras !== 'space' && this.theme.extras !== 'reef') {
       // a sleepy moon in the far sky (tap it and it wakes up) and the odd shooting star
       this.sky2 = nightSky(this.root, rnd, this.trackExtent, this.q);
+      if (this.critters?.volcano) this.sky2.side = -this.critters.volcano.side; // the moon on the other side of the sky
       this.animators.push(...this.sky2.anims);
       const n = Math.round(40 * this.q.particles);
       const pos = new Float32Array(n * 3), ph = [];
@@ -1098,6 +1103,14 @@ export class Board {
     const ox = (((b.minX + b.maxX) / 2 - midX) * width) / 2;
     if (Math.abs(oy) > 0.5 || Math.abs(ox) > 0.5) cam.setViewOffset(width, height, ox, oy, width, height);
     this.hideBlockedIslands({ top, bottom, left, right }, height, b, oy, ox, width);
+    if (this.critters?.volcano) {
+      cam.updateProjectionMatrix();
+      cam.updateMatrixWorld();
+      const g = this.critters.volcano.grp;
+      g.updateMatrixWorld(true);
+      const crater = g.localToWorld(tmpV.set(0, 3.3, 0)).project(cam);
+      this.critters.volcano.show(top <= 0 || (1 - crater.y) / 2 * height > top + 24);
+    }
     if (this.sky2) this.placeMoon({ top, bottom, left, right }, width, height, hi);
     this.camTarget = target;
     this.camDist = hi;
@@ -1262,6 +1275,7 @@ function mulberry(a) {
 }
 
 // Toy Town toys you can tap (their model is a wrapper with one inner part, see scenery2.js `bigger`)
+const NIGHT_CRITTERS = new Set(['volcano', 'truck']);
 const POKEABLE = new Set(['teddy', 'spinTop', 'balloon', 'toyBlocks']);
 
 /**
