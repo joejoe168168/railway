@@ -375,6 +375,32 @@ function babyDinoGeometry() {
   ]);
 }
 
+// floating "Z"s over something asleep: three sprites rising, drifting and fading in turn
+let zTex = null;
+function zzzSprites(root) {
+  if (!zTex) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const g = c.getContext('2d');
+    g.font = 'bold 52px sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.lineWidth = 8;
+    g.strokeStyle = '#3a3a6a';
+    g.strokeText('Z', 32, 34);
+    g.fillStyle = '#ffffff';
+    g.fillText('Z', 32, 34);
+    zTex = new THREE.CanvasTexture(c);
+  }
+  const zs = [0, 1, 2].map(() => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: zTex, transparent: true, depthWrite: false })); root.add(sp); return sp; });
+  return (t, at) => zs.forEach((sp, i) => {
+    const k = ((t * 0.45 + i / 3) % 1);
+    sp.position.set(at.x + k * 0.6 + Math.sin(k * 6 + i) * 0.12, at.y + k * 1.3, at.z);
+    sp.scale.setScalar(0.55 + k * 0.6);
+    sp.material.opacity = Math.sin(k * Math.PI);
+  });
+}
+
 const dummy = new THREE.Object3D();
 const euler = new THREE.Euler(0, 0, 0, 'YXZ');
 
@@ -393,7 +419,7 @@ function setWing(im, i, pos, yaw, flap, side, scale, pitch = 0) {
  * blocked: [{ x, z, r }] places walkers keep clear of (track, stations).
  * Returns { anims, hit(raycaster) } — hit() makes a tapped butterfly, duck or penguin react and returns its kind.
  */
-export function critters(kinds, root, rnd, extent, Q, { birdColor = '#3d3a4a', ponds = [], blocked = [], props = [], lanterns = [], nests = [], birdScale = 1 } = {}) {
+export function critters(kinds, root, rnd, extent, Q, { birdColor = '#3d3a4a', ponds = [], blocked = [], props = [], lanterns = [], nests = [], birdScale = 1, sleeper = null } = {}) {
   const anims = [];
   const hitters = [];
   const out = { anims, hit: (ray) => { for (const h of hitters) { const k = h(ray); if (k) return k; } return null; } };
@@ -1148,6 +1174,51 @@ export function critters(kinds, root, rnd, extent, Q, { birdColor = '#3d3a4a', p
       return null;
     });
     out.hatch = spots;
+  }
+
+  if (kinds.includes('sleeper')) {
+    // night: the dinosaur (or the goat) lies asleep near the front edge of the island, breathing slowly, with
+    // "Z"s floating up; tap it and it half wakes with a sleepy yawn, then settles down again
+    const which = sleeper === 'goat' ? 'goat' : 'dino';
+    const ring = edgeRing(extent, blocked);
+    // on the front edge and as near the middle as it can be, so it is on screen (a corner can be cut off on a phone)
+    const score = (v) => { const [px, pz] = ring.along(v); return pz * 3 - Math.abs(px); };
+    const u = ring.starts.reduce((best, v) => (score(v) > score(best) ? v : best), ring.starts[0] ?? 0);
+    const im = new THREE.InstancedMesh(which === 'goat' ? goatGeometry() : dinoGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true }), 1);
+    im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    im.frustumCulled = false;
+    im.count = ring.starts.length ? 1 : 0;
+    root.add(im);
+    const K = which === 'goat' ? 2 : 2.2, sink = (which === 'goat' ? 0.25 : 0.38) * K; // how far the legs tuck under
+    const [x, z, side] = ring.along(u);
+    const zzz = zzzSprites(root);
+    const nap = { pos: new THREE.Vector3(x, 0, z), wake: -99, kind: which };
+    const head = new THREE.Vector3(), eu = new THREE.Euler(0, 0, 0, 'YXZ');
+    let now = 0;
+    anims.push((t) => {
+      if (!im.count) return;
+      now = t;
+      const k = (t - nap.wake) / 1.8, waking = k >= 0 && k < 1;
+      const up = waking ? Math.sin(Math.min(1, k * 1.5) * Math.PI) : 0;
+      // lying down: legs tucked under (sunk into the grass), head turned towards you, breathing
+      const breath = Math.sin(t * 1.6);
+      dummy.position.set(x, -sink * (1 - up), z);
+      eu.set(0, ring.YAW[side] + 0.9 - up * 0.5, 0);
+      dummy.quaternion.setFromEuler(eu);
+      dummy.scale.set(K * (1 + breath * 0.025), K * (0.9 + up * 0.1), K * (1 + breath * 0.025));
+      dummy.updateMatrix();
+      im.setMatrixAt(0, dummy.matrix);
+      im.instanceMatrix.needsUpdate = true;
+      head.set(x, (which === 'goat' ? 1.0 : 1.8) * K * 0.55, z);
+      if (!waking) zzz(t, head); else zzz(t, head.set(0, -50, 0)); // no snoring while it is awake
+    });
+    const at = new THREE.Vector3();
+    hitters.push((ray) => {
+      if (!im.count || ray.ray.distanceSqToPoint(at.set(x, K * 0.6, z)) > 1.8 * 1.8 || now - nap.wake < 1.9) return null;
+      nap.wake = now;
+      return 'sleeper';
+    });
+    out.sleeper = nap;
   }
 
   if (kinds.includes('volcano')) {

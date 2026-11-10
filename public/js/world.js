@@ -324,7 +324,9 @@ export class Board {
     if (T.drift && Q.name !== 'low') this.animators.push(...drift(T.drift, this.root, rnd, R0, Q));
     // butterflies, ducks, penguins, birds and balloons (daytime; no birds on the low tier)
     // at night the animals are asleep, but the volcano still smokes and the quarry truck still works
-    const kinds = T.tod === 'night' ? (T.critters || []).filter((k) => NIGHT_CRITTERS.has(k)) : T.critters || [];
+    // at night most animals are gone, but the dinosaur and the goat sleep where you can see them
+    const sleeper = T.tod === 'night' ? (T.critters || []).find((k) => SLEEPERS.has(k)) : null;
+    const kinds = T.tod === 'night' ? [...(T.critters || []).filter((k) => NIGHT_CRITTERS.has(k)), ...(sleeper ? ['sleeper'] : [])] : T.critters || [];
     if (kinds.length) {
       // walkers (penguins) turn round before any track, gap or station (the waiting train sits by the start)
       const blocked = [];
@@ -333,7 +335,7 @@ export class Board {
       for (const g of L.gaps || []) block(g.x, g.y, 1.6);
       block(L.start.ox, L.start.oy, 3.6);
       block(L.dest.ox, L.dest.oy, 3);
-      this.critters = critters(kinds, this.root, rnd, { x: sx / 2, z: sz / 2 }, Q, { birdColor: T.birdColor, ponds, blocked, props, lanterns, nests, birdScale: T.birdScale });
+      this.critters = critters(kinds, this.root, rnd, { x: sx / 2, z: sz / 2 }, Q, { birdColor: T.birdColor, ponds, blocked, props, lanterns, nests, birdScale: T.birdScale, sleeper });
       this.animators.push(...this.critters.anims);
     }
     for (let i = 0; i < nClouds; i++) {
@@ -1352,6 +1354,7 @@ function mulberry(a) {
 }
 
 // Toy Town toys you can tap (their model is a wrapper with one inner part, see scenery2.js `bigger`)
+const SLEEPERS = new Set(['dino', 'goat']); // at night they lie asleep instead of walking about
 const NIGHT_CRITTERS = new Set(['volcano', 'truck', 'jackBox', 'xylophone', 'ufo', 'skyLanterns']); // toys don't sleep, nor do flying saucers
 const POKEABLE = new Set(['teddy', 'spinTop', 'balloon', 'toyBlocks']);
 

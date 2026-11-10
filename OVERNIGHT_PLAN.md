@@ -268,6 +268,13 @@ Screenshots taken with headless Chromium (Playwright) at 390×844, 844×390 and 
 - Test: unit test (the Dino Train comes with the 5th Dino Valley level; Toy Town levels don't count) (46 tests).
 - All 46 tests pass; pushed, offline cache railquest-v24, deployed with `wrangler deploy` to https://railway.tszwing.net. Not merged to main.
 
+### Round 37
+- origin/main had nothing new.
+- Night: animals used to just vanish on night puzzles. Now the Dino Valley dinosaur and the Misty Mountains goat lie asleep at the front edge of the island (clear of the track, as near the middle as it can be; the first try put them in the bottom-left corner, half off a phone's screen), legs tucked under, breathing slowly, with three "Z"s rising, drifting and fading in turn (sprites from one shared canvas texture). Tap one: a long wobbly yawn, it half gets up and turns towards you, then settles back down. Medium: level 140 272 draw calls, level 80 296.
+- Content: sticker 😴 Sleepyhead (82).
+- New smoke test: on levels 140 and 80 the sleeper is the right animal, it is night, it is on screen, and tapping it earns the sticker without placing a piece (47 tests).
+- All 47 tests pass; pushed, offline cache railquest-v25, deployed with `wrangler deploy` to https://railway.tszwing.net. Not merged to main.
+
 ## Notes for Joe (roadmap work kept apart from this branch)
 This branch (`overnight-upgrade`) has Phase 1 of the roadmap (sticker book, Rush; PR #7) plus tonight's work. It does **not** have:
 - **Phase 2** on local branch `phase2` (`b56aa21`, not pushed): switches, rivers, cows + whistle, night levels (levels 91–130), boss levels with two trains, engine shed, player cards, drone view, tilt, rumble, break reminder, ghost race, weekly cup, move to a new phone. Unit-tested after merging; the full browser pass was not finished.

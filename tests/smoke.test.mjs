@@ -787,3 +787,30 @@ test('Dino Valley: tapping a nest hatches a baby dinosaur that pops up and ducks
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('night: the Dino Valley dinosaur and the Misty Mountains goat sleep in view, and wake for a yawn when tapped', { timeout: 180000 }, async () => {
+  const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
+  for (const [n, kind] of [[140, 'dino'], [80, 'goat']]) {
+    await page.goto(BASE + '/?q=medium', { waitUntil: 'load' });
+    await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+    await page.evaluate((n) => { const s = window.__rq.save; s.settings.autoGo = false; s.settings.coach = false; s.settings.unlock = true; window.__rq.timeScale = 3; window.__rq.startSingle({ campaign: n }); }, n);
+    await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 2, null, { timeout: 60000 });
+    await page.evaluate(() => { window.__rq.timeScale = 0; });
+    const r = await page.evaluate(() => {
+      const B = window.__rq.views.find((v) => v.player).board, v = window.__rq.views.find((w) => w.player), S = B.critters?.sleeper;
+      if (!S) return null;
+      const q = B.root.localToWorld(S.pos.clone().setY(1.2)).project(B.camera);
+      return { kind: S.kind, night: B.theme.tod, x: v.rect.x + ((q.x + 1) / 2) * v.rect.w, y: v.rect.y + ((1 - q.y) / 2) * v.rect.h, top: document.querySelector('.panel').getBoundingClientRect().top };
+    });
+    assert.ok(r, `a sleeper on level ${n}`);
+    assert.equal(r.kind, kind);
+    assert.equal(r.night, 'night');
+    assert.ok(r.x > 20 && r.x < 370 && r.y > 100 && r.y < r.top - 10, `the sleeping ${kind} is on screen: ${JSON.stringify(r)}`);
+    await page.evaluate(() => { window.__rq.timeScale = 1; delete window.__rq.save.stickers.sleepy; });
+    await page.touchscreen.tap(r.x, r.y);
+    await page.waitForFunction(() => !!window.__rq.save.stickers.sleepy, null, { timeout: 30000 });
+    assert.equal(await page.evaluate(() => window.__rq.game.players[0].choices.length), 0, 'no piece was placed');
+  }
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
