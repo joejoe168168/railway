@@ -261,6 +261,7 @@ export const STICKER_GROUPS = [
     { id: 'dump', icon: '🚚', name: 'Dump truck', how: 'Tap the dump truck in Stone Quarry and it tips its rocks', ev: 'poke', test: (e) => e.kind === 'truck' },
     { id: 'erupt', icon: '🔥', name: 'Lava show', how: 'Tap the volcano at Lava Ridge and watch it erupt', ev: 'poke', test: (e) => e.kind === 'volcano' },
     { id: 'nightowl', icon: '🌙', name: 'Night owl', how: 'Finish 5 puzzles at night', check: (s) => (s.tally.nights || 0) >= 5 },
+    { id: 'hatch', icon: '🐣', name: 'Hatchling', how: 'Tap a nest of eggs in Dino Valley', ev: 'poke', test: (e) => e.kind === 'hatch' },
     { id: 'roar', icon: '🦖', name: 'Roar!', how: 'Tap the long-neck dinosaur in Dino Valley', ev: 'poke', test: (e) => e.kind === 'dino' },
     { id: 'skylantern', icon: '🏮', name: 'Sky lantern', how: 'Tap a red lantern in Blossom Garden and watch a lantern float away', ev: 'poke', test: (e) => e.kind === 'lantern' },
     { id: 'tumble', icon: '🌵', name: 'Tumble!', how: 'Tap a tumbleweed in Sunny Canyon', ev: 'poke', test: (e) => e.kind === 'tumbleweed' },

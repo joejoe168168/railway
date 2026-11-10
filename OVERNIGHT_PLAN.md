@@ -251,6 +251,15 @@ Screenshots taken with headless Chromium (Playwright) at 390×844, 844×390 and 
 - Tests: unit test (levels 131 and 140 are Dino Valley); smoke test (the dinosaur never comes within a cell of the track and roars when tapped; sticker, no piece placed) (44 tests).
 - All 44 tests pass; pushed, offline cache railquest-v22, deployed with `wrangler deploy` to https://railway.tszwing.net. Not merged to main.
 
+### Round 35
+- origin/main had nothing new.
+- Dino Valley: tap a nest of eggs and a baby dinosaur pops up out of it with a crack and a squeak, a scrap of eggshell pushed back on its head, looks left and right, and ducks back in after a couple of seconds. First try it faced forward like the grown-up, and from the steep camera all you saw was the white top of its shell, which looked like one more egg; it now leans back so its face looks up at you, and it is bigger and rises higher. Nest positions come from the scenery (like the Blossom Garden lanterns); one draw call for every baby in the level.
+- The birds circling Dino Valley are pterosaurs now: bigger (×1.8) and plum-brown.
+- Phones: checked a six-piece Dino Valley level with four gadgets in Super mode on 640×360, a notched 568×320 and 360×640: GO inside the panel, no scrolling, nothing overlapping, every button ≥ 36 px.
+- Content: sticker 🐣 Hatchling (80).
+- New smoke test: a nest near the front is on screen and tapping it hatches exactly one baby (sticker, no piece placed) (45 tests).
+- All 45 tests pass; pushed, offline cache railquest-v23, deployed with `wrangler deploy` to https://railway.tszwing.net. Not merged to main.
+
 ## Notes for Joe (roadmap work kept apart from this branch)
 This branch (`overnight-upgrade`) has Phase 1 of the roadmap (sticker book, Rush; PR #7) plus tonight's work. It does **not** have:
 - **Phase 2** on local branch `phase2` (`b56aa21`, not pushed): switches, rivers, cows + whistle, night levels (levels 91–130), boss levels with two trains, engine shed, player cards, drone view, tilt, rumble, break reminder, ghost race, weekly cup, move to a new phone. Unit-tested after merging; the full browser pass was not finished.

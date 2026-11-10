@@ -359,6 +359,22 @@ function dinoGeometry() {
   ]);
 }
 
+function babyDinoGeometry() {
+  // a baby long-neck peeking out of its egg: a round head on a short neck, big eyes, a smile, and a piece
+  // of eggshell still on its head like a hat (facing -z)
+  const skin = '#8ccf6a';
+  return painted([
+    [new THREE.CylinderGeometry(0.07, 0.09, 0.3, 8), skin, 0, 0.15, 0],
+    [new THREE.SphereGeometry(0.13, 10, 8), skin, 0, 0.36, -0.03, 1, 0.92, 1.1],
+    [new THREE.SphereGeometry(0.04, 6, 4), '#ffffff', -0.06, 0.4, -0.12],
+    [new THREE.SphereGeometry(0.04, 6, 4), '#ffffff', 0.06, 0.4, -0.12],
+    [new THREE.SphereGeometry(0.022, 6, 4), '#1d1d1d', -0.06, 0.4, -0.15],
+    [new THREE.SphereGeometry(0.022, 6, 4), '#1d1d1d', 0.06, 0.4, -0.15],
+    [new THREE.TorusGeometry(0.04, 0.01, 4, 8, Math.PI).rotateZ(Math.PI), '#2a4a2a', 0, 0.33, -0.14],
+    [new THREE.SphereGeometry(0.09, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2.2).rotateX(0.5), '#f4ecd6', 0, 0.45, 0.05, 1, 0.7, 1], // a scrap of eggshell, pushed back on its head
+  ]);
+}
+
 const dummy = new THREE.Object3D();
 const euler = new THREE.Euler(0, 0, 0, 'YXZ');
 
@@ -377,7 +393,7 @@ function setWing(im, i, pos, yaw, flap, side, scale, pitch = 0) {
  * blocked: [{ x, z, r }] places walkers keep clear of (track, stations).
  * Returns { anims, hit(raycaster) } — hit() makes a tapped butterfly, duck or penguin react and returns its kind.
  */
-export function critters(kinds, root, rnd, extent, Q, { birdColor = '#3d3a4a', ponds = [], blocked = [], props = [], lanterns = [] } = {}) {
+export function critters(kinds, root, rnd, extent, Q, { birdColor = '#3d3a4a', ponds = [], blocked = [], props = [], lanterns = [], nests = [], birdScale = 1 } = {}) {
   const anims = [];
   const hitters = [];
   const out = { anims, hit: (ray) => { for (const h of hitters) { const k = h(ray); if (k) return k; } return null; } };
@@ -457,8 +473,8 @@ export function critters(kinds, root, rnd, extent, Q, { birdColor = '#3d3a4a', p
         // flap for a bit, then glide
         const glide = Math.sin(t * 0.7 + f.ph) > 0.4;
         const flap = glide ? 0.12 : 0.1 + Math.sin(t * 7 + f.ph) * 0.55;
-        setWing(im, i * 2, pos, yaw, flap, 1, 0.85);
-        setWing(im, i * 2 + 1, pos, yaw, flap, -1, 0.85);
+        setWing(im, i * 2, pos, yaw, flap, 1, 0.85 * birdScale);
+        setWing(im, i * 2 + 1, pos, yaw, flap, -1, 0.85 * birdScale);
       }
       im.instanceMatrix.needsUpdate = true;
     });
@@ -1096,6 +1112,42 @@ export function critters(kinds, root, rnd, extent, Q, { birdColor = '#3d3a4a', p
       d.roar = now;
       return 'dino';
     });
+  }
+
+  if (kinds.includes('hatch') && nests.length) {
+    // Dino Valley: tap a nest and a baby dinosaur pops up out of an egg, looks about, squeaks and ducks back
+    const spots = nests.slice(0, 8).map((p) => ({ pos: new THREE.Vector3(p.x, p.y, p.z), at: -99 }));
+    const im = new THREE.InstancedMesh(babyDinoGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true }), spots.length);
+    im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    im.frustumCulled = false;
+    root.add(im);
+    const eu = new THREE.Euler(0, 0, 0, 'YXZ');
+    let now = 0;
+    anims.push((t) => {
+      now = t;
+      spots.forEach((s, i) => {
+        const k = t - s.at;
+        // out of sight (scaled to nothing) until tapped; up, a look round, then back down
+        const h = k < 0 || k > 2.8 ? 0 : k < 0.25 ? k / 0.25 : k < 2.5 ? 1 : 1 - (k - 2.5) / 0.3;
+        dummy.position.set(s.pos.x, s.pos.y - 0.6 * (1 - h) + 0.25 * h + (h === 1 ? Math.abs(Math.sin(k * 6)) * 0.06 : 0), s.pos.z);
+        // the camera looks down steeply: lean back so its face (not the top of its head) looks up at you, turning to look about
+        eu.set(-0.95, Math.PI + Math.sin(k * 2.2) * 0.6, 0);
+        dummy.quaternion.setFromEuler(eu);
+        dummy.scale.setScalar(h > 0 ? 3.6 : 0.0001);
+        dummy.updateMatrix();
+        im.setMatrixAt(i, dummy.matrix);
+      });
+      im.instanceMatrix.needsUpdate = true;
+    });
+    hitters.push((ray) => {
+      for (const s of spots) {
+        if (ray.ray.distanceSqToPoint(s.pos) > 0.85 * 0.85 || now - s.at < 2.9) continue;
+        s.at = now;
+        return 'hatch';
+      }
+      return null;
+    });
+    out.hatch = spots;
   }
 
   if (kinds.includes('volcano')) {

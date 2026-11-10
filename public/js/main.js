@@ -1574,7 +1574,7 @@ function endDrag(e) {
 }
 canvas.addEventListener('pointercancel', endDrag);
 const POKE_WAIT = { moon: 2400, plane: 1600, heli: 1400, volcano: 2200, ufo: 3300, turtle: 1500, lantern: 1800 };
-const POKE_SFX = { duck: sfx.quack, toyBlocks: sfx.clatter, moon: sfx.twinkle, plane: sfx.zoom, heli: sfx.wokka, volcano: sfx.rumble, truck: sfx.dump, jack: sfx.jack, gingerbread: sfx.giggle, ufo: sfx.beam, goat: sfx.bleat, turtle: sfx.blub, lantern: sfx.float, dino: sfx.roar };
+const POKE_SFX = { duck: sfx.quack, toyBlocks: sfx.clatter, moon: sfx.twinkle, plane: sfx.zoom, heli: sfx.wokka, volcano: sfx.rumble, truck: sfx.dump, jack: sfx.jack, gingerbread: sfx.giggle, ufo: sfx.beam, goat: sfx.bleat, turtle: sfx.blub, lantern: sfx.float, dino: sfx.roar, hatch: sfx.hatch };
 // the Toy Town xylophone: each tap plays the next note of a tune ("xylo4", "xylo0!" after its last note)
 function xylophone(hit) {
   sfx.note(parseInt(hit.slice(4), 10));

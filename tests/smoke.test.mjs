@@ -761,3 +761,29 @@ test('Dino Valley: the long-neck dinosaur keeps off the track and roars when tap
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('Dino Valley: tapping a nest hatches a baby dinosaur that pops up and ducks back', { timeout: 180000 }, async () => {
+  const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
+  await page.goto(BASE + '/?q=medium', { waitUntil: 'load' });
+  await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+  await page.evaluate(() => { const s = window.__rq.save; s.settings.autoGo = false; s.settings.coach = false; s.settings.unlock = true; window.__rq.timeScale = 3; window.__rq.startSingle({ campaign: 131 }); });
+  await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 2, null, { timeout: 60000 });
+  await page.evaluate(() => { window.__rq.timeScale = 0; });
+  const spot = await page.evaluate(() => {
+    const B = window.__rq.views.find((v) => v.player).board, v = window.__rq.views.find((w) => w.player), top = document.querySelector('.panel').getBoundingClientRect().top;
+    for (const s of [...B.critters.hatch].sort((a, b) => b.pos.z - a.pos.z)) {
+      const q = B.root.localToWorld(s.pos.clone()).project(B.camera), x = v.rect.x + ((q.x + 1) / 2) * v.rect.w, y = v.rect.y + ((1 - q.y) / 2) * v.rect.h;
+      if (x > 15 && x < innerWidth - 15 && y > 100 && y < top - 15) return [x, y];
+    }
+    return null;
+  });
+  assert.ok(spot, 'a nest is on screen');
+  await page.evaluate(() => { window.__rq.timeScale = 1; });
+  await page.touchscreen.tap(...spot);
+  await page.waitForFunction(() => !!window.__rq.save.stickers.hatch, null, { timeout: 30000 });
+  const out = await page.evaluate(() => window.__rq.views.find((v) => v.player).board.critters.hatch.filter((s) => s.at > 0).length);
+  assert.equal(out, 1, 'one baby hatched');
+  assert.equal(await page.evaluate(() => window.__rq.game.players[0].choices.length), 0, 'no piece was placed');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
