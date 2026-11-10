@@ -132,4 +132,4 @@ export const sfx = {
   chime: () => [659, 523, 392, 523].forEach((f, i) => tone(f, 0.3, { type: 'sine', vol: 0.16, at: i * 0.17 })),
 };
 /** Toot the horn of an engine shape (steam whistle, tram bell, bullet-train chime, toy squeeze horn). */
-export const horn = (engine) => (engine === 'tram' ? sfx.bell() : engine === 'bullet' ? sfx.chime() : engine === 'toy' ? sfx.squeak() : sfx.whistle());
+export const horn = (engine) => (engine === 'tram' ? sfx.bell() : engine === 'bullet' ? sfx.chime() : engine === 'toy' ? sfx.squeak() : engine === 'dino' ? sfx.roar() : sfx.whistle());

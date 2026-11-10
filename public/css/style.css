@@ -655,3 +655,5 @@ body:not(.solo) .dimmer .peek { display: none; }
 /* a very narrow split-screen panel: big arrows without labels (GO keeps its word) */
 .panel.tight .pbtn:not(.go) small { display: none; }
 .panel.tight .pbtn:not(.go) { font-size: 26px; padding: 8px 2px; justify-content: center; }
+/* five engines: the odd one out takes the whole last row, so the grid stays even (2 columns on a phone, 4 in landscape) */
+#g-engines .pat:last-child:nth-child(odd) { grid-column: 1 / -1; }

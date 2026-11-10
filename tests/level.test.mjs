@@ -165,3 +165,18 @@ test('Night owl: the fifth puzzle won at night earns it (old saves start countin
   assert.ok(stickerEvent(s, 'win', win).map((k) => k.id).includes('nightowl'));
   assert.equal(s.tally.nights, 5);
 });
+
+test('the Dino Train is earned with 5 Dino Valley levels (the Toy Town ones do not count)', async () => {
+  const { skinOf, hasEngine, STICKER_GROUPS } = await import('../public/js/progress.js');
+  const s = upgradeSave({ settings: {}, stars: {} }, { stars: {}, owned: { paints: ['red'], patterns: ['plain'], engines: ['steam'] }, skin: { paint: 'red', pattern: 'plain', engine: 'dino' } });
+  const sticker = (id) => STICKER_GROUPS.flatMap(([, list]) => list).find((x) => x.id === id);
+  for (let n = 121; n <= 130; n++) s.stars[n] = 3;
+  for (let n = 131; n <= 134; n++) s.stars[n] = 1;
+  assert.equal(hasEngine(s, 'dino'), false);
+  assert.equal(skinOf(s).engine, 'steam', 'not earned yet: drives the steam engine');
+  assert.equal(sticker('dinotrain').check(s), false);
+  s.stars[138] = 2;
+  assert.equal(hasEngine(s, 'dino'), true);
+  assert.equal(skinOf(s).engine, 'dino');
+  assert.equal(sticker('dinotrain').check(s), true);
+});

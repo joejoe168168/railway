@@ -260,6 +260,14 @@ Screenshots taken with headless Chromium (Playwright) at 390×844, 844×390 and 
 - New smoke test: a nest near the front is on screen and tapping it hatches exactly one baby (sticker, no piece placed) (45 tests).
 - All 45 tests pass; pushed, offline cache railquest-v23, deployed with `wrangler deploy` to https://railway.tszwing.net. Not merged to main.
 
+### Round 36
+- origin/main had nothing new.
+- New engine 🦕 Dino Train, earned by finishing 5 Dino Valley levels (like the Toy Train with Toy Town): a painted boiler body with orange plates along its back, a long neck curving up from the front to a smiling head with nostrils, from which it puffs its steam, and a tail behind the cab. It pulls its own wagons: a nest of big spotted eggs on straw, and a baby dinosaur having a ride. Its horn is the dinosaur's roar. First try its face sat inside the head (a red blob); it is on the front of the head now. Level 1 on medium: 248 draw calls (steam 255).
+- Garage: with five engines the grid went 2, 2, 1 on a phone and 4, 1 in landscape; the odd one out now takes the whole last row, so it stays even.
+- Content: sticker 🦕 Dino express for earning it (81). Band practice still means the first four horns.
+- Test: unit test (the Dino Train comes with the 5th Dino Valley level; Toy Town levels don't count) (46 tests).
+- All 46 tests pass; pushed, offline cache railquest-v24, deployed with `wrangler deploy` to https://railway.tszwing.net. Not merged to main.
+
 ## Notes for Joe (roadmap work kept apart from this branch)
 This branch (`overnight-upgrade`) has Phase 1 of the roadmap (sticker book, Rush; PR #7) plus tonight's work. It does **not** have:
 - **Phase 2** on local branch `phase2` (`b56aa21`, not pushed): switches, rivers, cows + whistle, night levels (levels 91–130), boss levels with two trains, engine shed, player cards, drone view, tilt, rumble, break reminder, ghost race, weekly cup, move to a new phone. Unit-tested after merging; the full browser pass was not finished.

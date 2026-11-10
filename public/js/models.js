@@ -936,6 +936,30 @@ export function makeTrain(color, { ghost = false, skin = null, driver = false, m
     loco.userData.key = key;
     addWheels(lb, [-0.42, 0.42], 0.2, { wheelMat: wood, hubMat: body });
     loco.userData.eyes = addFace(lb, 0.705, 0.64, 0);
+  } else if (engine === 'dino') {
+    // a dinosaur engine: a painted boiler body with orange plates along its back, a long neck curving up
+    // from the front to a smiling head (that puffs the steam from its nose), and a tail behind the cab
+    const plate = m('#ff9a3c', { roughness: 0.6, metalness: 0 }), belly = m('#f4e6c0', { roughness: 0.7, metalness: 0 });
+    part(new THREE.BoxGeometry(1.5, 0.14, 0.62), dark, 0, 0.3, 0, lb);
+    const boiler = part(new THREE.CylinderGeometry(0.29, 0.29, 0.92, 14), body, 0.14, 0.64, 0, lb);
+    boiler.rotation.z = Math.PI / 2;
+    part(new THREE.BoxGeometry(0.86, 0.1, 0.42), belly, 0.14, 0.4, 0, lb);
+    for (const [x, h] of [[0.42, 0.22], [0.18, 0.28], [-0.06, 0.24]]) part(new THREE.ConeGeometry(0.11, h, 4).rotateY(Math.PI / 4).scale(1, 1, 0.35), plate, x, 0.93 + h / 2 - 0.04, 0, lb);
+    const neck = part(new THREE.CylinderGeometry(0.11, 0.16, 0.62, 10), body, 0.66, 0.92, 0, lb);
+    neck.rotation.z = -0.55;
+    const head = part(new THREE.SphereGeometry(0.2, 12, 10), body, 0.86, 1.22, 0, lb);
+    head.scale.set(1.35, 0.85, 0.95);
+    part(new THREE.SphereGeometry(0.03, 6, 4), dark, 1.1, 1.2, 0.07, lb); // nostrils
+    part(new THREE.SphereGeometry(0.03, 6, 4), dark, 1.1, 1.2, -0.07, lb);
+    part(new THREE.BoxGeometry(0.52, 0.62, 0.66), cab, -0.5, 0.72, 0, lb);
+    part(new THREE.BoxGeometry(0.66, 0.06, 0.78), dark, -0.5, 1.06, 0, lb);
+    for (const z of [-0.335, 0.335]) part(new THREE.BoxGeometry(0.24, 0.2, 0.02), m('#bfe6ff', { emissive: '#ffe9a8', emissiveIntensity: 0.3 }), -0.47, 0.85, z, lb);
+    const tail = part(new THREE.ConeGeometry(0.13, 0.5, 8), body, -0.98, 0.62, 0, lb);
+    tail.rotation.z = Math.PI / 2 + 0.35;
+    const lamp = part(new THREE.SphereGeometry(0.06, 8, 6), m('#fff6c2', { emissive: '#ffe680', emissiveIntensity: 1.2 }), 0.62, 0.52, 0, lb);
+    lamp.castShadow = false;
+    addWheels(lb, [-0.45, 0.0, 0.45], 0.16);
+    loco.userData.eyes = addFace(lb, 1.13, 1.27, 0.25, 0.55); // on the front of its head
   } else {
     part(new THREE.BoxGeometry(1.5, 0.14, 0.62), dark, 0, 0.3, 0, lb);
     const boiler = part(new THREE.CylinderGeometry(0.28, 0.28, 0.95, 14), body, 0.18, 0.62, 0, lb);
@@ -973,7 +997,7 @@ export function makeTrain(color, { ghost = false, skin = null, driver = false, m
     // a friendly face on the smokebox: big shiny eyes (they blink), rosy cheeks and a smile
     loco.userData.eyes = addFace(lb, 0.735, 0.64, 0);
   }
-  loco.userData.chimney = engine === 'steam' ? new THREE.Vector3(0.52, 1.25, 0) : null; // electric engines make no steam
+  loco.userData.chimney = engine === 'steam' ? new THREE.Vector3(0.52, 1.25, 0) : engine === 'dino' ? new THREE.Vector3(1.12, 1.24, 0) : null; // electric engines make no steam; the dinosaur puffs it from its nose
   loco.userData.body = lb;
   // the driver leans out of the cab window
   let drv = null;
@@ -1037,9 +1061,36 @@ export function makeTrain(color, { ghost = false, skin = null, driver = false, m
     return car;
   };
 
+
+  // the dinosaur engine's wagons: one carries a nest of big spotted eggs, the other a baby dinosaur having a ride
+  const dinoCar = (baby) => {
+    const car = new THREE.Group(), cb = new THREE.Group();
+    car.add(cb);
+    part(new THREE.BoxGeometry(1.1, 0.12, 0.6), dark, 0, 0.28, 0, cb);
+    part(new RoundedBoxGeometry(1.04, 0.26, 0.64, 2, 0.06), body, 0, 0.47, 0, cb);
+    part(new THREE.BoxGeometry(0.96, 0.06, 0.56), m('#c9a35a', { roughness: 1, metalness: 0 }), 0, 0.62, 0, cb); // straw
+    if (baby) {
+      const skin = m('#8ccf6a', { roughness: 0.6, metalness: 0 });
+      part(new THREE.SphereGeometry(0.2, 10, 8), skin, -0.05, 0.74, 0, cb).scale.set(1.3, 0.8, 0.9);
+      const neck = part(new THREE.CylinderGeometry(0.06, 0.08, 0.32, 8), skin, 0.2, 0.92, 0, cb);
+      neck.rotation.z = -0.5;
+      part(new THREE.SphereGeometry(0.1, 10, 8), skin, 0.32, 1.06, 0, cb);
+      for (const z of [-0.05, 0.05]) part(new THREE.SphereGeometry(0.018, 6, 4), dark, 0.41, 1.09, z, cb);
+    } else {
+      const shell = m('#f4ecd6', { roughness: 0.6, metalness: 0 }), spot = m('#8fbf6a', { roughness: 0.6, metalness: 0 });
+      for (const x of [-0.24, 0.12]) {
+        part(new THREE.SphereGeometry(0.16, 10, 8), shell, x, 0.82, 0, cb).scale.set(1, 1.3, 1);
+        for (let k = 0; k < 3; k++) part(new THREE.SphereGeometry(0.035, 6, 4), spot, x + Math.cos(k * 2.1) * 0.14, 0.82 + (k - 1) * 0.07, Math.sin(k * 2.1) * 0.14, cb);
+      }
+    }
+    addWheels(cb, [-0.32, 0.32], 0.13);
+    car.userData.body = cb;
+    return car;
+  };
+
   // passenger coach
-  const ownCars = engine === 'bullet' || engine === 'tram' || engine === 'toy'; // these engines bring their own matching cars
-  const car1 = engine === 'bullet' ? sleekCar() : engine === 'tram' ? tramCar() : engine === 'toy' ? toyCar(true) : new THREE.Group();
+  const ownCars = engine === 'bullet' || engine === 'tram' || engine === 'toy' || engine === 'dino'; // these engines bring their own matching cars
+  const car1 = engine === 'bullet' ? sleekCar() : engine === 'tram' ? tramCar() : engine === 'toy' ? toyCar(true) : engine === 'dino' ? dinoCar(true) : new THREE.Group();
   const c1b = new THREE.Group();
   if (!ownCars) car1.add(c1b);
   part(new THREE.BoxGeometry(1.1, 0.12, 0.6), dark, 0, 0.28, 0, c1b);
@@ -1054,7 +1105,7 @@ export function makeTrain(color, { ghost = false, skin = null, driver = false, m
   if (!ownCars) { addWheels(c1b, [-0.32, 0.32], 0.13); car1.userData.body = c1b; }
 
   // cargo wagon with colourful boxes (steam only)
-  const car2 = engine === 'bullet' ? sleekCar() : engine === 'tram' ? tramCar() : engine === 'toy' ? toyCar(false) : new THREE.Group();
+  const car2 = engine === 'bullet' ? sleekCar() : engine === 'tram' ? tramCar() : engine === 'toy' ? toyCar(false) : engine === 'dino' ? dinoCar(false) : new THREE.Group();
   const c2b = new THREE.Group();
   if (!ownCars) car2.add(c2b);
   part(new THREE.BoxGeometry(1.1, 0.12, 0.6), dark, 0, 0.28, 0, c2b);
