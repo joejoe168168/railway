@@ -377,3 +377,115 @@ test('D2 pause: an online race is not paused, and its menu says so (no "Paused")
   // Escape / gamepad / voice resume through the first button's handler, not a bare hideModal
   assert.match(mainSrc, /e\.code === 'Escape' && game && modalButtons\[0\]\?\.resume\) modalButtons\[0\]\.onClick\(\)/);
 });
+
+// ================================================================== D3 P2.10
+
+// voice-offline.js keeps its download / model state per module instance: each test loads a fresh one.
+let freshN = 0;
+const freshOffline = () => import(`../public/js/voice-offline.js?d3=${++freshN}`);
+const ARCHIVE = 'https://rail.test/models/en-cmd.tar.gz?v=1';
+const ENGINE = 'https://rail.test/vendor/vosk/vosk.js';
+const PART_FILES = { '/models/en-cmd.tar.gz.part0': new Uint8Array(20), '/models/en-cmd.tar.gz.part1': new Uint8Array(8) };
+const ENGINE_FILE = { '/vendor/vosk/vosk.js': 'window.Vosk = {}' };
+const keysOf = async (rig) => (await (await rig.caches.open('railquest-voice-v1')).keys()).sort();
+
+test('D3 "Saved on this device" needs the engine script as well as the archive', async () => {
+  const rig = installOfflineStubs();
+  try {
+    const mod = await freshOffline();
+    const cache = await rig.caches.open('railquest-voice-v1');
+    await cache.put(ARCHIVE, new Response('model'));
+    assert.equal(await mod.modelSaved(), false, 'archive alone: offline voice could not start without the engine');
+    await cache.put(ENGINE, new Response('engine'));
+    assert.equal(await mod.modelSaved(), true, 'archive + engine: saved');
+  } finally { rig.restore(); }
+});
+
+test('D3 the background preload saves the engine next to the archive', async () => {
+  const rig = installOfflineStubs({ files: { ...PART_FILES, ...ENGINE_FILE } });
+  try {
+    const mod = await freshOffline();
+    assert.equal(await mod.modelSaved(), false);
+    assert.equal(await mod.preloadOfflineModel(), true);
+    assert.deepEqual(await keysOf(rig), [ARCHIVE, ENGINE].sort());
+    assert.equal(await mod.modelSaved(), true);
+    assert.equal(mod.getModelProgress().done, true);
+  } finally { rig.restore(); }
+});
+
+test('D3 an archive saved before the engine was cached gets its engine on the next preload', async () => {
+  const rig = installOfflineStubs({ files: { ...ENGINE_FILE } });
+  try {
+    const mod = await freshOffline();
+    await (await rig.caches.open('railquest-voice-v1')).put(ARCHIVE, new Response('model', { headers: { 'Content-Length': '5' } }));
+    assert.equal(await mod.preloadOfflineModel(), true);
+    assert.deepEqual(await keysOf(rig), [ARCHIVE, ENGINE].sort());
+    assert.ok(!rig.fetched.some((p) => p.includes('.part')), 'the archive is not downloaded again');
+  } finally { rig.restore(); }
+});
+
+test('D3 an engine that cannot be fetched: the download is not done and nothing claims to be saved', async () => {
+  const rig = installOfflineStubs({ files: { ...PART_FILES, '/vendor/vosk/vosk.js': 404 } });
+  try {
+    const mod = await freshOffline();
+    await assert.rejects(mod.preloadOfflineModel());
+    assert.equal(mod.getModelProgress().done, false);
+    assert.equal(await mod.modelSaved(), false);
+  } finally { rig.restore(); }
+});
+
+test('D3 waitForController is bounded: a service worker that never gets ready cannot hang voice start', async () => {
+  const rig = installOfflineStubs();
+  try {
+    const mod = await freshOffline();
+    assert.equal(typeof mod.waitForController, 'function');
+    const never = new Promise(() => {});
+    const base = { addEventListener() {}, controller: null };
+    navigator.serviceWorker = { ...base, register: async () => ({}), ready: never };
+    assert.equal(await mod.waitForController(30), 'timeout');
+    navigator.serviceWorker = { ...base, register: () => never, ready: never };
+    assert.equal(await mod.waitForController(30), 'timeout', 'a register() that never settles too');
+    navigator.serviceWorker = { ...base, register: async () => { throw new Error('denied'); }, ready: never };
+    assert.equal(await mod.waitForController(30), 'none');
+    navigator.serviceWorker = { ...base, controller: {}, register: async () => ({}), ready: Promise.resolve({}) };
+    assert.equal(await mod.waitForController(30), 'controlled');
+    delete navigator.serviceWorker;
+    assert.equal(await mod.waitForController(30), 'none');
+  } finally { rig.restore(); }
+});
+
+test('D3 offline, with a service worker that never gets ready: start fails with a clear error instead of hanging', async () => {
+  const never = new Promise(() => {});
+  const rig = installOfflineStubs({ onLine: false, serviceWorker: { addEventListener() {}, controller: null, register: async () => ({}), ready: never } });
+  const realSetTimeout = globalThis.setTimeout;
+  globalThis.setTimeout = (fn, ms, ...a) => realSetTimeout(fn, Math.min(ms ?? 0, 50), ...a); // the 5 s bound, fast
+  try {
+    const cache = await rig.caches.open('railquest-voice-v1');
+    await cache.put(ARCHIVE, new Response('model'));
+    await cache.put(ENGINE, new Response('engine'));
+    const { OfflineVoice: Fresh } = await freshOffline();
+    const v = new Fresh();
+    const states = [];
+    v.onState = (s, d) => states.push([s, d]);
+    const out = await Promise.race([v.start(), new Promise((r) => realSetTimeout(() => r('hung'), 3000))]);
+    assert.equal(out, false, 'start() settles (false), it does not hang');
+    assert.deepEqual(states[states.length - 1], ['error', 'offline-model'], 'the player is told offline voice failed');
+    assert.equal(v.active, false);
+    await flush();
+    assert.ok(rig.streams.length && rig.streams.every((s) => s.stopped), 'the microphone is released');
+  } finally { globalThis.setTimeout = realSetTimeout; rig.restore(); }
+});
+
+test('D3 the engine starts from the saved copy when its script cannot be fetched (no service worker)', async () => {
+  const rig = installOfflineStubs({ vosk: false, scriptLoads: (src) => String(src).startsWith('blob:') });
+  try {
+    const cache = await rig.caches.open('railquest-voice-v1');
+    await cache.put(ARCHIVE, new Response('model'));
+    await cache.put(ENGINE, new Response('engine'));
+    const mod = await freshOffline();
+    const model = await mod.prepareOfflineModel();
+    assert.ok(model?.KaldiRecognizer, 'the model was created');
+    assert.equal(rig.scripts[0], '/vendor/vosk/vosk.js');
+    assert.match(String(rig.scripts[1]), /^blob:/, 'then the saved copy');
+  } finally { rig.restore(); }
+});

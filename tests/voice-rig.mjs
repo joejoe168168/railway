@@ -189,7 +189,7 @@ class FakeAudioContext {
  * given), caches, AudioContext, Worker, WebAssembly, indexedDB, Vosk (unless vosk: false), document.
  * Returns { caches, restore, streams }.
  */
-export function installOfflineStubs({ serviceWorker, vosk = true, scriptLoads = true } = {}) {
+export function installOfflineStubs({ serviceWorker, vosk = true, scriptLoads = true, files = null, onLine = true } = {}) {
   const saved = {};
   const keep = (k) => { saved[k] = Object.getOwnPropertyDescriptor(globalThis, k); };
   const def = (k, value) => { keep(k); Object.defineProperty(globalThis, k, { value, configurable: true, writable: true }); };
@@ -199,7 +199,7 @@ export function installOfflineStubs({ serviceWorker, vosk = true, scriptLoads = 
   def('window', globalThis);
   def('location', { href: 'https://rail.test/', protocol: 'https:', host: 'rail.test' });
   def('navigator', {
-    userAgent: 'node-test',
+    userAgent: 'node-test', onLine,
     mediaDevices: { getUserMedia: async () => { const s = { stopped: 0, getTracks: () => [{ stop: () => { s.stopped++; } }] }; streams.push(s); return s; } },
     ...(serviceWorker ? { serviceWorker } : {}),
   });
@@ -207,12 +207,25 @@ export function installOfflineStubs({ serviceWorker, vosk = true, scriptLoads = 
   def('AudioContext', FakeAudioContext);
   def('Worker', function Worker() {});
   def('indexedDB', {});
+  // <script> tags: scriptLoads (true / false, or a function of the src) decides whether one runs the engine
   const scripts = [];
   def('document', {
     addEventListener() {},
     createElement: () => ({}),
-    head: { appendChild: (s) => { scripts.push(s); setImmediate(() => { if (scriptLoads) { globalThis.Vosk = voskImpl; s.onload?.(); } else s.onerror?.(); }); } },
+    head: { appendChild: (s) => { scripts.push(s.src); setImmediate(() => { if (typeof scriptLoads === 'function' ? scriptLoads(s.src) : scriptLoads) { globalThis.Vosk = voskImpl; s.onload?.(); } else s.onerror?.(); }); } },
   });
+  // fetch: files maps a path (no query) to a body, or to a number (an HTTP error status); anything else rejects
+  const fetched = [];
+  if (files) {
+    def('fetch', async (url) => {
+      const u = new URL(String(url), 'https://rail.test/');
+      fetched.push(u.pathname);
+      const f = files[u.pathname];
+      if (f === undefined) throw new TypeError('Failed to fetch');
+      if (typeof f === 'number') return new Response('', { status: f });
+      return new Response(f, { status: 200 });
+    });
+  }
   const voskImpl = { createModel: async () => ({ KaldiRecognizer: FakeKaldi }) };
   def('Vosk', vosk ? voskImpl : undefined);
   const restore = () => {
@@ -221,5 +234,5 @@ export function installOfflineStubs({ serviceWorker, vosk = true, scriptLoads = 
       else delete globalThis[k];
     }
   };
-  return { caches, restore, streams, scripts, voskImpl };
+  return { caches, restore, streams, scripts, voskImpl, fetched };
 }
