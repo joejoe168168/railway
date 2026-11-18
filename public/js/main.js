@@ -2547,7 +2547,7 @@ async function renderRanks() {
     });
     if (r.me && r.me.rank > 10) rows.push(`<tr class="me"><td>${r.me.rank}</td><td>${youAv}${esc(r.me.name)} (you)</td><td>${val(r.me)}</td></tr>`);
     const intro = board === 'game' ? 'Total stars across Adventure, then total time.' : board === 'rush' ? 'Most puzzles solved in a 2-minute Rush, then the quickest.'
-      : board.startsWith('D') ? 'Fastest on today’s Daily Challenge.' : 'Fastest on this level (more stars first).';
+      : board.startsWith('D') ? 'Fastest time on today’s Daily Challenge (then more stars).' : 'Fastest on this level (more stars first).';
     list.innerHTML = `<p class="muted">${intro} You: ${mine}</p>` + (rows.length ? `<table class="rank-table">${rows.join('')}</table>` : '<p>No one yet. Be the first! 🚂</p>');
   } catch {
     list.innerHTML = `<p class="muted">Rankings need the internet. Your record: ${mine}</p>`;

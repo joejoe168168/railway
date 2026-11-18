@@ -76,7 +76,7 @@ Rush has a mission too: *Solve 5 puzzles in one Rush*.
 
 ### 🏆 Rankings
 
-Fastest times per Adventure level, for today's Daily Challenge, the most puzzles in a Rush (then the quickest), and for the whole game (total stars, then total time). Scores are stored by the server (`data/scores.json` with Node, a Durable Object on Cloudflare). Your progress, coins and garage stay on your device.
+Per Adventure level (more stars, then the fastest time), for today's Daily Challenge (the fastest time, then more stars; on a tie the earlier run stays ahead), the most puzzles in a Rush (then the quickest), and for the whole game (total stars, then total time). Scores are stored by the server (`data/scores.json` with Node, a Durable Object on Cloudflare). Your progress, coins and garage stay on your device.
 
 ## Controls
 
