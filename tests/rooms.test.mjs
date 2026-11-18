@@ -270,7 +270,8 @@ test('Worker adapter: binary, oversized and junk frames go through the same budg
 
     // Scores: malformed fields are a JSON 400 (they used to throw out of fetch)
     const store = new Map();
-    const scores = new Scores({ storage: { get: async (k) => store.get(k), put: async (k, v) => { store.set(k, v); } } }, {});
+    // Durable Object storage: put(key, value) or put({ key: value, ... }) (one atomic multi-key write)
+    const scores = new Scores({ storage: { get: async (k) => store.get(k), put: async (k, v) => { if (typeof k === 'object') for (const [kk, vv] of Object.entries(k)) store.set(kk, vv); else store.set(k, v); } } }, {});
     globalThis.Response = RealResponse;
     const post = (body) => scores.fetch(new Request('http://x/api/score', { method: 'POST', body }));
     for (const body of [
@@ -360,8 +361,11 @@ test('avatars: one shared check on server and browser; a raw emoji must be visib
   assert.equal(cleanAvatar, sharedCleanAvatar, 'rooms.js uses the shared avatar.js check');
   const family = '\u{1F468}‍\u{1F469}‍\u{1F467}‍\u{1F466}';
   const scotland = '\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}';
-  const visible = ['\u{1F98A}', '\u{1F44D}\u{1F3FD}', family, '\u{1F1ED}\u{1F1F0}', '1️⃣', '#️⃣', '❤️', '☺', scotland, '\u{1F98A}'.repeat(8)];
+  const kiss = '\u{1F469}\u{1F3FB}‍❤️‍\u{1F48B}‍\u{1F468}\u{1F3FC}'; // 15 units: one glyph
+  const visible = ['\u{1F98A}', '\u{1F44D}\u{1F3FD}', family, '\u{1F1ED}\u{1F1F0}', '1️⃣', '#️⃣', '❤️', '☺', scotland, kiss];
   const invisible = [
+    // several emoji (each visible, within 16 units) would overflow the one-glyph badge: one emoji only
+    '\u{1F98A}'.repeat(8), '\u{1F98A}\u{1F98A}', '\u{1F1ED}\u{1F1F0}\u{1F1ED}\u{1F1F0}', '1️⃣2️⃣', '\u{1F98A}\u{1F3FD}',
     '‍', '️', '‍️', '‍'.repeat(16), '️‍️', // joiners / selectors only
     '\u{1F3FB}', '\u{1F3FB}\u{1F3FF}', '\u{E0067}\u{E007F}', '⃣', '\u{1F1ED}', // lone modifiers, tags, keycap mark, half a flag
     '#', '*', '#*', '​', '⁠', '­', '　', ' ', '', // not emoji at all / invisible formatting

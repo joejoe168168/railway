@@ -53,14 +53,19 @@
 //     pong     { now, c }
 //
 // Traffic: every frame a host delivers is charged to the sender's token bucket first, binary and oversized
-// ones too (see frame()): binary frames then close the socket with 1003, frames over MAX_FRAME_BYTES with
-// 1009, the same on both hosts. Cosmetic `progress` may not use the last PROGRESS_RESERVE tokens, so it can
-// never starve the launches and finishes the race depends on.
+// ones too (see frame()): frames over MAX_FRAME_BYTES (text or binary) then close the socket with 1009,
+// other binary frames with 1003 (size before type, the same on both hosts). A socket with no token left
+// is dropped before its JSON is parsed. Cosmetic `progress` may not use the last PROGRESS_RESERVE tokens,
+// so it can never starve the launches and finishes the race depends on.
 //
 // Rounds: the server builds and verifies the level (its own solution must reach the station) before it
 // publishes a round. A random pick retries a few seeds; if no level can be built the room stays where it
 // was and the host gets error { code: 'level' }. Nothing is ever played on an unverified level. Every
 // round gets a roundId that is never reused (not even when the match restarts from round 1).
+//
+// Clock: every server time (startAt, eligibleAt, `now` stamps, finish times) is read from one monotonic
+// authority clock anchored to the wall clock once at startup (authorityClock), so a server clock step
+// never moves a deadline. Clients only ever compare server times with server times (net.js ServerClock).
 //
 // Win checks (server-authoritative): each round has a server `startAt` (epoch ms, after the shared
 // countdown). A `run` is only accepted while playing, after startAt, for the current roundId; the server
@@ -114,6 +119,18 @@ function utf8Bytes(s, cap) {
   return n;
 }
 
+/**
+ * Size in bytes of a binary frame as the hosts deliver it: Buffer / ArrayBuffer / typed array / DataView
+ * (byteLength), Blob (size), or ws's fragment list (Buffer[]). Unknown shapes count as 0 (then 1003).
+ */
+export function binaryBytes(data) {
+  if (data === null || data === undefined) return 0;
+  if (Array.isArray(data)) return data.reduce((n, d) => n + binaryBytes(d), 0);
+  if (Number.isFinite(data.byteLength)) return data.byteLength;
+  if (Number.isFinite(data.size)) return data.size;
+  return 0;
+}
+
 /** Player name: plain text, 1–16 chars, no markup or control characters. */
 export function cleanName(v, fallback = 'Player') {
   if (typeof v !== 'string') return fallback;
@@ -145,15 +162,35 @@ export function verifiedLevel(level) {
 }
 
 /**
+ * The room authority clock: epoch ms read once from the wall clock (`wall`, Date.now) and from then on
+ * advanced only by a monotonic clock (`mono`, performance.now), so an NTP step or a manual clock change on
+ * the server can neither shorten nor stretch a countdown, a drive or a finish time. It never runs
+ * backwards, even if the monotonic source misbehaves. Every timestamp sent to clients (hello / pong / room
+ * / round `now`, startAt, eligibleAt) comes from this one clock.
+ */
+export function authorityClock({ wall = Date.now, mono = () => performance.now() } = {}) {
+  const wall0 = wall();
+  const mono0 = mono();
+  let last = mono0;
+  return () => {
+    const m = mono();
+    if (m > last) last = m;
+    return wall0 + (last - mono0);
+  };
+}
+
+/**
  * opts (all optional, mainly for tests):
- *   now()            clock in epoch ms (Date.now)
+ *   now()            authority clock in epoch ms; default authorityClock({ wall, mono }) (monotonic). A test
+ *                    that passes `now` owns the clock outright.
+ *   wall(), mono()   the default clock's sources (Date.now, performance.now): tests step the wall clock
  *   random()         0..1 (Math.random)
  *   countdownMs      time from `round` to startAt (COUNTDOWN_MS)
  *   generateLevel()  level builder (level.js generateLevel); tests inject failures
  *   instance         prefix of every roundId (default: random per process, so ids differ across restarts)
  */
 export function createRooms(opts = {}) {
-  const now = opts.now || Date.now;
+  const now = opts.now || authorityClock({ wall: opts.wall, mono: opts.mono });
   const random = opts.random || Math.random;
   const countdownMs = opts.countdownMs ?? COUNTDOWN_MS;
   const generateLevel = opts.generateLevel || realGenerateLevel;
@@ -309,11 +346,18 @@ export function createRooms(opts = {}) {
    * for launches and finishes (run / arrived), which therefore always get through an honest burst.
    */
   function allow(client, reserve = 0) {
+    refill(client);
+    return take(client, reserve);
+  }
+  function refill(client) {
     const t = now();
     // a server clock stepping backwards must not drain the bucket (negative refill)
     client.tokens = Math.min(RATE.burst, client.tokens + (Math.max(0, t - client.refillAt) / 1000) * RATE.perSec);
     client.refillAt = t;
     if (client.tokens >= RATE.burst) client.drops = 0; // calmed down: forgive earlier bursts
+  }
+  /** Spend one token if more than `reserve` are left; else count the drop (and close a flooder). */
+  function take(client, reserve = 0) {
     if (client.tokens >= 1 + reserve) { client.tokens -= 1; return true; }
     client.drops += 1;
     if (client.drops > MAX_DROPS) shut(client, 1008, 'too many messages');
@@ -341,20 +385,29 @@ export function createRooms(opts = {}) {
 
   /**
    * Any frame the host delivered: a text frame is a string; anything else (Buffer, ArrayBuffer, Blob,
-   * typed array) is a binary frame. Every frame is charged to the sender's budget first, so junk floods
-   * end in the same 1008 disconnect as message floods. Then: binary → close 1003, over MAX_FRAME_BYTES →
-   * close 1009, over MAX_MESSAGE_CHARS → "Message too large.", else the message is handled.
+   * typed array, ws's Buffer[] fragments) is a binary frame. Every frame is charged to the sender's budget
+   * first, so junk floods end in the same 1008 disconnect as message floods. Close-code precedence, the
+   * same on both hosts: size first, then type. Over MAX_FRAME_BYTES → 1009 whether text or binary (Node's
+   * ws closes at maxPayload with 1009 before it looks at the opcode, so the Worker must check size first
+   * too); a binary frame within the limit → 1003. Then text over MAX_MESSAGE_CHARS → "Message too large.".
+   * A socket with no token left is dropped before its JSON is parsed (a depleted flooder costs no parse);
+   * the PROGRESS_RESERVE is applied only once the message is classified.
    */
   function frame(client, data) {
     try {
       if (!client || !Number.isFinite(client.tokens) || client.closed) return;
-      if (typeof data !== 'string') { allow(client); shut(client, 1003, 'text frames only'); return; }
-      if (data.length > MAX_FRAME_BYTES || utf8Bytes(data, MAX_FRAME_BYTES) > MAX_FRAME_BYTES) { allow(client); shut(client, 1009, 'message too big'); return; }
+      const text = typeof data === 'string';
+      if (text ? data.length > MAX_FRAME_BYTES || utf8Bytes(data, MAX_FRAME_BYTES) > MAX_FRAME_BYTES : binaryBytes(data) > MAX_FRAME_BYTES) {
+        allow(client); shut(client, 1009, 'message too big'); return;
+      }
+      if (!text) { allow(client); shut(client, 1003, 'text frames only'); return; }
       if (data.length > MAX_MESSAGE_CHARS) { if (allow(client)) send(client, { t: 'error', msg: 'Message too large.' }); return; }
+      refill(client);
+      if (client.tokens < 1) { take(client); return; } // no token at all: dropped (and counted) unparsed
       let m = null;
       try { m = JSON.parse(data); } catch { /* charged below like any frame */ }
       const ok = isObj(m) && typeof m.t === 'string' && TYPES.has(m.t);
-      if (!allow(client, ok && m.t === 'progress' ? PROGRESS_RESERVE : 0) || !ok) return;
+      if (!take(client, ok && m.t === 'progress' ? PROGRESS_RESERVE : 0) || !ok) return;
       handle(client, m);
     } catch {
       // A bad message must never take the socket (or the Durable Object) down.

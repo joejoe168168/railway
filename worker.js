@@ -3,7 +3,7 @@
 //   npx wrangler deploy
 import { DurableObject } from 'cloudflare:workers';
 import { createRooms } from './rooms.js';
-import { createScores } from './scores.js';
+import { createScores, bodyReader, TOO_LARGE } from './scores.js';
 
 export default {
   async fetch(request, env) {
@@ -73,8 +73,8 @@ export class Lobby extends DurableObject {
     const client = this.rooms.open(serverSide);
     serverSide.addEventListener('message', (ev) => {
       // A bad frame must never throw out of the socket callback. Every frame (text or binary, any size)
-      // goes to rooms.frame(): it is charged to the sender's budget, binary closes with 1003 and frames
-      // over MAX_FRAME_BYTES close with 1009, the same as the Node server.
+      // goes to rooms.frame(): it is charged to the sender's budget, frames over MAX_FRAME_BYTES (text or
+      // binary) close with 1009 and other binary frames with 1003: size before type, like Node's maxPayload.
       try { this.rooms.frame(client, ev.data); } catch { /* ignore */ }
     });
     const drop = () => this.rooms.close(client);
@@ -87,17 +87,43 @@ export class Lobby extends DurableObject {
 export class Scores extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    this.scores = createScores({ get: (k) => ctx.storage.get(k), put: (k, v) => ctx.storage.put(k, v) });
+    // putAll: one atomic multi-key put, so a submit's level, player and whole-game writes land together
+    this.scores = createScores({ get: (k) => ctx.storage.get(k), put: (k, v) => ctx.storage.put(k, v), putAll: (entries) => ctx.storage.put(entries) });
   }
 
-  /** Always a JSON answer: malformed bodies and fields are 400 (scores.js); anything unexpected is 500. */
+  /** Always a JSON answer: malformed bodies and fields are 400 (scores.js); oversized bodies 413; anything unexpected is 500. */
   async fetch(request) {
     let status = 500, json = { error: 'server error' };
     try {
       const url = new URL(request.url);
-      const body = request.method === 'POST' ? await request.json().catch(() => null) : null;
-      [status, json] = await this.scores.handle(request.method, url.pathname, url.searchParams, body);
+      let body = null, over = false;
+      if (request.method === 'POST') {
+        const read = await readBody(request);
+        over = read.over;
+        body = read.json(); // null (not JSON, or not UTF-8) → 400 below
+      }
+      if (over) [status, json] = TOO_LARGE;
+      else [status, json] = await this.scores.handle(request.method, url.pathname, url.searchParams, body);
     } catch { /* keep the JSON 500 */ }
     return Response.json(json, { status, headers: { 'Cache-Control': 'no-store' } });
   }
+}
+
+/**
+ * A POST body, read with the shared byte limit (scores.js bodyReader, the same rules as server.js): the
+ * stream is read chunk by chunk and cancelled as soon as it is over MAX_BODY_BYTES; bytes are decoded once.
+ */
+async function readBody(request) {
+  const body = bodyReader();
+  if (!body.declare(request.headers.get('content-length')) || !request.body) {
+    if (request.body) request.body.cancel().catch(() => {});
+    return body;
+  }
+  const reader = request.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!body.add(value)) { reader.cancel().catch(() => {}); break; }
+  }
+  return body;
 }

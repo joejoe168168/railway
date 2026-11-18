@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { DX, DY, opp, turn, simulate } from './level.js';
-import { ROUTE_START, TRAVEL_STEP, stepTrain, winRouteLength } from './travel.js';
+import { ROUTE_START, TRAVEL_STEP, STEPS_PER_SEC, TRAIN_VMAX, stepTrain, winRouteLength } from './travel.js';
 import { CELL, M, mat, tileSampler, trackGeoms, trackPiece, bufferStop, makeScenery, station, makeTrain, textSprite, tunnelHill, tunnelPortal } from './models.js';
 import { fxTime, skyDome, waterMaterial, addOutlines, bean, starTexture, miniIsland, puffyCloud, mergeParts, HIDDEN_LAYER } from './fx.js';
 import { quality } from './quality.js';
@@ -13,6 +13,9 @@ import { critters } from './critters.js';
 import { nightSky } from './nightsky.js';
 
 export const RIM = 2;
+// Clock-driven (online) trains: how fast the picture may catch up with the logical train after a stall
+export const VISUAL_CATCHUP = 2; // × top speed
+export const MAX_CATCHUP_DT = 0.25; // s of real time counted per frame for the catch-up
 const POND_STYLE = { snow: 'ice', volcano: 'lava', candy: 'candy' };
 
 export const THEMES = {
@@ -692,8 +695,10 @@ export class Board {
   }
 
   /**
-   * Send the train with the given choices. opts: { ghost, color, speed, onDone(outcome, reason), onPuff }.
-   * Returns the run object.
+   * Send the train with the given choices. opts: { ghost, color, speed, clock, onArrive, onCrash, onDone(outcome, reason), onChuff }.
+   * clock(): monotonic ms (performance.now). With it (online races) the drive follows real time since this
+   * launch instead of summed frame times, so a slow or uneven frame rate cannot delay the finish the server
+   * checks; the picture follows that drive with a bounded catch-up (see updateRun). Returns the run object.
    */
   run(choices, opts = {}) {
     const sim = simulate(this.level, choices);
@@ -709,6 +714,8 @@ export class Board {
     }
     // d/v: distance driven and speed, advanced in fixed steps (travel.js); acc: frame time not yet stepped
     const run = { train, route, d: 0, v: 0, acc: 0, state: 'moving', t: 0, ghost: !!opts.ghost, opts, sim, chuff: 0 };
+    // clock-driven: lg is the logical drive ({ d, v, n: steps taken }), timed from the launch; d is the picture
+    if (opts.clock) Object.assign(run, { lg: { d: 0, v: 0, n: 0, stopped: false }, startedAt: opts.clock(), seenAt: opts.clock() });
     if (!opts.ghost) Object.assign(this.mood, { start: 'wave', goal: 'wave', driver: 'wave' });
     this.runs.push(run);
     return run;
@@ -734,14 +741,41 @@ export class Board {
       // uses, whatever the frame rate (slow frames only make the train later, never earlier).
       const d0 = run.d;
       let justStopped = null;
-      run.acc += dt;
-      while (run.acc >= TRAVEL_STEP) {
-        run.acc -= TRAVEL_STEP;
-        if (stepTrain(run, run.route.dist, run.route.brake, k0)) {
+      if (run.lg) {
+        // Online: the logical drive takes every step due by the monotonic time since launch, however few
+        // frames there were (the frame dt is capped at 50 ms, so summing frames runs slow below 20 fps).
+        // Its arrival is the finish sent to the server (onArrive), on the same step count the server uses.
+        const now = run.opts.clock();
+        const lg = run.lg;
+        if (!lg.stopped) {
+          const due = Math.floor(((now - run.startedAt) * STEPS_PER_SEC) / 1000);
+          while (lg.n < due) {
+            lg.n++;
+            if (stepTrain(lg, run.route.dist, run.route.brake, k0)) { lg.stopped = true; break; }
+          }
+          if (lg.stopped && run.route.outcome === 'win') run.opts.onArrive?.();
+        }
+        // The picture follows the logical train, at most VISUAL_CATCHUP × top speed (over at most
+        // MAX_CATCHUP_DT of real time per frame): normally the same spot; after a stall it glides, not jumps.
+        const real = Math.min(MAX_CATCHUP_DT, Math.max(0, (now - run.seenAt) / 1000));
+        run.seenAt = now;
+        run.d = Math.min(lg.d, run.d + TRAIN_VMAX * k0 * VISUAL_CATCHUP * real);
+        run.v = lg.v;
+        if (lg.stopped && run.d >= lg.d) {
           run.state = run.route.outcome;
           run.t = 0;
           justStopped = run.state;
-          break;
+        }
+      } else {
+        run.acc += dt;
+        while (run.acc >= TRAVEL_STEP) {
+          run.acc -= TRAVEL_STEP;
+          if (stepTrain(run, run.route.dist, run.route.brake, k0)) {
+            run.state = run.route.outcome;
+            run.t = 0;
+            justStopped = run.state;
+            break;
+          }
         }
       }
       const moved = run.d - d0;
@@ -767,7 +801,7 @@ export class Board {
           for (const b of this.folks.goal) b.userData.jump();
           if (this.theme.tod === 'night') this.fireworks(); else this.rainbow();
         }
-        run.opts.onArrive?.();
+        if (!run.lg) run.opts.onArrive?.(); // clock-driven runs already reported the logical arrival
       }
       // wheels and smoke
       run.train.roll(moved);
