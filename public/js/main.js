@@ -1030,7 +1030,7 @@ function singleResult(p) {
     submitScore(board, time, stars).then((r) => {
       const el = $('#rank-line');
       if (el && r.me) el.textContent = `🏆 You're #${r.me.rank} of ${r.count} ${g.daily ? 'today' : 'on this level'}`;
-    }).catch(() => { const el = $('#rank-line'); if (el) el.textContent = 'Rankings need the internet'; });
+    }).catch((e) => { const el = $('#rank-line'); if (el) el.textContent = rankFailText(e); });
   }
   if (g.trip !== null && g.trip !== undefined) {
     const trip = g.tripStart; // the trip the run was credited to (tripWin), even if a new day has begun
@@ -2597,8 +2597,17 @@ function renderStickers() {
 // ---------------- rankings ----------------
 async function api(path, body) {
   const r = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
-  if (!r.ok) throw new Error('HTTP ' + r.status);
+  if (!r.ok) {
+    const e = new Error('HTTP ' + r.status);
+    try { e.reason = (await r.json())?.error; } catch { /* no JSON body */ } // the server's reason, e.g. 'daily closed'
+    throw e;
+  }
   return r.json();
+}
+// The rank line after a refused score: a Daily replayed after its day is closed (scores.js dailyOpen), anything else
+// is treated as no connection.
+function rankFailText(e) {
+  return e?.reason === 'daily closed' ? 'This Daily’s ranking has closed — scores count only on its day' : 'Rankings need the internet';
 }
 const submitScore = (board, time, stars) => api('/api/score', { board, player: save.player, name: save.name || 'Engineer', time, stars });
 let rankTab = 'game';
