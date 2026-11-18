@@ -1,7 +1,8 @@
 // Leaderboards, shared by server.js (Node) and worker.js (Cloudflare Durable Object).
 // store: { get(key) -> Promise<value>, put(key, value) -> Promise }.
 //
-// Boards: "L<n>" = Adventure level n, "D<yyyy-mm-dd>" = daily challenge, "game" = whole Adventure
+// Boards: "L<n>" = Adventure level n (more stars, then faster), "D<yyyy-mm-dd>" = daily challenge
+// (fastest time, then more stars, then the earlier submission), "game" = whole Adventure
 // (total stars, then total of best times), "rush" = most puzzles solved in a 2-minute Rush (then
 // the clock time of the last one). Each board keeps its best 100 entries.
 import { TOTAL_LEVELS } from './public/js/level.js';
@@ -21,6 +22,20 @@ export function validBoard(board) {
   }
   return true;
 }
+/** How many days either side of the server's UTC date a Daily board takes new scores. */
+export const DAILY_WINDOW_DAYS = 1;
+const DAY_MS = 86_400_000;
+/**
+ * Whether Daily board `board` ("D<yyyy-mm-dd>", already validBoard) takes submits at time `now` (ms): its
+ * date is within DAILY_WINDOW_DAYS of the server's UTC date. The client names the Daily by its local date,
+ * which is never more than one day from the UTC date (UTC-12..UTC+14), so every real player is inside;
+ * an arbitrary date-shaped id cannot create a board. Reading any valid date stays allowed (reads store nothing).
+ */
+export function dailyOpen(board, now = Date.now()) {
+  const day = Date.parse(board.slice(1) + 'T00:00:00Z');
+  const today = Math.floor(now / DAY_MS) * DAY_MS;
+  return Math.abs(day - today) <= DAILY_WINDOW_DAYS * DAY_MS;
+}
 export const validPlayer = (player) => typeof player === 'string' && PLAYER.test(player);
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 /**
@@ -36,8 +51,14 @@ export function badFields(body) {
   for (const k of ['stars', 'solved']) if (body[k] !== undefined && body[k] !== null && !isNum(body[k])) return `bad field: ${k}`;
   return null;
 }
-// sort: more puzzles (Rush), more stars, then faster
+// Adventure levels, the whole-game board and Rush: more puzzles (Rush), more stars, then faster.
 const better = (a, b) => (b.solved || 0) - (a.solved || 0) || (b.stars || 0) - (a.stars || 0) || a.time - b.time;
+// Daily Challenge: fastest time, then more stars. Equal rows keep their stored order (Array#sort is
+// stable and a new or improved entry is pushed last), so the earlier submission stays ahead.
+const dailyBetter = (a, b) => a.time - b.time || (b.stars || 0) - (a.stars || 0);
+const isDaily = (board) => board[0] === 'D';
+/** The ranking order of a board. */
+export const orderFor = (board) => (isDaily(board) ? dailyBetter : better);
 
 // ---------------- POST bodies (shared by server.js and worker.js) ----------------
 /** Largest POST /api/score body, in bytes (a real score is ~100 bytes). Both adapters enforce it while reading. */
@@ -90,8 +111,14 @@ function batch(store) {
   };
 }
 
-export function createScores(store) {
-  const load = async (board) => (await store.get('b:' + board)) || [];
+/** opts.now: the clock for the Daily submit window (ms; tests inject one). */
+export function createScores(store, { now = () => Date.now() } = {}) {
+  // Daily boards stored before the fastest-first rule were sorted stars-first; re-sort them on every read
+  // (at most KEEP rows) so old data ranks correctly, and the next write stores the corrected order.
+  const load = async (board) => {
+    const list = (await store.get('b:' + board)) || [];
+    return isDaily(board) ? list.slice().sort(dailyBetter) : list;
+  };
 
   async function top(board, player) {
     if (board !== 'game' && !validBoard(board)) return { error: 'bad board' };
@@ -108,6 +135,7 @@ export function createScores(store) {
     const bad = badFields(body);
     if (bad) return { error: bad };
     const { board, player } = body;
+    if (board[0] === 'D' && !dailyOpen(board, now())) return { error: 'daily closed' };
     const name = (body.name ?? '').replace(/[<>]/g, '').trim().slice(0, 16) || 'Engineer';
     const time = Math.round(body.time * 10) / 10;
     const { stars, solved } = body;
@@ -119,11 +147,12 @@ export function createScores(store) {
     const old = list.find((e) => e.player === player);
     const entry = rush ? { player, name, time, solved } : { player, name, time, stars };
     const w = batch(store);
+    const order = orderFor(board);
     let best = entry; // this player's best on the board once this submit is stored
-    if (!old || better(entry, old) < 0) {
+    if (!old || order(entry, old) < 0) {
       const next = list.filter((e) => e.player !== player);
       next.push(entry);
-      next.sort(better);
+      next.sort(order);
       w.put('b:' + board, next.slice(0, KEEP));
     } else {
       best = old;

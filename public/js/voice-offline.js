@@ -5,7 +5,7 @@
 // A recognizer grammar already limits decoding to the command words; it does not
 // shrink the acoustic model (16 MB) or the lexicon graph (22 MB).
 // Same callbacks as Voice in voice.js.
-import { parsePhrase } from './voice.js';
+import { parsePhrase, applyIntents, DRAIN_MS } from './voice.js';
 
 // Bump the query when the part files change. The server ignores it and sends
 // Cache-Control: immutable, so a new name is the only way to refresh the file.
@@ -15,6 +15,11 @@ const PARTS = [
   { url: '/models/en-cmd.tar.gz.part1?v=1', bytes: 8305988 },
 ];
 export const VOICE_CACHE = 'railquest-voice-v1';
+// The offline engine (its worker and WebAssembly are inside this one file). It is saved in VOICE_CACHE next to
+// the archive: the service worker's cache-first /vendor/ route finds it there (caches.match looks in every
+// cache), and loadEngine can also start it from that copy without the service worker.
+export const ENGINE_URL = '/vendor/vosk/vosk.js';
+export const SW_READY_MS = 5000; // longest wait for the service worker before starting without it
 // Words outside this list are heard as [unk], which keeps recognition fast and stops false matches.
 const WORDS = [
   // Four cores + natural phrasing helpers
@@ -68,15 +73,36 @@ export function connectionIsCheap(nav = globalThis.navigator) {
   return !/Android|iPhone|iPad|iPod|Mobile/i.test(nav.userAgent || '');
 }
 
-function loadEngine() {
-  if (window.Vosk) return Promise.resolve(window.Vosk);
+const absolute = (url) => new URL(url, location.href).href;
+
+function addScript(src) {
   return new Promise((resolve, reject) => {
     const s = document.createElement('script');
-    s.src = '/vendor/vosk/vosk.js';
-    s.onload = () => resolve(window.Vosk);
+    s.src = src;
+    s.onload = () => (window.Vosk ? resolve(window.Vosk) : reject(new Error('The offline voice engine did not start')));
     s.onerror = () => reject(new Error('Could not load the offline voice engine'));
     document.head.appendChild(s);
   });
+}
+
+/** The engine from the network (or the service worker), else from the copy saved in VOICE_CACHE. */
+async function loadEngine() {
+  if (window.Vosk) return window.Vosk;
+  try { return await addScript(ENGINE_URL); } catch (e) {
+    const hit = typeof caches !== 'undefined' && await (await caches.open(VOICE_CACHE)).match(absolute(ENGINE_URL)).catch(() => null);
+    if (!hit) throw e;
+    const url = URL.createObjectURL(await hit.blob());
+    try { return await addScript(url); } finally { URL.revokeObjectURL(url); }
+  }
+}
+
+/** Save the engine script in VOICE_CACHE (once). Throws if it cannot be fetched. */
+async function cacheEngine(cache, priority) {
+  const url = absolute(ENGINE_URL);
+  if (await cache.match(url)) return;
+  const res = await fetchPart(url, priority);
+  if (!res.ok) throw new Error('Could not download the offline voice engine');
+  await cache.put(url, res);
 }
 
 async function fetchPart(url, priority) {
@@ -86,16 +112,20 @@ async function fetchPart(url, priority) {
   catch { return await fetch(url); }
 }
 
-/** Download both parts at once and keep the joined gzip in the Cache API. */
+/**
+ * Download both parts at once and keep the joined gzip in the Cache API, with the engine script next to it.
+ * `done` only once both are saved: offline voice needs the two together.
+ */
 async function fillCache(priority) {
   if (typeof caches === 'undefined') { progress.done = true; emit(); return; }
   const cache = await caches.open(VOICE_CACHE);
-  const absolute = new URL(MODEL_URL, location.href).href;
-  const hit = await cache.match(absolute);
+  const archiveUrl = absolute(MODEL_URL);
+  const hit = await cache.match(archiveUrl);
   if (hit) {
     const len = Number(hit.headers.get('Content-Length')) || progress.total;
     progress.loaded = len;
     progress.total = len;
+    await cacheEngine(cache, priority);
     progress.done = true;
     progress.active = false;
     emit();
@@ -106,6 +136,8 @@ async function fillCache(priority) {
   progress.loaded = 0;
   emit();
   const loaded = PARTS.map(() => 0);
+  const engine = cacheEngine(cache, priority);
+  engine.catch(() => {}); // awaited below (no unhandled rejection while the parts download)
   const blobs = await Promise.all(PARTS.map(async (part, i) => {
     const res = await fetchPart(part.url, priority);
     if (!res.ok) throw new Error('Could not download the voice model');
@@ -131,13 +163,14 @@ async function fillCache(priority) {
   const body = new Blob(blobs, { type: 'application/gzip' });
   progress.total = body.size || progress.loaded;
   progress.loaded = progress.total;
-  await cache.put(absolute, new Response(body, {
+  await cache.put(archiveUrl, new Response(body, {
     headers: {
       'Content-Type': 'application/gzip',
       'Content-Length': String(body.size),
       'Cache-Control': 'public, max-age=31536000, immutable',
     },
   }));
+  await engine;
   progress.done = true;
   progress.active = false;
   emit();
@@ -154,17 +187,27 @@ export function preloadOfflineModel() {
   return ensureCached('low').then(() => true);
 }
 
-async function waitForController() {
-  if (!navigator.serviceWorker) return;
-  try {
-    await navigator.serviceWorker.register('sw.js');
-    await navigator.serviceWorker.ready;
-    if (navigator.serviceWorker.controller) return;
+/**
+ * Wait (at most `ms`) for the service worker that serves the saved archive. Resolves 'controlled', 'none' (no
+ * service worker: private mode, http, register failed) or 'timeout' (it never got ready: a failed install
+ * leaves `ready` pending for ever). Never rejects and never hangs.
+ */
+export async function waitForController(ms = SW_READY_MS) {
+  const sw = navigator.serviceWorker;
+  if (!sw) return 'none';
+  let timer;
+  const late = new Promise((resolve) => { timer = setTimeout(() => resolve('timeout'), ms); });
+  const ready = (async () => {
+    await sw.register('sw.js');
+    await sw.ready;
+    if (sw.controller) return 'controlled';
     await new Promise((resolve) => {
-      const timer = setTimeout(resolve, 2000);
-      navigator.serviceWorker.addEventListener('controllerchange', () => { clearTimeout(timer); resolve(); }, { once: true });
+      const t = setTimeout(resolve, 2000);
+      sw.addEventListener('controllerchange', () => { clearTimeout(t); resolve(); }, { once: true });
     });
-  } catch { /* private mode */ }
+    return sw.controller ? 'controlled' : 'none';
+  })().catch(() => 'none');
+  try { return await Promise.race([ready, late]); } finally { clearTimeout(timer); }
 }
 
 /**
@@ -179,11 +222,17 @@ export async function keepModel() {
   try { return (await navigator.storage.persisted()) || (await navigator.storage.persist()); } catch { return false; }
 }
 
-/** True when the voice model is already saved on this device (no download needed). */
+/**
+ * True when everything offline voice needs to start is saved on this device: the model archive and the
+ * engine script (no download needed). The settings note shows "Saved on this device" only then.
+ */
 export async function modelSaved() {
-  if (progress.done) return true;
   if (typeof caches === 'undefined') return false;
-  try { return !!(await (await caches.open(VOICE_CACHE)).match(new URL(MODEL_URL, location.href).href)); } catch { return false; }
+  try {
+    const cache = await caches.open(VOICE_CACHE);
+    const [archive, engine] = await Promise.all([cache.match(absolute(MODEL_URL)), cache.match(absolute(ENGINE_URL))]);
+    return !!(archive && engine);
+  } catch { return false; }
 }
 
 /** Download (first time) or open the cached archive, then hand it to Vosk. Vosk keeps the unpacked model in IndexedDB. */
@@ -192,7 +241,10 @@ export function prepareOfflineModel() {
     modelPromise = (async () => {
       await ensureCached('high');
       keepModel();
-      await waitForController();
+      // No service worker in time and no network: the saved archive cannot be reached, so fail now (the
+      // player sees "Offline voice failed" and can tap the mic again) instead of waiting for ever.
+      const sw = await waitForController();
+      if (sw === 'timeout' && navigator.onLine === false) throw new Error('The app is not ready to work offline yet');
       const Vosk = await loadEngine();
       return Vosk.createModel(new URL(MODEL_URL, location.href).href);
     })().catch((e) => { modelPromise = null; throw e; });
@@ -200,85 +252,143 @@ export function prepareOfflineModel() {
   return modelPromise;
 }
 
+function stopTracks(stream) {
+  try { stream?.getTracks().forEach((t) => t.stop()); } catch { /* already stopped */ }
+}
+
 export class OfflineVoice {
-  constructor() {
+  /** opts.loadModel replaces prepareOfflineModel (tests stub the 28 MB model with it). */
+  constructor(opts = {}) {
     const AC = window.AudioContext || window.webkitAudioContext;
     this.supported = !!(navigator.mediaDevices?.getUserMedia && AC && window.Worker && window.WebAssembly && window.indexedDB);
     this.AC = AC;
+    this.loadModel = opts.loadModel || prepareOfflineModel;
     this.active = false;
+    this.session = null; // the start attempt that owns the audio context, mic stream and recognizer
     this.onDirection = () => {};
     this.onControl = () => {};
     this.onTranscript = () => {};
     this.onState = () => {};
-    this.applied = 0; // direction commands already applied from the current utterance
   }
 
   static handles(lang) { return lang.startsWith('en'); }
 
+  /**
+   * Each call is one attempt that owns its own context and stream. The stream is attached
+   * to the attempt the moment the browser grants it, so a failed model, stop(), or a newer
+   * start() can always turn the microphone off, even when the grant arrives later.
+   */
   async start() {
     if (!this.supported) { this.onState('unsupported'); return false; }
-    this.active = true;
+    this._release(this.session); // a newer start supersedes any earlier attempt
     // Create the audio context now, inside the tap, or iOS keeps it suspended.
     const ctx = new this.AC();
-    this.ctx = ctx;
+    const s = { ctx, stream: null, rec: null, src: null, live: true, draining: false, drainTimer: null };
+    this.session = s;
+    this.active = true;
+    const current = () => s.live && this.session === s && this.active;
     this.onState('loading');
+    const mic = navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } })
+      .then((stream) => {
+        s.stream = stream;
+        // Granted after this attempt failed, was stopped or was replaced: nobody will use it.
+        if (!current()) stopTracks(stream);
+        return stream;
+      });
     try {
-      const [model, stream] = await Promise.all([
-        prepareOfflineModel(),
-        navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } }),
-      ]);
-      this.stream = stream;
-      if (!this.active || this.ctx !== ctx) { this._release(ctx, stream); return false; }
+      const [model, stream] = await Promise.all([this.loadModel(), mic]);
+      if (!current()) { this._release(s); return false; }
       // Started without a tap (the mic coming back on for a new game): Safari keeps the audio
       // paused until the next touch, so don't wait for it here.
       await Promise.race([ctx.resume().catch(() => {}), new Promise((r) => setTimeout(r, 400))]);
+      if (!current()) { this._release(s); return false; }
       if (ctx.state !== 'running') {
         const wake = () => { if (ctx.state !== 'closed') ctx.resume().catch(() => {}); };
         for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, wake, { once: true, capture: true });
       }
       const rec = new model.KaldiRecognizer(ctx.sampleRate, JSON.stringify(WORDS));
-      rec.on('partialresult', (m) => this._heard(m.result.partial, false));
-      rec.on('result', (m) => this._heard(m.result.text, true));
+      s.rec = rec;
+      // A recognizer that was stopped or replaced can still post results from its worker: drop them. A push-to-talk
+      // drain (drain()) keeps them for its window only.
+      const ours = () => (current() || (s.draining && s.live && this.session === s)) && this.rec === rec;
+      rec.on('partialresult', (m) => { if (ours()) this._heard(m.result.partial, false); });
+      rec.on('result', (m) => { if (ours()) this._heard(m.result.text, true); });
       const src = ctx.createMediaStreamSource(stream);
+      s.src = src;
       const proc = ctx.createScriptProcessor(4096, 1, 1);
-      proc.onaudioprocess = (e) => { try { rec.acceptWaveform(e.inputBuffer); } catch { /* recognizer removed */ } };
+      proc.onaudioprocess = (e) => {
+        if (s.draining) return; // released: no new audio reaches the recognizer
+        try { rec.acceptWaveform(e.inputBuffer); } catch { /* recognizer removed */ }
+      };
       src.connect(proc);
       proc.connect(ctx.destination);
-      this.rec = rec;
-      this.applied = 0;
       this.onState('listening');
       return true;
     } catch (e) {
+      const mine = current();
+      this._release(s); // stops the stream now, or the moment a late grant arrives
+      if (!mine) return false; // stopped or replaced: stop() / the newer attempt reports state
       const denied = e?.name === 'NotAllowedError' || e?.name === 'SecurityError';
       this.active = false;
-      this._release(ctx, this.stream);
       this.onState(denied ? 'denied' : 'error', denied ? undefined : 'offline-model');
       return false;
     }
   }
 
+  /** Hard stop: everything is released now and nothing more is heard (a drain in progress is cancelled). */
   stop() {
     this.active = false;
-    this._release(this.ctx, this.stream);
+    this._release(this.session);
     this.onState('off');
   }
 
+  /**
+   * Push-to-talk release (soft stop): no new microphone audio reaches the recognizer, which is asked for the final
+   * result of what it already has (retrieveFinalResult). Final results are applied for at most `ms`; then the
+   * session is released as in stop() (tracks stopped, context closed). stop() or a new start() during the drain
+   * releases it at once. Vosk has no end event, so the drain always runs its window.
+   */
+  drain(ms = DRAIN_MS) {
+    const s = this.session;
+    if (!this.active || !s?.rec || s.draining) { this.stop(); return; }
+    this.active = false;
+    s.draining = true;
+    try { s.src?.disconnect(); } catch { /* not connected */ }
+    try { s.rec.retrieveFinalResult?.(); } catch { /* recognizer gone */ }
+    s.drainTimer = setTimeout(() => this._release(s), ms);
+    this.onState('off');
+  }
+
+  /** True while a push-to-talk drain may still deliver final results. */
+  get draining() { return !!(this.session?.draining && this.session.live); }
+
   setLang() { /* English only */ }
 
-  _release(ctx, stream) {
-    try { this.rec?.remove(); } catch { /* already gone */ }
-    this.rec = null;
-    stream?.getTracks().forEach((t) => t.stop());
-    if (ctx && ctx.state !== 'closed') ctx.close().catch(() => {});
-    if (this.ctx === ctx) { this.ctx = null; this.stream = null; }
+  // Read-only views of the live attempt (null while idle).
+  get ctx() { return this.session?.ctx ?? null; }
+  get stream() { return this.session?.stream ?? null; }
+  get rec() { return this.session?.rec ?? null; }
+
+  _release(s) {
+    if (!s) return;
+    s.live = false;
+    s.draining = false;
+    clearTimeout(s.drainTimer);
+    try { s.rec?.remove(); } catch { /* already gone */ }
+    s.rec = null;
+    stopTracks(s.stream);
+    if (s.ctx && s.ctx.state !== 'closed') s.ctx.close().catch(() => {});
+    if (this.session === s) this.session = null;
   }
 
   _heard(raw, final) {
     const text = (raw || '').replace(/\[unk\]/g, ' ').replace(/\s+/g, ' ').trim();
     if (text) this.onTranscript(text, final);
-    const { dirs, controls } = parsePhrase(text, { final });
-    for (let k = this.applied; k < dirs.length; k++) this.onDirection(dirs[k]);
-    this.applied = final ? 0 : Math.max(this.applied, dirs.length);
-    if (final) for (const c of controls) this.onControl(c);
+    // A partial result is provisional (the next one may change or drop its words): it is shown, not played.
+    // Each final result is one utterance, applied once, in order (voice.js applyIntents).
+    if (!final) return;
+    const { intents } = parsePhrase(text, { final });
+    const rec = this.rec;
+    applyIntents(intents, 0, final, { onDirection: (c) => this.onDirection(c), onControl: (c) => this.onControl(c), alive: () => this.rec === rec });
   }
 }

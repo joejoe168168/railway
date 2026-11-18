@@ -185,6 +185,7 @@ kbd { display: inline-block; min-width: 24px; padding: 0 6px; border-radius: 6px
 .pbtn.go small { color: rgba(255,255,255,0.9); }
 .pbtn.go:active, .pbtn.go.flash { box-shadow: 0 1px 0 #1f8a50; background: #29a060; }
 .pbtn.go.counting::after { content: ''; position: absolute; left: 0; bottom: 0; height: 5px; background: #fff; animation: countdown var(--auto, 1.4s) linear forwards; }
+.pbtn.go.counting.held::after { animation-play-state: paused; } /* paused game: Auto-Go waits */
 @keyframes countdown { from { width: 0; } to { width: 100%; } }
 .pbtn:disabled { opacity: 0.45; pointer-events: none; }
 .pbtn.mic, .icon-btn.mic { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }

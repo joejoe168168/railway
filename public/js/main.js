@@ -12,7 +12,7 @@ import { RaceLink } from './racelink.js';
 import { rankRows, resultRows, champions, progressStatus, resultToApply, whileLive, resultsActions, failedAdvance, settleLocal } from './standings.js';
 import { makeTrain, patternTexture, trackGeoms, M } from './models.js';
 import { PAINTS, PATTERN_SHOP, ENGINES, hasEngine, ADDONS, CHECKIN_REWARDS, REPAIR_PRICE, upgradeSave, maxCondition, turboSpeed, skinOf, hasPattern, parTimes, starsFor, checkIn, checkInDue, dailyChallenge, totalStars, today,
-  GADGETS, GADGET_PACK, todaysTrip, skillUpdate, TRIP_BONUS, MISSION_COINS, MISSION_BONUS, todaysMissions, missionEvent, swapMission, STICKERS, STICKER_GROUPS, STICKER_COINS, stickerEvent,
+  GADGETS, GADGET_PACK, todaysTrip, tripWin, skillUpdate, TRIP_BONUS, RESET_STARS_CONFIRM, RESET_STARS_DONE, resetAdventureStars, MISSION_COINS, MISSION_BONUS, todaysMissions, missionEvent, swapMission, STICKERS, STICKER_GROUPS, STICKER_COINS, stickerEvent,
   AVATARS, avatarIcon, avatarName, hasAvatar, avatarOf } from './progress.js';
 
 const $ = (s) => document.querySelector(s);
@@ -503,7 +503,10 @@ function flashButton(p, a) {
 }
 
 // ---------------- game lifecycle ----------------
-function endGame() {
+// keepMic: a new game or round follows at once (beginMatch), so the microphone keeps listening. Anything
+// else (menu, lobby, leaving a room) turns capture off but keeps save.settings.micOn, so the next game
+// turns it back on (resumeMic).
+function endGame({ keepMic = false } = {}) {
   race.end(); // no launch / finish retries outlive the board they belong to
   if (game) {
     for (const p of game.players) { clearTimeout(p.autoTimer); clearInterval(p.peekTimer); p.board?.settleRuns(); }
@@ -517,12 +520,14 @@ function endGame() {
   document.body.classList.remove('rushing', 'online-race');
   $('#topbar').hidden = true;
   $('#opponents').hidden = true;
+  // a push-to-talk drain never outlives the match it was spoken in (also between rounds)
+  if (voice.draining || (!keepMic && voice.active)) voice.stop();
   $('#voice-bubble').hidden = !voice.active;
 }
 
 function beginMatch({ mode, level, players, title, roundLabel, campaign = null, difficulty, superSec = 0 }) {
   demoToken++;
-  endGame();
+  endGame({ keepMic: true });
   hideScreens();
   hideModal();
   disposeViews();
@@ -574,7 +579,8 @@ function beginMatch({ mode, level, players, title, roundLabel, campaign = null, 
 function startSingle(opts = {}) {
   const { campaign = null, difficulty = 'easy', daily = null, repair = false, trip = null } = opts;
   if (!repair && save.condition <= 0) { repairPrompt(() => startSingle(opts)); return; }
-  const stop = trip !== null ? todaysTrip(save).stops[trip] : null;
+  const tripStart = trip !== null ? todaysTrip(save) : null; // a win credits this trip, even after midnight
+  const stop = tripStart ? tripStart.stops[trip] : null;
   const params = campaign ? campaignParams(campaign) : daily ? randomParams(daily.difficulty, daily.seed)
     : stop ? { ...randomParams(stop.difficulty, stop.seed), theme: stop.theme, tod: stop.tod, name: `Stop ${trip + 1} of 3` }
     : randomParams(difficulty, opts.seed ?? randSeed());
@@ -584,6 +590,7 @@ function startSingle(opts = {}) {
   beginMatch({ mode: 'single', level, players: [me], campaign, difficulty: params.difficulty, title, superSec: repair ? 0 : save.settings.superSec });
   game.daily = daily;
   game.trip = trip;
+  game.tripStart = tripStart;
   game.repair = repair;
   game.after = opts.after;
   game.restart = { campaign, difficulty: params.difficulty, daily, trip };
@@ -631,6 +638,8 @@ function countdown(after) {
   let i = 0;
   const tick = () => {
     if (game !== g) return;
+    // the pause menu holds a local countdown: no GO (and no super-mode peek) behind it
+    if (g.paused) { g.countdownTimer = setTimeout(tick, 100); return; }
     if (i < steps.length) {
       toast(steps[i], i === 0 ? `Round ${g.round}` : '', i === 3 ? 'good' : '', { life: 0.55 });
       if (i === 3) sfx.whistle(); else sfx.tick();
@@ -719,11 +728,13 @@ function applyChoices(p) {
   renderPanel(p);
   sendProgress(p);
   clearTimeout(p.autoTimer);
+  p.autoTimer = null;
   const go = p.panel?.querySelector('.pbtn.go');
   go?.classList.remove('counting');
   // Start only when every piece is placed, so a wrong piece shows up as a crash.
   if (save.settings.autoGo && p.choices.length === game.level.gapCount) {
     if (go) { void go.offsetWidth; go.classList.add('counting'); }
+    p.autoDue = performance.now() + AUTO_MS; // pauseGame keeps the time left
     p.autoTimer = setTimeout(() => launch(p), AUTO_MS);
   }
 }
@@ -760,6 +771,7 @@ function hint(p) {
 function launch(p) {
   if (!game || game.locked || game.roundOver || p.state !== 'build') return;
   clearTimeout(p.autoTimer);
+  p.autoTimer = null;
   p.panel?.querySelector('.pbtn.go')?.classList.remove('counting');
   p.state = 'running';
   sfx.whistle();
@@ -905,13 +917,14 @@ function fullRepair() {
 
 // ---------------- super mode ----------------
 // The map is shown for a few seconds, then covered. It comes back while the train runs.
-function peek(p) {
+// from: seconds left to look (a resumed pause carries on where it stopped)
+function peek(p, from = game?.superSec) {
   if (!game?.superSec || !p.dimEl) return;
   const g = game;
   clearInterval(p.peekTimer);
   p.dimEl.classList.remove('on');
   const label = p.dimEl.querySelector('.peek');
-  let left = g.superSec;
+  let left = from;
   const show = () => { p.peekLeft = left; label.textContent = left > 0 ? `👀 ${left}` : ''; if (g.players.length > 1) renderPanel(p); };
   show();
   p.peekTimer = setInterval(() => {
@@ -989,10 +1002,10 @@ function singleResult(p) {
     coins = best ? 5 : 30;
     if (!best || time < best) save.daily.done[g.daily.date] = time;
   } else if (g.trip !== null && g.trip !== undefined) {
-    const trip = todaysTrip(save);
-    coins = trip.done[g.trip] ? 3 : 15;
-    trip.done[g.trip] = true;
-    if (!trip.bonus && trip.done.every(Boolean)) { trip.bonus = true; coins += TRIP_BONUS; g.tripFinished = true; }
+    const r = tripWin(save, g.tripStart, g.trip);
+    coins = r.coins;
+    g.tripFinished = r.finished;
+    g.tripStart = r.trip;
   } else {
     coins = 3 + g.level.gapCount * 2;
   }
@@ -1017,12 +1030,13 @@ function singleResult(p) {
     submitScore(board, time, stars).then((r) => {
       const el = $('#rank-line');
       if (el && r.me) el.textContent = `🏆 You're #${r.me.rank} of ${r.count} ${g.daily ? 'today' : 'on this level'}`;
-    }).catch(() => { const el = $('#rank-line'); if (el) el.textContent = 'Rankings need the internet'; });
+    }).catch((e) => { const el = $('#rank-line'); if (el) el.textContent = rankFailText(e); });
   }
   if (g.trip !== null && g.trip !== undefined) {
-    const trip = todaysTrip(save);
-    const next = trip.done.findIndex((d) => !d);
-    const dots = `<p class="trip-line">${trip.done.map((d) => (d ? '🟠' : '⚪')).join(' ')}</p>`;
+    const trip = g.tripStart; // the trip the run was credited to (tripWin), even if a new day has begun
+    // "Next stop" plays today's trip, so it is only offered while the run's trip is still today's
+    const next = trip.date === today() ? trip.done.findIndex((d) => !d) : -1;
+    const dots =`<p class="trip-line">${trip.done.map((d) => (d ? '🟠' : '⚪')).join(' ')}</p>`;
     const extra = g.tripFinished ? `<p class="coins-won">🧭 Trip complete! +🪙 ${TRIP_BONUS} bonus</p><p class="muted">A new trip is ready tomorrow.</p>` : '';
     const btns = next >= 0 ? [{ label: `Next stop ${next + 1} ▶`, onClick: () => startSingle({ trip: next }) }] : [];
     btns.push({ label: '🏠 Menu', cls: 'c-blue', onClick: () => goMenu() });
@@ -1714,10 +1728,10 @@ $('#set-buzz').addEventListener('change', (e) => { save.settings.buzz = e.target
 $('#set-sound').addEventListener('change', (e) => { save.settings.sound = e.target.checked; setSound(e.target.checked); persist(); syncSoundBtn(); });
 $('#set-unlock').addEventListener('change', (e) => { save.settings.unlock = e.target.checked; persist(); });
 $('#set-reset').addEventListener('click', () => {
-  if (!confirm('Reset all stars and progress?')) return;
-  save.stars = {};
+  if (!confirm(RESET_STARS_CONFIRM)) return;
+  resetAdventureStars(save);
   persist();
-  toast('Progress reset', '', '');
+  toast(RESET_STARS_DONE, '', '');
 });
 
 // ---------------- top bar ----------------
@@ -1730,12 +1744,59 @@ bindMicButton($('#btn-mic'));
 function pauseMenu() {
   if (!game) return;
   const g = game;
-  const btns = [{ label: '▶ Resume', onClick: hideModal }];
+  const online = g.mode === 'online';
+  pauseGame(g);
+  const btns = [{ label: online ? '▶ Back to the race' : '▶ Resume', resume: true, onClick: () => { hideModal(); resumeGame(g); } }];
   if (g.rush) btns.push({ label: '↺ Restart', cls: 'c-orange', onClick: startRush });
   else if (g.mode === 'single' && !g.repair) btns.push({ label: '↺ Restart', cls: 'c-orange', onClick: () => startSingle(g.restart) });
-  if (g.mode === 'online') btns.push({ label: 'Leave room', cls: 'c-red', onClick: leaveOnline });
+  if (online) btns.push({ label: 'Leave room', cls: 'c-red', onClick: leaveOnline });
   else btns.push({ label: '🏠 Menu', cls: 'c-blue', onClick: () => goMenu(g.campaign ? 'levels' : g.rush ? 'quick' : 'title') });
-  showModal(`<h2>⏸ Paused</h2><p>${esc($('#tb-level').textContent)}</p>${g.rush ? '<p class="muted">The Rush clock waits while you are paused.</p>' : ''}`, btns);
+  // an online race runs on the shared server clock: this menu cannot stop it, so it does not say "Paused"
+  const head = online ? '<h2>☰ Menu</h2>' : '<h2>⏸ Paused</h2>';
+  const note = online ? '<p class="muted">Online races can’t be paused: the race keeps going while this is open.</p>'
+    : g.rush ? '<p class="muted">The Rush clock waits while you are paused.</p>' : '';
+  showModal(`${head}<p>${esc($('#tb-level').textContent)}</p>${note}`, btns);
+}
+
+// Single player (Adventure, Quick Play, Daily, Trip, Rush) and local races run on this device, so the pause
+// menu freezes them: the boards stop stepping (frame(): no train finishes or crashes behind the menu), the
+// clock stops, and the Auto-Go countdown, the super-mode peek and a time freeze wait with their time left.
+// Online races share the server's clock and are never paused.
+function pauseGame(g = game, now = performance.now()) {
+  if (!g || g.paused || g.mode === 'online') return false;
+  g.paused = true;
+  g.pausedAt = now;
+  for (const p of g.players) {
+    if (p.autoTimer) {
+      clearTimeout(p.autoTimer);
+      p.autoTimer = null;
+      p.autoLeft = Math.max(0, (p.autoDue ?? now) - now);
+      p.panel?.querySelector('.pbtn.go')?.classList.add('held'); // the GO countdown bar stops too
+    }
+    if (p.peekLeft > 0) { clearInterval(p.peekTimer); p.peekHeld = p.peekLeft; }
+  }
+  return true;
+}
+function resumeGame(g = game, now = performance.now()) {
+  if (!g?.paused) return false;
+  g.paused = false;
+  const away = Math.max(0, now - g.pausedAt);
+  // the clock leaves out the pause (a local countdown that ended during it counts from the resume)
+  g.startTime += Math.max(0, now - Math.max(g.pausedAt, g.startTime));
+  if (g.freezeUntil > g.pausedAt) g.freezeUntil += away;
+  for (const p of g.players) {
+    if (p.autoLeft != null) {
+      const left = p.autoLeft;
+      p.autoLeft = null;
+      p.panel?.querySelector('.pbtn.go')?.classList.remove('held');
+      if (p.state === 'build' && game === g) {
+        p.autoDue = now + left;
+        p.autoTimer = setTimeout(() => launch(p), left);
+      }
+    }
+    if (p.peekHeld) { const left = p.peekHeld; p.peekHeld = 0; if (game === g && p.state === 'build') peek(p, left); }
+  }
+  return true;
 }
 
 // ---------------- voice ----------------
@@ -1755,6 +1816,7 @@ function pickEngine() {
 }
 function startMic() {
   unlockAudio();
+  if (voice.draining) voice.stop(); // a new press supersedes a push-to-talk drain (whichever engine it is on)
   voice = pickEngine();
   if (!voice.supported) { toast('Voice not available', 'Try Chrome, Edge or Safari for voice control', 'bad', { life: 2.6 }); return; }
   voice.start(save.settings.lang);
@@ -1762,8 +1824,10 @@ function startMic() {
   persist();
   syncMic();
 }
-function stopMic() {
-  voice.stop();
+// drain: push-to-talk release (capture stops now; the last word's final result still lands, see voice.js DRAIN_MS)
+function stopMic({ drain = false } = {}) {
+  if (drain) voice.drain();
+  else voice.stop();
   save.settings.micOn = false;
   persist();
   syncMic();
@@ -1781,28 +1845,38 @@ async function resumeMic() {
   if (state !== 'denied' && !voice.active && game) startMic();
 }
 // Tap = mic on/off. Press and hold = talk while held (push-to-talk), mic goes off when released.
+// The press ends however the pointer goes: lifted (on or off the button: the button captures the pointer),
+// cancelled by the browser, capture lost, or (where capture is not available) dragged off the button.
 function bindMicButton(btn) {
   let downAt = 0;
+  let pointer = null;
   let pressStarted = false;
   btn.addEventListener('pointerdown', (e) => {
     e.preventDefault();
+    if (pointer !== null) return; // a second finger while held
     downAt = performance.now();
+    pointer = e.pointerId;
+    try { btn.setPointerCapture?.(e.pointerId); } catch { /* the pointer is already gone */ }
     pressStarted = !voice.active;
     if (pressStarted) startMic();
   });
-  const release = () => {
-    if (!downAt) return;
+  const release = (e) => {
+    if (pointer === null || e.pointerId !== pointer) return;
     const held = performance.now() - downAt;
-    downAt = 0;
+    pointer = null;
     if (!pressStarted) stopMic();
-    // Let the last word finish before stopping.
-    else if (held > 600) setTimeout(() => { if (voice.active) stopMic(); }, 700);
+    // Stop capturing now; the recognizer still hands over the final result of the last word (drain).
+    else if (held > 600) { if (voice.active) stopMic({ drain: true }); }
   };
-  btn.addEventListener('pointerup', release);
-  btn.addEventListener('pointercancel', release);
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture', 'pointerleave']) btn.addEventListener(ev, release);
   btn.addEventListener('contextmenu', (e) => e.preventDefault()); // long-press menu on phones
   btn.addEventListener('click', (e) => { e.preventDefault(); if (e.detail === 0) toggleMic(); btn.blur(); }); // keyboard Enter
 }
+// A page sent to the background drops a push-to-talk drain at once: nothing lands while it is hidden.
+function dropHiddenDrain() {
+  if (document.hidden && voice.draining) voice.stop();
+}
+document.addEventListener('visibilitychange', dropHiddenDrain);
 function syncMic() {
   $('#btn-mic').classList.toggle('on', voice.active);
   $('#voice-bubble').hidden = !voice.active || !game;
@@ -1889,7 +1963,7 @@ window.addEventListener('keydown', (e) => {
   unlockAudio();
   if (modalOpen()) {
     if (e.code === 'Enter' || e.code === 'Space' || e.code === 'NumpadEnter') { e.preventDefault(); modalButtons[0]?.onClick(); }
-    else if (e.code === 'Escape' && game && modalButtons[0]?.label.includes('Resume')) hideModal();
+    else if (e.code === 'Escape' && game && modalButtons[0]?.resume) modalButtons[0].onClick(); // Resume (resumeGame)
     return;
   }
   if (!game) return;
@@ -1943,7 +2017,8 @@ function viewAt(x, y) { return views.find((v) => v.player && x >= v.rect.x && x 
 function ndcIn(v, x, y) { return [((x - v.rect.x) / v.rect.w) * 2 - 1, -((y - v.rect.y) / v.rect.h) * 2 + 1]; }
 function cellAt(v, x, y) { return v.board.pick(...ndcIn(v, x, y)); }
 const gapAt = (c) => (c ? game.level.gaps.findIndex((g) => g.x === c.x && g.y === c.y) : -1);
-const canBuild = (p) => p && p.state === 'build' && !game.locked && !game.roundOver;
+// not while paused: a drag the canvas captured before the pause still sends its moves and lift behind the menu
+const canBuild = (p) => p && p.state === 'build' && !game.locked && !game.roundOver && !game.paused;
 
 /** Lay a piece on gap gi so the track leaves through side d. Returns true if something was placed. */
 function drawPiece(p, gi, d) {
@@ -2105,9 +2180,13 @@ function frame(now) {
   // stay cooler. Skipping every GL call keeps the last picture on the canvas.
   const menuSkip = !game && frameNo % 2 === 1 && quality.tier !== 'high';
   const shadowNow = quality.tier === 'high' || frameNo % 2 === 0;
-  // Time freeze gadget: the clock stands still
+  // Paused (pauseGame): the boards do not step and the clock reads the moment of the pause. A pause lasts
+  // only while its window is open: closed any other way, the game carries on.
+  if (game?.paused && !modalOpen()) resumeGame(game, now);
+  const paused = !!game?.paused;
+  // Time freeze gadget: the clock stands still (a pause is taken out on resume instead)
   const frozen = game?.freezeUntil > now;
-  if (frozen) game.startTime += raw;
+  if (frozen && !paused) game.startTime += raw;
   if (frozen !== prevFrozen) { prevFrozen = frozen; $('#tb-timer').classList.toggle('frozen', !!frozen); }
   pollGamepads();
   coachTick(now);
@@ -2120,7 +2199,7 @@ function frame(now) {
   }
   for (const v of views) {
     if (!v.rect) continue;
-    for (let k = 0; k < timeScale; k++) v.board.update(dt);
+    if (!paused) for (let k = 0; k < timeScale; k++) v.board.update(dt);
     v.onFrame?.(dt);
     v.controls?.update();
     if (menuSkip) continue;
@@ -2148,11 +2227,11 @@ function frame(now) {
     renderer.render(v.board.scene, cam);
     if (moved) { cam.position.copy(camSaved.p); cam.quaternion.copy(camSaved.q); }
   }
-  if (game?.rush && !game.locked) rushTick(game, game.players[0], frozen ? 0 : Math.min(raw, 250) / 1000);
+  if (game?.rush && !game.locked) rushTick(game, game.players[0], frozen || paused ? 0 : Math.min(raw, 250) / 1000);
   else if (game && !game.locked && !game.roundOver && game.mode !== 'menu') {
     const p = game.players[0];
     if (p.state !== 'won' && p.state !== 'arriving') {
-      const t = (now - game.startTime) / 1000;
+      const t = ((paused ? game.pausedAt : now) - game.startTime) / 1000;
       const el = $('#tb-timer');
       const txt = (frozen ? '🧊 ' : '⏱ ') + t.toFixed(1);
       if (el.textContent !== txt) el.textContent = txt; // a DOM write only when the tenth changes
@@ -2461,7 +2540,9 @@ function rushSolved(p) {
   const next = RUSH_STEPS[Math.min(rush.solved, RUSH_STEPS.length - 1)];
   const harder = next !== g.difficulty ? `Next: ${DIFFICULTY[next].label}` : '';
   toast(`✅ ${rush.solved} solved!`, harder, 'good', { life: 1.2 });
-  setTimeout(() => { if (game === g) rushPuzzle(rush); }, 700);
+  // a pause in the meantime holds the next puzzle (its beginMatch would close the pause menu and run the clock)
+  const nextPuzzle = () => { if (game !== g) return; if (g.paused) setTimeout(nextPuzzle, 100); else rushPuzzle(rush); };
+  setTimeout(nextPuzzle, 700);
 }
 function rushOver(g) {
   const rush = g.rush;
@@ -2516,8 +2597,17 @@ function renderStickers() {
 // ---------------- rankings ----------------
 async function api(path, body) {
   const r = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
-  if (!r.ok) throw new Error('HTTP ' + r.status);
+  if (!r.ok) {
+    const e = new Error('HTTP ' + r.status);
+    try { e.reason = (await r.json())?.error; } catch { /* no JSON body */ } // the server's reason, e.g. 'daily closed'
+    throw e;
+  }
   return r.json();
+}
+// The rank line after a refused score: a Daily replayed after its day is closed (scores.js dailyOpen), anything else
+// is treated as no connection.
+function rankFailText(e) {
+  return e?.reason === 'daily closed' ? 'This Daily’s ranking has closed — scores count only on its day' : 'Rankings need the internet';
 }
 const submitScore = (board, time, stars) => api('/api/score', { board, player: save.player, name: save.name || 'Engineer', time, stars });
 let rankTab = 'game';
@@ -2547,7 +2637,7 @@ async function renderRanks() {
     });
     if (r.me && r.me.rank > 10) rows.push(`<tr class="me"><td>${r.me.rank}</td><td>${youAv}${esc(r.me.name)} (you)</td><td>${val(r.me)}</td></tr>`);
     const intro = board === 'game' ? 'Total stars across Adventure, then total time.' : board === 'rush' ? 'Most puzzles solved in a 2-minute Rush, then the quickest.'
-      : board.startsWith('D') ? 'Fastest on today’s Daily Challenge.' : 'Fastest on this level (more stars first).';
+      : board.startsWith('D') ? 'Fastest time on today’s Daily Challenge (then more stars).' : 'Fastest on this level (more stars first).';
     list.innerHTML = `<p class="muted">${intro} You: ${mine}</p>` + (rows.length ? `<table class="rank-table">${rows.join('')}</table>` : '<p>No one yet. Be the first! 🚂</p>');
   } catch {
     list.innerHTML = `<p class="muted">Rankings need the internet. Your record: ${mine}</p>`;

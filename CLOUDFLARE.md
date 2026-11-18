@@ -17,7 +17,7 @@ Browser ──https──▶ Cloudflare Worker "railway" (worker.js)
 - **Durable Object `Lobby`**: one small always-consistent server that holds all online rooms and their WebSocket connections. It only runs while someone is connected.
 - **Durable Object `Scores`**: keeps the rankings (best times per level, per daily challenge, and the whole-game table) in its built-in storage. Added in migration `v2`; Cloudflare creates it automatically on the next deploy.
 - **Offline voice model** (`public/models/en-cmd.tar.gz.part0`, `.part1`): Cloudflare allows at most 25 MiB per static file, so the 28 MB model is stored in two parts. `worker.js` joins them when a phone asks for `/models/en-cmd.tar.gz`. `/models/*` is sent with `Cache-Control: public, max-age=31536000, immutable`. The game also keeps a copy in the Cache API, and Vosk keeps the unpacked model in IndexedDB.
-- **`wrangler.jsonc`**: the Cloudflare settings. `workers_dev` and `preview_urls` stay on, and `railway.tszwing.net` is attached as a custom domain, so that domain does not turn off the workers.dev URL. You normally don't need to change it.
+- **`wrangler.jsonc`**: the Cloudflare settings. `workers_dev` and `preview_urls` stay on, and `railway.tszwing.net` is attached as a custom domain, so that domain does not turn off the workers.dev URL. You normally don't need to change it. (Preview URLs are not created for Workers with Durable Objects, so they cannot test online rooms or rankings: see [Branch previews and a staging Worker](#branch-previews-and-a-staging-worker).)
 
 ## Before you start
 
@@ -47,7 +47,7 @@ You need:
 7. Click **Create and deploy**. The first build takes 1–2 minutes. You can watch the log.
 8. When it says *Success*, open the URL it shows, e.g. `https://railway.<your-name>.workers.dev`.
 
-That's it. From now on, every push to `main` builds and deploys automatically. Pushes to other branches can build preview versions (Settings → Build → *Branch control*).
+That's it. From now on, every push to `main` builds and deploys automatically. Pushes to other branches can build preview versions (Settings → Build → *Branch control*), but those previews do **not** test online rooms or rankings. See [Branch previews and a staging Worker](#branch-previews-and-a-staging-worker).
 
 ## Check that it works
 
@@ -61,6 +61,8 @@ That's it. From now on, every push to `main` builds and deploys automatically. P
 
 ## Option B: deploy from your own computer
 
+Wrangler needs **Node 22 or newer** (check with `node --version`). The plain Node server (`npm start`) still runs on Node 18+.
+
 ```bash
 npm install
 npx wrangler login      # opens the browser to log in to Cloudflare
@@ -72,6 +74,35 @@ To test the Cloudflare version locally before deploying:
 ```bash
 npm run dev:cf          # http://localhost:8787
 ```
+
+## Branch previews and a staging Worker
+
+`"preview_urls": true` in `wrangler.jsonc` turns on Cloudflare **Version / Preview URLs**. Cloudflare does **not** generate these URLs for a Worker that implements Durable Objects, and Rail Quest's Worker implements two (`Lobby` and `Scores`). So:
+
+- A branch build (*Branch control*) checks that the code builds and uploads. It does **not** give you a separate URL where online rooms (`/ws`) or rankings (`/api`) can be tried.
+- There are no separate preview bindings. Anything that does reach the Durable Objects of the `railway` Worker uses the **production** rooms and the **production** rankings.
+
+Use a separate **staging Worker** to try multiplayer and rankings before merging to `main`. It has its own name, its own URL and its own Durable Objects, so test scores never reach the real rankings. One way to set it up is a Wrangler environment. It is **not** in `wrangler.jsonc` yet, and the production settings stay as they are. Add a block like this inside the top-level object (next to `"migrations"`):
+
+```jsonc
+  "env": {
+    "staging": {
+      "name": "railway-staging",       // a different Worker, so different Durable Objects and storage
+      "workers_dev": true,             // https://railway-staging.<your-name>.workers.dev
+      "routes": [],                    // routes are inherited: without this, staging would claim the production domain
+      "durable_objects": { "bindings": [{ "name": "LOBBY", "class_name": "Lobby" }, { "name": "SCORES", "class_name": "Scores" }] },
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Lobby"] }, { "tag": "v2", "new_sqlite_classes": ["Scores"] }]
+    }
+  }
+```
+
+Notes:
+
+- `durable_objects` bindings are not inherited by an environment, so they are repeated. Keep the class names, binding names and migration tags the same as the top level, and add each new migration to both lists. `assets` and `compatibility_date` are inherited from the top level.
+- If the project later adds KV, D1 or R2 bindings, give staging its **own** namespace or bucket IDs in this block. Never point staging at the production ones.
+- Deploy it from your computer with `npx wrangler deploy --env staging`, after you have built with `npm run build`.
+- Or let Cloudflare build it: create a second Workers project from the same repo (Option A), named `railway-staging`, with production branch `staging` and deploy command `npx wrangler deploy --env staging`. Then push the branch you want to test to `staging`.
+- Check Cloudflare's current docs before relying on this: *Version URLs → Limitations* and *Previews → Configuration* (developers.cloudflare.com/workers).
 
 ## Use your own domain (optional)
 

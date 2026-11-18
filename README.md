@@ -13,7 +13,7 @@ npm start
 
 Then open **http://localhost:3000** in Chrome or Edge.
 
-Requires Node 18 or newer. `npm install` also copies three.js and the offline voice engine into `public/vendor/`, so the game works without internet. The only exceptions are the Google font and the browser's own voice recognition (choose Offline voice in Settings to avoid it).
+The Node server (`npm start`) needs Node 18 or newer. The Cloudflare tools (`npm run dev:cf`, `npm run deploy`, anything that runs Wrangler) need **Node 22 or newer**, because the locked Wrangler version requires it. On Node 18–21, `npm install` prints an engine warning for Wrangler; that is harmless for `npm start` (or skip the Cloudflare tools with `npm install --omit=dev`). `npm install` also copies three.js and the offline voice engine into `public/vendor/`, so the game works without internet. The only exceptions are the Google font and the browser's own voice recognition (choose Offline voice in Settings to avoid it).
 
 ## Game modes
 
@@ -52,7 +52,7 @@ Turn it on in Adventure, Quick Play, Same Computer or an online room. The map is
 
 ### 🧰 Gadgets
 
-Use them during a single-player level from the **gadget belt** at the top of the control panel (or keys <kbd>1</kbd>–<kbd>4</kbd>, or by saying the name). The belt only shows gadgets that help on the current level. You start with one of each; buy more in the Garage (3 at a time) or win them from daily missions.
+Use them during a single-player level from the **gadget belt** at the top of the control panel (or keys <kbd>1</kbd>–<kbd>4</kbd>; gadgets are not voice commands). The belt only shows gadgets that help on the current level. You start with one of each; buy more in the Garage (3 at a time) or win them from daily missions.
 
 | Gadget | What it does |
 |---|---|
@@ -76,7 +76,7 @@ Rush has a mission too: *Solve 5 puzzles in one Rush*.
 
 ### 🏆 Rankings
 
-Fastest times per Adventure level, for today's Daily Challenge, the most puzzles in a Rush (then the quickest), and for the whole game (total stars, then total time). Scores are stored by the server (`data/scores.json` with Node, a Durable Object on Cloudflare). Your progress, coins and garage stay on your device.
+Per Adventure level (more stars, then the fastest time), for today's Daily Challenge (the fastest time, then more stars; on a tie the earlier run stays ahead), the most puzzles in a Rush (then the quickest), and for the whole game (total stars, then total time). Scores are stored by the server (`data/scores.json` with Node, a Durable Object on Cloudflare). Your progress, coins and garage stay on your device.
 
 ## Controls
 
@@ -98,8 +98,10 @@ Extra keys: `H` hint (solo), `C` clear, `M` microphone, `Esc` pause.
 
 **Tap** 🎤 to keep listening, or **press and hold** it while you talk (the mic turns off when you let go). If the mic was on, it turns back on by itself in the next game, even after closing and reopening the game. Your voice choice is remembered too.
 
-- English: *straight / forward*, *left*, *right*, *start / let's go*, *undo*, *clear*, *hint*, *next*
-- 廣東話 / 普通话: *直行*, *左轉*, *右轉*, *開車 / 出發*, *取消*, *清除*, *提示*, *下一關*
+- English: *straight / forward / ahead*, *left*, *right*, *start / go / let's go*, *undo / oops* (take back the last piece), *clear / start over* (take back all pieces)
+- 廣東話 / 普通话: *直行*, *左轉*, *右轉*, *開車 / 出發*, *取消*, *清除*
+
+That is the whole list: directions, go, undo and clear. Hints, gadgets and *next level* use the buttons or keys.
 
 Pick the voice language and engine in **Settings**. By default the train leaves on its own about 1.5 s after the last piece is placed. You can turn this off in Settings. On phones that support it, each word you say gives a short buzz.
 
@@ -143,7 +145,7 @@ The game is static files plus one WebSocket endpoint for online rooms and a smal
 
 Every push to `main` then redeploys to `https://railway.<your-subdomain>.workers.dev`.
 
-**From your computer:**
+**From your computer** (Node 22 or newer, for Wrangler):
 
 ```bash
 npx wrangler login
