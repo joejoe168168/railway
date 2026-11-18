@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { DX, DY, opp, turn, simulate } from './level.js';
+import { ROUTE_START, TRAVEL_STEP, stepTrain, winRouteLength } from './travel.js';
 import { CELL, M, mat, tileSampler, trackGeoms, trackPiece, bufferStop, makeScenery, station, makeTrain, textSprite, tunnelHill, tunnelPortal } from './models.js';
 import { fxTime, skyDome, waterMaterial, addOutlines, bean, starTexture, miniIsland, puffyCloud, mergeParts, HIDDEN_LAYER } from './fx.js';
 import { quality } from './quality.js';
@@ -646,7 +647,12 @@ export class Board {
       endS = s1 + (reach[reason] ?? 1.8);
       outcome = 'crash';
     }
-    return { segs, startS: 1.0, endS, outcome, reason: sim.reason, crash: sim.crash };
+    // Distance to drive. A win uses the shared model (travel.js), so the browser train takes exactly as
+    // many steps as the room server allows for (rooms.js too-fast check); endS above agrees to float noise.
+    const startS = ROUTE_START;
+    const dist = outcome === 'win' ? winRouteLength(sim.steps) : endS - startS;
+    const brake = outcome === 'win' || sim.reason === 'buffer' || sim.reason === 'gap' || sim.reason === 'rock';
+    return { segs, startS, endS: startS + dist, dist, brake, outcome, reason: sim.reason, crash: sim.crash };
   }
 
   routePos(route, s) {
@@ -701,7 +707,8 @@ export class Board {
       this.runs = this.runs.filter((r) => r.ghost);
       this.resetTrain();
     }
-    const run = { train, route, s: route.startS, v: 0, state: 'moving', t: 0, ghost: !!opts.ghost, opts, sim, chuff: 0 };
+    // d/v: distance driven and speed, advanced in fixed steps (travel.js); acc: frame time not yet stepped
+    const run = { train, route, d: 0, v: 0, acc: 0, state: 'moving', t: 0, ghost: !!opts.ghost, opts, sim, chuff: 0 };
     if (!opts.ghost) Object.assign(this.mood, { start: 'wave', goal: 'wave', driver: 'wave' });
     this.runs.push(run);
     return run;
@@ -720,23 +727,25 @@ export class Board {
   }
 
   updateRun(run, dt) {
-    const k0 = run.opts.speed || 1; // Turbo engine add-on
-    const VMAX = 3.2 * k0, ACC = 2.6 * k0, DEC = 3.0 * k0;
+    const k0 = run.opts.speed || 1; // Turbo engine add-on (single player only)
     run.t += dt;
     if (run.state === 'moving') {
-      run.v = Math.min(VMAX, run.v + ACC * dt);
-      if (run.route.outcome === 'win' || run.route.reason === 'buffer' || run.route.reason === 'gap' || run.route.reason === 'rock') {
-        run.v = Math.min(run.v, Math.sqrt(2 * DEC * Math.max(0, run.route.endS - run.s)) + 0.05);
-      }
-      run.s += run.v * dt;
+      // Fixed steps of the shared travel model: the arrival lands on the same step count the server
+      // uses, whatever the frame rate (slow frames only make the train later, never earlier).
+      const d0 = run.d;
       let justStopped = null;
-      if (run.s >= run.route.endS) {
-        run.s = run.route.endS;
-        run.state = run.route.outcome;
-        run.t = 0;
-        justStopped = run.state;
+      run.acc += dt;
+      while (run.acc >= TRAVEL_STEP) {
+        run.acc -= TRAVEL_STEP;
+        if (stepTrain(run, run.route.dist, run.route.brake, k0)) {
+          run.state = run.route.outcome;
+          run.t = 0;
+          justStopped = run.state;
+          break;
+        }
       }
-      this.placeTrain(run.train, run.route, run.s);
+      const moved = run.d - d0;
+      this.placeTrain(run.train, run.route, run.route.startS + run.d);
       if (justStopped === 'crash') {
         if (!run.ghost) this.shake = run.route.reason === 'gap' ? 0.15 : 0.85;
         const c = run.route.crash;
@@ -761,8 +770,8 @@ export class Board {
         run.opts.onArrive?.();
       }
       // wheels and smoke
-      run.train.roll(run.v * dt);
-      run.chuff += run.v * dt;
+      run.train.roll(moved);
+      run.chuff += moved;
       if (run.chuff > 0.55) {
         run.chuff = 0;
         const loco = run.train.parts[0];

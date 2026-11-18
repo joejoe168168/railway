@@ -202,6 +202,50 @@ kbd { display: inline-block; min-width: 24px; padding: 0 6px; border-radius: 6px
 .opp .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .opp .pr { font-size: 13px; color: var(--muted); }
 .opp .sc { color: #d89a00; }
+/* online: the live leaderboard (everyone in the room, ranked, with this round's progress) */
+#opponents .lb-head { justify-self: end; font-size: 13px; font-weight: 800; color: #fff; background: #23224a; border-radius: 999px; padding: 3px 12px; }
+#opponents .opp { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; column-gap: 6px; row-gap: 3px; align-items: center; }
+#opponents .opp.lb-wait { display: flex; }
+#opponents .opp .rk { font-weight: 900; font-size: 14px; color: var(--muted); min-width: 1ch; }
+#opponents .opp .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--pc); }
+#opponents .opp .bar { grid-column: 1 / 4; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--pc) 18%, #e8e4f5); overflow: hidden; }
+#opponents .opp .bar i { display: block; height: 100%; background: var(--pc); border-radius: 3px; transition: width .3s; }
+#opponents .opp .pr { grid-column: 4; font-size: 12px; white-space: nowrap; text-align: right; }
+#opponents .opp.me { box-shadow: 0 3px 0 var(--line), 0 0 0 3px #ffd23f; }
+#opponents .opp.won { background: #fff6d6; }
+.av { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: color-mix(in srgb, var(--pc) 22%, #fff); box-shadow: 0 0 0 2px var(--pc); font-size: 15px; line-height: 1; flex: none; }
+#opponents .opp .av { width: 20px; height: 20px; font-size: 13px; }
+/* avatars: picker (Online screen + lobby) and the badges in the room HUD / rankings */
+.avatar-field > span { display: flex; align-items: center; gap: 8px; }
+.avatar-now { color: var(--ink); font-weight: 800; }
+.avatar-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 8px; margin-top: 4px; }
+.avatar-pick[hidden] { display: none; }
+#lobby-avatars { margin: 10px 0 4px; }
+.avp { position: relative; aspect-ratio: 1; border-radius: 50%; border: 0; background: #fff; box-shadow: 0 3px 0 var(--line); font-size: 24px; line-height: 1; cursor: pointer; display: grid; place-items: center; padding: 0; transition: transform .12s; }
+.avp:hover { transform: translateY(-2px); }
+.avp.on { box-shadow: 0 0 0 3px var(--purple), 0 3px 0 var(--line); background: #f3f0ff; }
+.avp.locked { filter: grayscale(1); opacity: .5; }
+.avp.locked::after { content: '🔒'; position: absolute; right: -4px; top: -6px; font-size: 13px; filter: none; }
+.lobby-avatar-btn { margin-top: 10px; }
+.lobby-players .av { width: 30px; height: 30px; font-size: 19px; }
+.panel-head .av { width: 22px; height: 22px; font-size: 14px; }
+.rank-av { width: 22px; height: 22px; font-size: 14px; margin-right: 6px; vertical-align: middle; }
+/* lobby: code + link, player count, track pick */
+.lobby-tip { margin: 10px 0 6px; }
+.lobby-tip b { color: var(--purple); letter-spacing: 3px; font-size: 16px; }
+.lobby-count { margin: 14px 0 0; font-size: 15px; color: var(--muted); }
+.lobby-pick-note { margin: 8px 0 0; }
+#lobby-level { padding: 10px 12px; border-radius: 12px; border: 2px solid var(--line); background: #fff; font-size: 17px; font-weight: 600; color: var(--ink); outline: none; width: 100%; }
+#lobby-settings select:disabled, #lobby-pick-row select:disabled, #lobby-level:disabled { opacity: .75; }
+/* online results: standings between rounds and at the end */
+.stand-table td.rk { width: 2.2em; text-align: center; color: var(--muted); }
+.stand-table td.who { overflow-wrap: anywhere; }
+.stand-table td.who .av { margin-right: 6px; vertical-align: middle; }
+.stand-table td.who small { color: var(--muted); font-size: 13px; }
+.stand-table td.rt { font-size: 15px; color: var(--muted); text-align: right; white-space: nowrap; }
+.stand-table tr.me td { background: #fff6d6; }
+.stand-table .plus { display: inline-block; margin-left: 4px; padding: 0 7px; border-radius: 999px; background: var(--green); color: #fff; font-size: 13px; vertical-align: middle; }
+@media (max-width: 480px) { .stand-table { font-size: 16px; } .stand-table td { padding: 5px 4px; } .stand-table td.rt { font-size: 13px; } }
 
 #voice-bubble { position: fixed; top: 66px; left: 50%; transform: translateX(-50%); z-index: 11; background: rgba(42, 36, 64, 0.88); color: #fff; padding: 8px 18px; border-radius: 999px; font-weight: 700; font-size: 17px; display: flex; gap: 10px; align-items: center; max-width: min(90vw, 620px); box-shadow: 0 8px 20px rgba(0,0,0,0.2); }
 #vb-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -292,6 +336,7 @@ kbd { display: inline-block; min-width: 24px; padding: 0 6px; border-radius: 6px
   .lvl { font-size: 22px; }
   .tb-title { font-size: 16px; }
   .tb-timer { display: none; }
+  /* Rush keeps its countdown; online races keep the shared race clock (see the compact online HUD below) */
   body.rushing .tb-timer { display: inline-block; }
   .panel { padding: 8px; }
   .btns { flex-wrap: wrap; gap: 6px; }
@@ -433,6 +478,10 @@ body.land-short .tb-right { gap: 6px; }
   body.solo #btn-mic { display: none; }
   .tb-title { padding: 6px 12px; }
   .tb-chip, .tb-round { font-size: 14px; padding: 6px 9px; }
+}
+/* compact online HUD (phones, portrait and short landscape): the shared race clock sits beside the round chip */
+@media (max-width: 640px), (orientation: landscape) and (max-height: 560px) {
+  body.online-race .tb-timer { display: inline-block; font-size: 15px; padding: 6px 9px; min-width: 0; }
 }
 
 /* picture coach: the fingertip sits at (--x, --y); swipes go to (--x1, --y1) */

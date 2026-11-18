@@ -71,7 +71,12 @@ export class Lobby extends DurableObject {
     // stays awake only while someone is connected.
     serverSide.accept();
     const client = this.rooms.open(serverSide);
-    serverSide.addEventListener('message', (ev) => this.rooms.message(client, String(ev.data)));
+    serverSide.addEventListener('message', (ev) => {
+      // A bad frame must never throw out of the socket callback. Every frame (text or binary, any size)
+      // goes to rooms.frame(): it is charged to the sender's budget, binary closes with 1003 and frames
+      // over MAX_FRAME_BYTES close with 1009, the same as the Node server.
+      try { this.rooms.frame(client, ev.data); } catch { /* ignore */ }
+    });
     const drop = () => this.rooms.close(client);
     serverSide.addEventListener('close', drop);
     serverSide.addEventListener('error', drop);
@@ -85,10 +90,14 @@ export class Scores extends DurableObject {
     this.scores = createScores({ get: (k) => ctx.storage.get(k), put: (k, v) => ctx.storage.put(k, v) });
   }
 
+  /** Always a JSON answer: malformed bodies and fields are 400 (scores.js); anything unexpected is 500. */
   async fetch(request) {
-    const url = new URL(request.url);
-    const body = request.method === 'POST' ? await request.json().catch(() => null) : null;
-    const [status, json] = await this.scores.handle(request.method, url.pathname, url.searchParams, body);
+    let status = 500, json = { error: 'server error' };
+    try {
+      const url = new URL(request.url);
+      const body = request.method === 'POST' ? await request.json().catch(() => null) : null;
+      [status, json] = await this.scores.handle(request.method, url.pathname, url.searchParams, body);
+    } catch { /* keep the JSON 500 */ }
     return Response.json(json, { status, headers: { 'Cache-Control': 'no-store' } });
   }
 }

@@ -41,7 +41,7 @@
     </div>
   </header>
 
-  <aside id="opponents" hidden></aside>
+  <aside id="opponents" hidden aria-label="Live leaderboard"></aside>
 
   <div id="voice-bubble" hidden>
     <span class="vb-dot"></span>
@@ -191,6 +191,9 @@
     <div class="card">
       <div class="card-head"><button class="back" data-go="title">←</button><h2>Online</h2></div>
       <label class="field">Your name <input id="online-name" maxlength="16" placeholder="Engineer"></label>
+      <div class="field avatar-field"><span>Your avatar <b class="avatar-now" id="online-avatar-now"></b></span>
+        <div class="avatar-pick" id="online-avatars" role="radiogroup" aria-label="Pick your avatar"></div>
+      </div>
       <button class="big-btn c-purple start" id="online-create">✨ Create a room</button>
       <div class="or">or join a friend</div>
       <div class="join-row">
@@ -204,13 +207,30 @@
   <section class="screen" id="scr-lobby" hidden>
     <div class="card">
       <div class="card-head"><button class="back" id="lobby-leave">←</button><h2>Room <span id="lobby-code" class="code">----</span></h2></div>
+      <p class="muted small lobby-tip">Friends join with the code <b id="lobby-code2">----</b> or this link:</p>
       <div class="invite">
         <span id="lobby-link"></span>
         <button class="pill" id="lobby-copy">📋 Copy link</button>
+        <button class="pill" id="lobby-share" hidden>📤 Share</button>
       </div>
+      <h3 class="lobby-count" id="lobby-count">Players</h3>
       <ul class="lobby-players" id="lobby-players"></ul>
+      <button class="pill lobby-avatar-btn" id="lobby-avatar-btn" aria-expanded="false">🎭 Change avatar</button>
+      <div class="avatar-pick" id="lobby-avatars" role="radiogroup" aria-label="Pick your avatar" hidden></div>
+      <div class="form-row" id="lobby-pick-row">
+        <label>Track
+          <select id="lobby-pick">
+            <option value="random">🎲 Random puzzle</option>
+            <option value="level">🗺️ Adventure level</option>
+          </select>
+        </label>
+        <label id="lobby-level-wrap" hidden>Level (1–140)
+          <input id="lobby-level" type="number" min="1" max="140" step="1" inputmode="numeric" value="1">
+        </label>
+      </div>
+      <p class="muted small lobby-pick-note" id="lobby-pick-note"></p>
       <div class="form-row" id="lobby-settings">
-        <label>Difficulty
+        <label id="lobby-diff-wrap">Difficulty
           <select id="lobby-diff">
             <option value="easy">Easy · 1 missing</option>
             <option value="moderate">Moderate · 2 missing</option>

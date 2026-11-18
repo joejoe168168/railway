@@ -1,33 +1,274 @@
 // Online room logic, shared by the Node server (server.js) and the Cloudflare Worker (worker.js).
-// A "socket" is anything with send(string); the host calls open/message/close.
-const COLORS = ['#e8453c', '#2f7fe0', '#2fb36b', '#f2a516'];
-const MAX_PLAYERS = 4;
+// A "socket" is anything with send(string) (and optionally close(code, reason)); the host calls
+// open/message/close. Nothing in here may throw out to the socket callbacks.
+//
+// Protocol (JSON text frames, every message has a string `t`):
+//   client -> server
+//     create   { v, req?, name?, avatar? }         make a room, you are host
+//     join     { v, req?, code, name?, avatar? }   join by 4-letter code
+//              v: the client's protocol version. Below MIN_CLIENT_VERSION (or missing: a client from
+//              before version negotiation) the request is refused with error { code: 'update' } and a
+//              reload prompt, so a stale tab can never race on a puzzle it builds differently.
+//              req: the page's request id (integer), echoed on the reply to that request (the `room`
+//              snapshot the requester gets, or the `error`), so a page can tell the answer to its current
+//              Create/Join from a late answer to one it has cancelled.
+//     profile  { name?, avatar? }                 change your name / avatar while in a room
+//     settings { difficulty?, rounds?, superSec?, pick? }   host only, not while playing
+//              pick: { type: 'random' }           a fresh random puzzle of `difficulty` each round
+//                    { type: 'level', level: n }  Adventure level n (1..TOTAL_LEVELS); round k plays
+//                                                 level n+k-1 (wrapping), so rounds differ
+//     start | next | lobby                        host only
+//     progress { filled, status }                 cosmetic, only while playing. status: one of
+//                                                 PROGRESS_STATUS, never 'won'/'done' (only the server
+//                                                 decides who finished). May be dropped under load.
+//     run      { roundId, attempt, choices: ['S'|'L'|'R'|null...] }   train sent. One launch = one attempt
+//              (a positive integer that grows with each launch this round). The same attempt again is a
+//              retry: it is acknowledged again and changes nothing.
+//     arrived  { roundId, attempt }               that attempt's train reached the station (client time is
+//                                                 ignored). Retries are safe: once the round is decided the
+//                                                 server answers with that round's roundOver again.
+//     ping     { c? }                             -> pong { now, c }
+//     leave
+//   server -> client
+//     hello    { id, v, minV, now }                     v = PROTOCOL_VERSION, minV = MIN_CLIENT_VERSION
+//     room     { code, hostId, players, standings, difficulty, rounds, superSec, pick, round, roundId, state,
+//                seed, level, startAt, now, last, maxPlayers, req? }   full snapshot (also after host handoff)
+//     round    { round, roundId, rounds, seed, level, difficulty, superSec, pick, startAt, now, players, standings }
+//     progress { id, filled, total, status }
+//     run      { id, choices, round, roundId }       another player's launch (ghost train)
+//     runAck   { roundId, attempt, result, eligibleAt? }   your launch was accepted. result: the server
+//              simulation ('win', 'crash', ...); eligibleAt (server epoch ms): earliest moment its arrival counts
+//     standings{ round, roundId, standings, now }   after each launch that is relayed as a ghost, and after
+//                                                 each later launch (past MAX_RELAYED_RUNS) that changes a row
+//     roundOver{ roundId, winnerId, winnerName, winnerAvatar, time, round, rounds, final, players, standings }
+//              `standings` is the frozen result of that round: clients draw results from it, never from the
+//              live roster (a champion who leaves afterwards stays the champion of that game).
+//     rejected { what: 'run'|'arrived', reason, roundId, attempt, waitMs?, startAt?, eligibleAt? }
+//              roundId / attempt echo the request. reasons: not-playing, bad-choices, bad-attempt,
+//              wrong-round, stale-attempt (an older launch than the one accepted), too-early (+ startAt and
+//              waitMs: the server's eligible launch time), no-level, no-run (no accepted run for that
+//              attempt: send it again), run-does-not-reach, too-fast (+ eligibleAt and waitMs)
+//     left     { id, name }
+//     error    { msg, code?, req? }                 code 'update': reload the page; 'level': no round started
+//     pong     { now, c }
+//
+// Traffic: every frame a host delivers is charged to the sender's token bucket first, binary and oversized
+// ones too (see frame()): binary frames then close the socket with 1003, frames over MAX_FRAME_BYTES with
+// 1009, the same on both hosts. Cosmetic `progress` may not use the last PROGRESS_RESERVE tokens, so it can
+// never starve the launches and finishes the race depends on.
+//
+// Rounds: the server builds and verifies the level (its own solution must reach the station) before it
+// publishes a round. A random pick retries a few seeds; if no level can be built the room stays where it
+// was and the host gets error { code: 'level' }. Nothing is ever played on an unverified level. Every
+// round gets a roundId that is never reused (not even when the match restarts from round 1).
+//
+// Win checks (server-authoritative): each round has a server `startAt` (epoch ms, after the shared
+// countdown). A `run` is only accepted while playing, after startAt, for the current roundId; the server
+// simulates the choices on its level. `arrived` only counts for the attempt the server accepted last, if
+// it reaches the station (simulated `win`) and at least the shared travel time (travel.js, the same model
+// that drives the browser train) has passed since the server accepted it. The first valid arrival (in
+// server receive order) wins; its time is server time - startAt. Standings statuses 'won' and 'done' are
+// only ever set here, when the round is decided.
+import { generateLevel as realGenerateLevel, campaignParams, randomParams, simulate, TOTAL_LEVELS } from './public/js/level.js';
+import { winTravelMs } from './public/js/travel.js';
+import { cleanAvatar } from './public/js/avatar.js';
+import { COUNTDOWN_MS } from './public/js/net.js';
 
-export function createRooms() {
+const COLORS = ['#e8453c', '#2f7fe0', '#2fb36b', '#f2a516'];
+export const MAX_PLAYERS = 4;
+// 3: version negotiation on create/join, verified levels only, shared travel model (travel.js).
+// 4: roundId + per-launch attempt ids, runAck, server-only terminal statuses, request ids on create/join.
+export const PROTOCOL_VERSION = 4;
+export const MIN_CLIENT_VERSION = 4;
+export const UPDATE_MSG = 'Rail Quest has been updated. Please reload the page to play online.';
+export const MAX_GEN_TRIES = 5; // random picks: seeds tried before the round is refused
+// The client counts 3-2-1-GO (net.js runCountdown: NET_STEPS × NET_STEP_MS) and unlocks on GO at `startAt`
+// (server clock). Both sides use the one constant from net.js.
+export { COUNTDOWN_MS };
+export const MAX_MESSAGE_CHARS = 2048; // longer text frames are charged, then answered "Message too large."
+// Frames over this many bytes close the socket (1009) on both hosts: Node's ws `maxPayload` and frame().
+export const MAX_FRAME_BYTES = 2 * MAX_MESSAGE_CHARS;
+export const MAX_RELAYED_RUNS = 20; // per player per round
+export const MAX_ATTEMPT = 1_000_000; // launches per round per player (attempt ids are 1..MAX_ATTEMPT)
+export const RATE = { perSec: 15, burst: 40 }; // token bucket for every frame: sustained per second, burst
+export const PROGRESS_RESERVE = 12; // tokens cosmetic progress may not use (kept for run / arrived / ...)
+const MAX_DROPS = 200; // a client that keeps flooding after this many dropped messages is disconnected
+const TYPES = new Set(['create', 'join', 'profile', 'settings', 'start', 'next', 'lobby', 'progress', 'run', 'arrived', 'leave', 'ping']);
+/** What a client may say about itself in `progress`. Terminal statuses (won/done) are the server's. */
+export const PROGRESS_STATUS = new Set(['build', 'running', 'crashed']);
+
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const int = (v, lo, hi) => (Number.isInteger(v) && v >= lo && v <= hi ? v : null);
+const ROUND_ID = /^[a-z0-9-]{1,40}$/;
+
+/** UTF-8 byte length (stops counting once past `cap`). */
+function utf8Bytes(s, cap) {
+  let n = 0;
+  for (let i = 0; i < s.length && n <= cap; i++) {
+    const c = s.charCodeAt(i);
+    if (c < 0x80) n += 1;
+    else if (c < 0x800) n += 2;
+    else if (c >= 0xd800 && c <= 0xdbff) { n += 4; i++; } // surrogate pair
+    else n += 3;
+  }
+  return n;
+}
+
+/** Player name: plain text, 1–16 chars, no markup or control characters. */
+export function cleanName(v, fallback = 'Player') {
+  if (typeof v !== 'string') return fallback;
+  // eslint-disable-next-line no-control-regex
+  const s = v.replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 16).trim();
+  return s || fallback;
+}
+
+// Avatar: an id like "fox" / "engine-tram", or a short visible emoji; anything else is dropped (null).
+// The same check the browser draws with (public/js/avatar.js). Avatars are cosmetic: an engine id is the
+// player's own claim about their local Garage and is not checked here (there is no trusted progression).
+export { cleanAvatar };
+
+/** Host pick: { type: 'random' } or { type: 'level', level: 1..TOTAL_LEVELS }. null when invalid. */
+export function cleanPick(v) {
+  if (!isObj(v)) return null;
+  if (v.type === 'random') return { type: 'random' };
+  if (v.type === 'level') {
+    const level = int(v.level, 1, TOTAL_LEVELS);
+    return level ? { type: 'level', level } : null;
+  }
+  return null;
+}
+
+/** A level the room can race on: it has gaps and its own solution reaches the station. */
+export function verifiedLevel(level) {
+  if (!isObj(level) || !Number.isInteger(level.gapCount) || level.gapCount < 1 || !Array.isArray(level.solution)) return false;
+  try { return simulate(level, level.solution).result === 'win'; } catch { return false; }
+}
+
+/**
+ * opts (all optional, mainly for tests):
+ *   now()            clock in epoch ms (Date.now)
+ *   random()         0..1 (Math.random)
+ *   countdownMs      time from `round` to startAt (COUNTDOWN_MS)
+ *   generateLevel()  level builder (level.js generateLevel); tests inject failures
+ *   instance         prefix of every roundId (default: random per process, so ids differ across restarts)
+ */
+export function createRooms(opts = {}) {
+  const now = opts.now || Date.now;
+  const random = opts.random || Math.random;
+  const countdownMs = opts.countdownMs ?? COUNTDOWN_MS;
+  const generateLevel = opts.generateLevel || realGenerateLevel;
+  const instance = typeof opts.instance === 'string' && /^[a-z0-9]{1,16}$/.test(opts.instance) ? opts.instance
+    : Date.now().toString(36) + Math.floor(Math.random() * 36 ** 4).toString(36);
   const rooms = new Map();
   let nextId = 1;
+  let roundSeq = 0; // roundIds: `${instance}-${seq}`, never reused by this process
 
   function makeCode() {
     const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
     let c;
-    do { c = Array.from({ length: 4 }, () => A[Math.floor(Math.random() * A.length)]).join(''); } while (rooms.has(c));
+    do { c = Array.from({ length: 4 }, () => A[Math.floor(random() * A.length)]).join(''); } while (rooms.has(c));
     return c;
   }
 
   const send = (client, msg) => { try { client.socket.send(JSON.stringify(msg)); } catch { /* socket already closed */ } };
   const broadcast = (room, msg, except) => { for (const p of room.players) if (p !== except) send(p, msg); };
-  const publicPlayers = (room) => room.players.map((p) => ({ id: p.id, name: p.name, color: p.color, score: p.score }));
+  const publicPlayers = (room) => room.players.map((p) => ({ id: p.id, name: p.name, color: p.color, avatar: p.avatar, score: p.score }));
 
-  function roomState(room) {
-    return { t: 'room', code: room.code, hostId: room.hostId, players: publicPlayers(room), difficulty: room.difficulty, rounds: room.rounds, superSec: room.superSec, round: room.round, state: room.state };
+  /** This round's status for a player (fresh object when they have not touched this round yet). */
+  function roundOf(room, p) {
+    if (!p.rs || p.rs.roundId !== room.roundId) p.rs = { roundId: room.roundId, status: 'build', filled: 0, runs: 0, relayed: 0, run: null, finishMs: null };
+    return p.rs;
   }
 
-  function newRound(room) {
-    room.round += 1;
+  /** Live leaderboard: score, then this round's finish, then pieces placed, then join order. */
+  function standings(room) {
+    const rows = room.players.map((p, i) => {
+      const rs = p.rs && room.roundId && p.rs.roundId === room.roundId ? p.rs : null;
+      return {
+        id: p.id, name: p.name, color: p.color, avatar: p.avatar, score: p.score,
+        status: rs ? rs.status : (room.state === 'lobby' ? 'lobby' : 'build'),
+        filled: rs ? rs.filled : 0, total: room.gapCount || 0,
+        time: rs && rs.finishMs !== null ? Math.round(rs.finishMs / 100) / 10 : null,
+        order: i,
+      };
+    });
+    rows.sort((a, b) => b.score - a.score || (a.time ?? Infinity) - (b.time ?? Infinity) || b.filled - a.filled || a.order - b.order);
+    let rank = 0, prev = null;
+    return rows.map((r, i) => {
+      if (!prev || r.score !== prev.score) rank = i + 1;
+      prev = r;
+      const { order, ...row } = r;
+      return { ...row, rank };
+    });
+  }
+
+  function roomState(room) {
+    return {
+      t: 'room', code: room.code, hostId: room.hostId, players: publicPlayers(room), standings: standings(room),
+      difficulty: room.difficulty, rounds: room.rounds, superSec: room.superSec, pick: room.pick,
+      round: room.round, roundId: room.roundId, state: room.state, seed: room.seed, level: room.levelNo, startAt: room.startAt,
+      now: now(), last: room.state === 'roundOver' || room.state === 'over' ? room.last : null, maxPlayers: MAX_PLAYERS,
+    };
+  }
+
+  function roundMsg(room) {
+    return {
+      t: 'round', round: room.round, roundId: room.roundId, rounds: room.rounds, seed: room.seed, level: room.levelNo, difficulty: room.roundDifficulty,
+      superSec: room.superSec, pick: room.pick, startAt: room.startAt, now: now(), players: publicPlayers(room), standings: standings(room),
+    };
+  }
+
+  /** What the live board shows of a player's round (standings rows: status and pieces placed). */
+  const rowKey = (rs) => `${rs.status}|${rs.filled}`;
+  const broadcastStandings = (room) => broadcast(room, { t: 'standings', round: room.round, roundId: room.roundId, standings: standings(room), now: now() });
+
+  /**
+   * Build and verify the level for round `roundNo` without touching the room. An Adventure pick is
+   * deterministic, so it gets one try; a random pick tries up to MAX_GEN_TRIES fresh seeds (the winning
+   * seed is the one published, so clients build the same level). null when nothing verifiable came out.
+   */
+  function buildRound(room, roundNo) {
+    const tries = room.pick.type === 'level' ? 1 : MAX_GEN_TRIES;
+    for (let i = 0; i < tries; i++) {
+      const seed = Math.floor(random() * 2 ** 31);
+      try {
+        let levelNo = null, params;
+        if (room.pick.type === 'level') {
+          levelNo = ((room.pick.level - 1 + roundNo - 1) % TOTAL_LEVELS) + 1;
+          params = campaignParams(levelNo);
+        } else {
+          params = randomParams(room.difficulty, seed);
+        }
+        const level = generateLevel(params);
+        if (verifiedLevel(level)) return { seed, levelNo, difficulty: params.difficulty, level };
+      } catch { /* try the next seed */ }
+    }
+    return null;
+  }
+
+  /** Start round `roundNo` (only once its level is built and verified). false: nothing changed. */
+  function newRound(room, roundNo) {
+    const built = buildRound(room, roundNo);
+    if (!built) {
+      const host = room.players.find((p) => p.id === room.hostId);
+      const what = room.pick.type === 'level' ? 'that Adventure level' : 'a puzzle';
+      if (host) send(host, { t: 'error', code: 'level', msg: `Could not build ${what}. Try again or pick another.` });
+      return false;
+    }
+    room.round = roundNo;
+    room.roundId = `${instance}-${(++roundSeq).toString(36)}`;
     room.state = 'playing';
     room.winner = null;
-    room.seed = Math.floor(Math.random() * 2 ** 31);
-    broadcast(room, { t: 'round', round: room.round, rounds: room.rounds, seed: room.seed, difficulty: room.difficulty, superSec: room.superSec, players: publicPlayers(room) });
+    room.last = null;
+    room.seed = built.seed;
+    room.levelNo = built.levelNo;
+    room.roundDifficulty = built.difficulty;
+    room.levelData = built.level;
+    room.gapCount = built.level.gapCount;
+    room.startAt = now() + countdownMs;
+    for (const p of room.players) roundOf(room, p);
+    broadcast(room, roundMsg(room));
+    return true;
   }
 
   function leave(client) {
@@ -35,7 +276,10 @@ export function createRooms() {
     if (!room) return;
     room.players = room.players.filter((p) => p !== client);
     client.room = null;
+    client.rs = null;
     if (!room.players.length) { rooms.delete(room.code); return; }
+    // Host handoff: the next player becomes host and everyone gets a full snapshot (incl. the last
+    // round result when between rounds), so the new host's client can show Next / Play again.
     if (room.hostId === client.id) room.hostId = room.players[0].id;
     broadcast(room, { t: 'left', id: client.id, name: client.name });
     broadcast(room, roomState(room));
@@ -46,82 +290,245 @@ export function createRooms() {
   }
 
   function open(socket) {
-    const client = { id: String(nextId++), socket, name: 'Player', room: null, score: 0, color: COLORS[0] };
-    send(client, { t: 'hello', id: client.id });
+    const client = { id: String(nextId++), socket, name: 'Player', avatar: null, room: null, score: 0, color: COLORS[0], rs: null, tokens: RATE.burst, refillAt: now(), drops: 0, closed: false };
+    send(client, { t: 'hello', id: client.id, v: PROTOCOL_VERSION, minV: MIN_CLIENT_VERSION, now: now() });
     return client;
   }
 
-  function message(client, raw) {
-    let m;
-    try { m = JSON.parse(raw); } catch { return; }
+  /** Leave the room and close the socket (once). */
+  function shut(client, code, reason) {
+    if (client.closed) return;
+    client.closed = true;
+    leave(client);
+    try { client.socket.close?.(code, reason); } catch { /* already closed */ }
+  }
+
+  /**
+   * Token bucket; false = drop this message (and count the drop). `reserve` tokens stay out of reach:
+   * cosmetic progress passes PROGRESS_RESERVE, so it can drain the bucket only down to the share kept
+   * for launches and finishes (run / arrived), which therefore always get through an honest burst.
+   */
+  function allow(client, reserve = 0) {
+    const t = now();
+    // a server clock stepping backwards must not drain the bucket (negative refill)
+    client.tokens = Math.min(RATE.burst, client.tokens + (Math.max(0, t - client.refillAt) / 1000) * RATE.perSec);
+    client.refillAt = t;
+    if (client.tokens >= RATE.burst) client.drops = 0; // calmed down: forgive earlier bursts
+    if (client.tokens >= 1 + reserve) { client.tokens -= 1; return true; }
+    client.drops += 1;
+    if (client.drops > MAX_DROPS) shut(client, 1008, 'too many messages');
+    return false;
+  }
+
+  const reject = (client, what, reason, m, extra) => send(client, {
+    t: 'rejected', what, reason,
+    roundId: typeof m?.roundId === 'string' && ROUND_ID.test(m.roundId) ? m.roundId : null,
+    attempt: int(m?.attempt, 1, MAX_ATTEMPT), ...extra,
+  });
+  /** The acknowledgement of an accepted launch (also re-sent, unchanged, for a retry of the same attempt). */
+  const runAck = (room, run) => ({
+    t: 'runAck', roundId: room.roundId, attempt: run.attempt, result: run.result,
+    ...(run.result === 'win' ? { eligibleAt: run.at + run.travelMs } : {}),
+  });
+  /** create/join need a client that speaks this protocol; older tabs get a reload prompt instead. */
+  const upToDate = (m) => Number.isInteger(m.v) && m.v >= MIN_CLIENT_VERSION;
+  const reqOf = (m) => int(m.req, 1, 2 ** 31);
+  /** `msg` as the answer to request `m`: carries its request id when it had one. */
+  const withReq = (msg, m) => { const req = reqOf(m); return req ? { ...msg, req } : msg; };
+  /** An `error` answering create/join. */
+  const fail = (client, m, msg, extra) => send(client, withReq({ t: 'error', msg, ...extra }, m));
+  const needUpdate = (client, m) => fail(client, m, UPDATE_MSG, { code: 'update', need: MIN_CLIENT_VERSION });
+
+  /**
+   * Any frame the host delivered: a text frame is a string; anything else (Buffer, ArrayBuffer, Blob,
+   * typed array) is a binary frame. Every frame is charged to the sender's budget first, so junk floods
+   * end in the same 1008 disconnect as message floods. Then: binary → close 1003, over MAX_FRAME_BYTES →
+   * close 1009, over MAX_MESSAGE_CHARS → "Message too large.", else the message is handled.
+   */
+  function frame(client, data) {
+    try {
+      if (!client || !Number.isFinite(client.tokens) || client.closed) return;
+      if (typeof data !== 'string') { allow(client); shut(client, 1003, 'text frames only'); return; }
+      if (data.length > MAX_FRAME_BYTES || utf8Bytes(data, MAX_FRAME_BYTES) > MAX_FRAME_BYTES) { allow(client); shut(client, 1009, 'message too big'); return; }
+      if (data.length > MAX_MESSAGE_CHARS) { if (allow(client)) send(client, { t: 'error', msg: 'Message too large.' }); return; }
+      let m = null;
+      try { m = JSON.parse(data); } catch { /* charged below like any frame */ }
+      const ok = isObj(m) && typeof m.t === 'string' && TYPES.has(m.t);
+      if (!allow(client, ok && m.t === 'progress' ? PROGRESS_RESERVE : 0) || !ok) return;
+      handle(client, m);
+    } catch {
+      // A bad message must never take the socket (or the Durable Object) down.
+    }
+  }
+
+  /** A text message (kept for callers that only have strings). Non-strings are frames like any other. */
+  const message = (client, raw) => frame(client, raw);
+
+  function handle(client, m) {
     const room = client.room;
-    const isHost = room && room.hostId === client.id;
+    const isHost = !!room && room.hostId === client.id;
     switch (m.t) {
       case 'create': {
+        if (!upToDate(m)) { needUpdate(client, m); break; }
         leave(client);
-        const r = { code: makeCode(), hostId: client.id, players: [], difficulty: 'easy', rounds: 5, superSec: 0, round: 0, state: 'lobby', winner: null, seed: 0 };
+        const r = { code: makeCode(), hostId: client.id, players: [], difficulty: 'easy', rounds: 5, superSec: 0, pick: { type: 'random' }, round: 0, roundId: null, state: 'lobby', winner: null, seed: 0, levelNo: null, roundDifficulty: 'easy', levelData: null, gapCount: 0, startAt: null, last: null };
         rooms.set(r.code, r);
-        client.name = String(m.name || 'Player').slice(0, 16);
+        client.name = cleanName(m.name);
+        client.avatar = cleanAvatar(m.avatar);
         client.score = 0;
         client.color = COLORS[0];
+        client.rs = null;
         client.room = r;
         r.players.push(client);
-        send(client, roomState(r));
+        send(client, withReq(roomState(r), m));
         break;
       }
       case 'join': {
-        const r = rooms.get(String(m.code || '').toUpperCase().trim());
-        if (!r) { send(client, { t: 'error', msg: 'Room not found. Check the code.' }); break; }
-        if (r.players.length >= MAX_PLAYERS) { send(client, { t: 'error', msg: 'Room is full (max 4 players).' }); break; }
+        if (!upToDate(m)) { needUpdate(client, m); break; }
+        const code = typeof m.code === 'string' ? m.code.toUpperCase().trim() : '';
+        const r = /^[A-Z]{4}$/.test(code) ? rooms.get(code) : null;
+        if (!r) { fail(client, m, 'Room not found. Check the code.'); break; }
+        if (r === room) { send(client, withReq(roomState(r), m)); break; }
+        if (r.players.length >= MAX_PLAYERS) { fail(client, m, 'Room is full (max 4 players).'); break; }
         leave(client);
-        client.name = String(m.name || 'Player').slice(0, 16);
+        client.name = cleanName(m.name);
+        client.avatar = cleanAvatar(m.avatar);
         client.score = 0;
         client.color = freeColor(r);
+        client.rs = null;
         client.room = r;
         r.players.push(client);
-        broadcast(r, roomState(r));
-        if (r.state === 'playing') send(client, { t: 'round', round: r.round, rounds: r.rounds, seed: r.seed, difficulty: r.difficulty, superSec: r.superSec, players: publicPlayers(r) });
+        if (r.state === 'playing') roundOf(r, client);
+        const snap = roomState(r);
+        // the joiner's copy answers its request; everyone else just gets the new roster
+        for (const p of r.players) send(p, p === client ? withReq(snap, m) : snap);
+        if (r.state === 'playing') send(client, roundMsg(r));
         break;
       }
+      case 'profile':
+        if (!room) break;
+        if (m.name !== undefined) client.name = cleanName(m.name, client.name);
+        if (m.avatar !== undefined) client.avatar = cleanAvatar(m.avatar);
+        broadcast(room, roomState(room));
+        break;
       case 'settings':
         if (!isHost || room.state === 'playing') break;
         if (['easy', 'moderate', 'hard', 'expert', 'tricky', 'master', 'junction', 'tunnel', 'reef', 'space', 'garden', 'toy', 'dino', 'ultimate'].includes(m.difficulty)) room.difficulty = m.difficulty;
         if ([0, 3, 5].includes(m.superSec)) room.superSec = m.superSec;
         if ([3, 5, 7, 10].includes(m.rounds)) room.rounds = m.rounds;
+        if (m.pick !== undefined) { const pick = cleanPick(m.pick); if (pick) room.pick = pick; }
         broadcast(room, roomState(room));
         break;
       case 'start':
-        if (!isHost) break;
-        room.round = 0;
-        for (const p of room.players) p.score = 0;
-        newRound(room);
+        if (!isHost || room.state === 'playing') break;
+        {
+          // scores and round state are only reset once round 1 is built (a failed build leaves the room as it was)
+          const prev = room.players.map((p) => [p, p.score, p.rs]);
+          for (const p of room.players) { p.score = 0; p.rs = null; }
+          if (!newRound(room, 1)) { for (const [p, score, rs] of prev) { p.score = score; p.rs = rs; } break; }
+        }
         broadcast(room, roomState(room));
         break;
       case 'next':
         if (!isHost || room.state !== 'roundOver') break;
-        newRound(room);
+        newRound(room, room.round + 1); // on failure the room stays on the results: the host can try again
         break;
       case 'lobby':
         if (!isHost) break;
         room.state = 'lobby';
         room.round = 0;
+        room.roundId = null;
+        room.levelData = null;
+        room.last = null;
+        room.startAt = null;
+        for (const p of room.players) p.rs = null;
         broadcast(room, roomState(room));
         break;
-      case 'progress':
-        if (!room) break;
-        broadcast(room, { t: 'progress', id: client.id, filled: m.filled | 0, total: m.total | 0, status: String(m.status || '').slice(0, 12) }, client);
+      case 'progress': {
+        if (!room || room.state !== 'playing') break;
+        const rs = roundOf(room, client);
+        // cosmetic: pieces placed (bounded by the board) and a non-terminal status. The total is the board's.
+        rs.filled = int(m.filled, 0, room.gapCount) ?? rs.filled;
+        const status = typeof m.status === 'string' && PROGRESS_STATUS.has(m.status) ? m.status : '';
+        if (status) rs.status = status;
+        broadcast(room, { t: 'progress', id: client.id, filled: rs.filled, total: room.gapCount, status }, client);
         break;
-      case 'run':
-        if (!room || !Array.isArray(m.choices)) break;
-        broadcast(room, { t: 'run', id: client.id, choices: m.choices.filter((c) => ['S', 'L', 'R'].includes(c)).slice(0, 12), round: room.round }, client);
+      }
+      case 'run': {
+        if (!room || room.state !== 'playing') { reject(client, 'run', 'not-playing', m); break; }
+        if (m.roundId !== room.roundId) { reject(client, 'run', 'wrong-round', m); break; }
+        const attempt = int(m.attempt, 1, MAX_ATTEMPT);
+        if (!attempt) { reject(client, 'run', 'bad-attempt', m); break; }
+        if (!Array.isArray(m.choices) || m.choices.length > 64) { reject(client, 'run', 'bad-choices', m); break; }
+        const t = now();
+        if (room.startAt && t < room.startAt) { reject(client, 'run', 'too-early', m, { startAt: room.startAt, waitMs: room.startAt - t }); break; }
+        if (!room.levelData) { reject(client, 'run', 'no-level', m); break; } // never: rounds start on verified levels
+        const rs = roundOf(room, client);
+        const prev = rs.run;
+        // a retry of the launch the server already has: acknowledge it again, change nothing
+        if (prev && attempt === prev.attempt) { send(client, runAck(room, prev)); break; }
+        if (prev && attempt < prev.attempt) { reject(client, 'run', 'stale-attempt', m); break; }
+        const choices = m.choices.slice(0, Math.max(room.gapCount, 1)).map((c) => (c === 'S' || c === 'L' || c === 'R' ? c : null));
+        rs.runs += 1;
+        const sim = simulate(room.levelData, choices);
+        const result = sim.result;
+        const shown = rowKey(rs);
+        // a winning run can count from at + travelMs: the shared model's drive time from this launch
+        rs.run = { attempt, at: t, result, travelMs: result === 'win' ? winTravelMs(sim.steps) : null };
+        rs.status = result === 'win' ? 'running' : 'crashed';
+        rs.filled = choices.filter(Boolean).length;
+        send(client, runAck(room, rs.run));
+        // Ghost trains (an animation on every other screen) are capped per player per round. The standings
+        // are not: they are the authoritative run-derived status, so they go out after the cap too, bounded
+        // to launches that change what the board shows for this player (and by the sender's token bucket).
+        if (rs.relayed < MAX_RELAYED_RUNS) {
+          rs.relayed += 1;
+          // old clients expect a dense list; trim trailing blanks, keep holes as null
+          let n = choices.length;
+          while (n && !choices[n - 1]) n--;
+          broadcast(room, { t: 'run', id: client.id, choices: choices.slice(0, n), round: room.round, roundId: room.roundId }, client);
+          broadcastStandings(room);
+        } else if (rowKey(rs) !== shown) {
+          broadcastStandings(room);
+        }
         break;
-      case 'arrived':
-        if (!room || room.state !== 'playing' || room.winner) break;
-        if (m.round !== room.round) break;
+      }
+      case 'arrived': {
+        if (!room) { reject(client, 'arrived', 'not-playing', m); break; }
+        // a retry after the round was decided: answer with that round's result again (idempotent)
+        if (room.last && room.last.roundId === m.roundId && room.state !== 'playing') { send(client, room.last); break; }
+        if (room.state !== 'playing' || room.winner) { reject(client, 'arrived', 'not-playing', m); break; }
+        if (m.roundId !== room.roundId) { reject(client, 'arrived', 'wrong-round', m); break; }
+        const attempt = int(m.attempt, 1, MAX_ATTEMPT);
+        if (!attempt) { reject(client, 'arrived', 'bad-attempt', m); break; }
+        const t = now();
+        const rs = roundOf(room, client);
+        const run = rs.run;
+        if (run && attempt < run.attempt) { reject(client, 'arrived', 'stale-attempt', m); break; }
+        // no run, or not this one (its launch never reached the server): the client sends that run again
+        if (!run || run.attempt !== attempt) { reject(client, 'arrived', 'no-run', m); break; }
+        if (run.result !== 'win' || !Number.isFinite(run.travelMs)) { reject(client, 'arrived', 'run-does-not-reach', m); break; }
+        if (room.startAt && t < room.startAt) { reject(client, 'arrived', 'too-early', m, { startAt: room.startAt, waitMs: room.startAt - t }); break; }
+        const eligibleAt = run.at + run.travelMs;
+        if (t < eligibleAt) { reject(client, 'arrived', 'too-fast', m, { eligibleAt, waitMs: eligibleAt - t }); break; }
         room.winner = client.id;
         client.score += 1;
+        rs.status = 'won';
+        rs.finishMs = Math.max(0, t - (room.startAt || run.at));
+        // the round is decided: everyone else is 'done' (only the server ever sets won / done)
+        for (const p of room.players) if (p !== client) roundOf(room, p).status = 'done';
         room.state = room.round >= room.rounds ? 'over' : 'roundOver';
-        broadcast(room, { t: 'roundOver', winnerId: client.id, winnerName: client.name, time: Number(m.time) || 0, round: room.round, rounds: room.rounds, final: room.state === 'over', players: publicPlayers(room) });
+        const over = {
+          t: 'roundOver', roundId: room.roundId, winnerId: client.id, winnerName: client.name, winnerAvatar: client.avatar,
+          time: Math.round(rs.finishMs / 100) / 10, round: room.round, rounds: room.rounds, final: room.state === 'over',
+          level: room.levelNo, difficulty: room.roundDifficulty, players: publicPlayers(room), standings: standings(room),
+        };
+        room.last = over;
+        broadcast(room, over);
+        break;
+      }
+      case 'ping':
+        send(client, { t: 'pong', now: now(), c: Number.isFinite(m.c) ? m.c : null });
         break;
       case 'leave':
         leave(client);
@@ -129,5 +536,10 @@ export function createRooms() {
     }
   }
 
-  return { open, message, close: leave };
+  /** Safe close: never throws (Workers can fire both `close` and `error`). */
+  function close(client) {
+    try { client.closed = true; leave(client); } catch { /* ignore */ }
+  }
+
+  return { open, frame, message, close, _rooms: rooms };
 }
