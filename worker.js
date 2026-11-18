@@ -92,7 +92,7 @@ export class Lobby extends DurableObject {
     // stays awake only while someone is connected.
     serverSide.accept();
     this.connected(1); // before open(): the hello stamp already comes from a running clock
-    let client = null, gone = false;
+    let client = null, gone = false, closeSent = false;
     // The socket ends once: closed by the peer (close / error, which may both fire) or by rooms.js (1003 /
     // 1008 / 1009). Only then does it stop counting towards the heartbeat.
     const drop = () => {
@@ -101,18 +101,36 @@ export class Lobby extends DurableObject {
     };
     client = this.rooms.open({
       send: (s) => serverSide.send(s),
-      close: (code, reason) => { try { serverSide.close(code, reason); } finally { drop(); } },
+      close: (code, reason) => { closeSent = true; try { serverSide.close(code, reason); } finally { drop(); } },
     });
+    // The compatibility date predates automatic close replies (web_socket_auto_reply_to_close), so a
+    // peer's Close frame is answered here, once, or a normal disconnect looks abnormal (1006) to the client.
+    // Its code is echoed when it is one an endpoint may send; otherwise (1005 "no code", reserved or
+    // unassigned codes) the reply is a plain 1000.
+    const reciprocate = (ev) => {
+      if (closeSent) return; // we sent the first Close (rooms.js): this event is the peer's reply
+      closeSent = true;
+      const echo = sendableCloseCode(ev?.code);
+      try { serverSide.close(echo ? ev.code : 1000, echo && typeof ev.reason === 'string' ? ev.reason : ''); } catch { /* already closed */ }
+    };
     serverSide.addEventListener('message', (ev) => {
       // A bad frame must never throw out of the socket callback. Every frame (text or binary, any size)
       // goes to rooms.frame(): it is charged to the sender's budget, frames over MAX_FRAME_BYTES (text or
       // binary) close with 1009 and other binary frames with 1003: size before type, like Node's maxPayload.
       try { this.rooms.frame(client, ev.data); } catch { /* ignore */ }
     });
-    serverSide.addEventListener('close', drop);
+    serverSide.addEventListener('close', (ev) => { try { reciprocate(ev); } finally { drop(); } });
     serverSide.addEventListener('error', drop);
     return new Response(null, { status: 101, webSocket: clientSide });
   }
+}
+
+/**
+ * A close code an endpoint may put in a Close frame (RFC 6455 §7.4): 1000-1003, 1007-1014 and the
+ * application range 3000-4999. 1004/1005/1006/1015 are reserved and never sent; others are unassigned.
+ */
+function sendableCloseCode(code) {
+  return Number.isInteger(code) && ((code >= 1000 && code <= 1003) || (code >= 1007 && code <= 1014) || (code >= 3000 && code <= 4999));
 }
 
 export class Scores extends DurableObject {
