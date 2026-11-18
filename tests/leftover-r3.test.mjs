@@ -65,7 +65,7 @@ test('P2 workerClock: a beat interval that saw the source step back credits noth
 // Removing the `back` guard in workerClock's beat makes this test fail (mutation-checked).
 function clockProperty({ trials = 4000, seed = 20261118 } = {}) {
   const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
-  let checked = 0, suppressed = 0;
+  let checked = 0, suppressed = 0, labeled = 0;
   for (let trial = 0; trial < trials; trial++) {
     let real = 0, off = 0, seq = 0, lastSample = null;
     const src = () => 1_700_000_000_000 + real + off;
@@ -98,10 +98,17 @@ function clockProperty({ trials = 4000, seed = 20261118 } = {}) {
           const d = Math.round((rnd() - 0.5) * 2 * (rnd() < 0.5 ? 3 * HEARTBEAT_MS : HOUR));
           if (d) step(d, k);
         } else if (e.kind === 'backRead') {
-          // below the last sample, so the reading right after it sees the step back
-          e.pair.d = (src() - lastSample) + 1 + e.pair.extra;
+          // below the last sample, so the reading right after it sees the step back. The magnitude is at
+          // least 1 relative to the current source: an earlier unsampled step back may already have taken
+          // the source below lastSample, and then (src - lastSample) + 1 + extra can be zero or negative,
+          // which would make this "backward" step a forward one.
+          const before = src();
+          e.pair.d = Math.max(1, (before - lastSample) + 1 + e.pair.extra);
           step(-e.pair.d, k, e.pair);
+          assert.ok(src() < before && !steps.at(-1).forward, `trial ${trial}: the labeled step moves the source back`);
+          assert.ok(src() < lastSample, `trial ${trial}: the reading after it observes a drop below the last sample`);
           read('read');
+          labeled++;
         } else {
           step(Math.max(1, Math.round(e.pair.d * e.pair.part)), k, e.pair);
         }
@@ -131,12 +138,13 @@ function clockProperty({ trials = 4000, seed = 20261118 } = {}) {
       }
     }
   }
-  return { checked, suppressed };
+  return { checked, suppressed, labeled };
 }
 
 test('P2 workerClock property: clock advance <= real elapsed + HEARTBEAT_MS per interval with a counted forward step', () => {
-  const { checked, suppressed } = clockProperty();
+  const { checked, suppressed, labeled } = clockProperty();
   assert.ok(checked > 50_000, `${checked} pairs checked`);
+  assert.ok(labeled > 5000, `${labeled} labeled backward steps, each checked to move the source back below the last sample`);
   assert.ok(suppressed > 500, `${suppressed} suppressed recoveries exercised`);
 });
 

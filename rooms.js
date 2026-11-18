@@ -24,9 +24,12 @@
 //     run      { roundId, attempt, choices: ['S'|'L'|'R'|null...] }   train sent. One launch = one attempt
 //              (a positive integer that grows with each launch this round). The same attempt again is a
 //              retry: it is acknowledged again and changes nothing.
-//     arrived  { roundId, attempt }               that attempt's train reached the station (client time is
+//     arrived  { roundId, attempt, n? }           that attempt's train reached the station (client time is
 //                                                 ignored). Retries are safe: once the round is decided the
-//                                                 server answers with that round's roundOver again.
+//                                                 server answers with that round's roundOver again. n
+//                                                 (optional, 1..MAX_SEND_NO) numbers the client's sends of
+//                                                 this finish; a rejection echoes it, so the client knows
+//                                                 which send an answer is for.
 //     ping     { c? }                             -> pong { now, c }
 //     leave
 //   server -> client
@@ -43,9 +46,9 @@
 //     roundOver{ roundId, winnerId, winnerName, winnerAvatar, time, round, rounds, final, players, standings }
 //              `standings` is the frozen result of that round: clients draw results from it, never from the
 //              live roster (a champion who leaves afterwards stays the champion of that game).
-//     rejected { what: 'run'|'arrived', reason, roundId, attempt, waitMs?, startAt?, eligibleAt? }
-//              roundId / attempt echo the request. reasons: not-playing, bad-choices, bad-attempt,
-//              wrong-round, stale-attempt (an older launch than the one accepted), too-early (+ startAt and
+//     rejected { what: 'run'|'arrived', reason, roundId, attempt, n?, waitMs?, startAt?, eligibleAt? }
+//              roundId / attempt (and n, when the request carried a valid one) echo the request.
+//              reasons: not-playing, bad-choices, bad-attempt, wrong-round, stale-attempt (an older launch than the one accepted), too-early (+ startAt and
 //              waitMs: the server's eligible launch time), no-level, no-run (no accepted run for that
 //              attempt: send it again), run-does-not-reach, too-fast (+ eligibleAt and waitMs)
 //     left     { id, name }
@@ -98,6 +101,7 @@ export const MAX_MESSAGE_CHARS = 2048; // longer text frames are charged, then a
 export const MAX_FRAME_BYTES = 2 * MAX_MESSAGE_CHARS;
 export const MAX_RELAYED_RUNS = 20; // per player per round
 export const MAX_ATTEMPT = 1_000_000; // launches per round per player (attempt ids are 1..MAX_ATTEMPT)
+export const MAX_SEND_NO = 1_000_000; // an echoed send number `n` (arrived { n }) is 1..MAX_SEND_NO
 export const RATE = { perSec: 15, burst: 40 }; // token bucket for every frame: sustained per second, burst
 export const PROGRESS_RESERVE = 12; // tokens cosmetic progress may not use (kept for run / arrived / ...)
 export const MAX_DROPS = 200; // a client that keeps flooding after this many dropped messages is disconnected
@@ -502,7 +506,9 @@ export function createRooms(opts = {}) {
   const reject = (client, what, reason, m, extra) => send(client, {
     t: 'rejected', what, reason,
     roundId: typeof m?.roundId === 'string' && ROUND_ID.test(m.roundId) ? m.roundId : null,
-    attempt: int(m?.attempt, 1, MAX_ATTEMPT), ...extra,
+    attempt: int(m?.attempt, 1, MAX_ATTEMPT),
+    ...(int(m?.n, 1, MAX_SEND_NO) ? { n: m.n } : {}), // which send of the request this answers (racelink.js)
+    ...extra,
   });
   /** The acknowledgement of an accepted launch (also re-sent, unchanged, for a retry of the same attempt). */
   const runAck = (room, run) => ({
