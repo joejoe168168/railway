@@ -1,11 +1,14 @@
-// Minimal WebSocket client for online rooms (see server.js for the protocol).
+// Minimal WebSocket client for online rooms (protocol: see the header of rooms.js).
+const CONNECT_TIMEOUT_MS = 8000;
+
 export class Net {
   constructor() {
     this.ws = null;
     this.handlers = new Map();
     this.id = null;
     this.pending = null;
-    this.clockOffset = 0;
+    this.clockOffset = 0; // ms to add to Date.now() for server time
+    this.bestRtt = Infinity; // round trip of the ping that set clockOffset
   }
 
   get connected() { return this.ws?.readyState === 1; }
@@ -15,17 +18,34 @@ export class Net {
     // A second Create/Join click while still connecting shares the same attempt (no crossed sockets).
     if (this.pending) return this.pending;
     if (location.protocol === 'file:') return Promise.reject(new Error('Online play needs the game server (npm start).'));
+    // a socket from an earlier attempt that never said hello: drop it so it can't fire into this one
+    if (this.ws) { const old = this.ws; this.ws = null; try { old.close(); } catch { /* already closed */ } }
     const p = new Promise((resolve, reject) => {
       const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
       this.ws = ws;
       this.id = null;
+      this.clockOffset = 0;
+      this.bestRtt = Infinity;
+      let settled = false;
       const live = () => this.ws === ws; // messages from a replaced socket are ignored
-      const fail = () => reject(new Error('Could not reach the game server.'));
-      ws.onerror = fail;
+      const fail = (msg = 'Could not reach the game server.') => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(new Error(msg));
+      };
+      // a server that accepts the socket but never says hello must not leave the button hanging
+      const timer = setTimeout(() => {
+        if (settled) return;
+        fail('The game server did not answer.');
+        if (live()) this.ws = null;
+        try { ws.close(); } catch { /* ignore */ }
+      }, CONNECT_TIMEOUT_MS);
+      ws.onerror = () => fail();
       ws.onopen = () => {
-        ws.onerror = null;
-        // Keepalive so hosts with idle timeouts (Cloudflare, proxies) keep the socket open.
-        ws.keepalive = setInterval(() => { if (live()) this.send({ t: 'ping', c: Date.now() }); }, 25000);
+        // Keepalive so hosts with idle timeouts (Cloudflare, proxies) keep the socket open; each pong
+        // also refines the clock offset.
+        ws.keepalive = setInterval(() => { if (live()) this.ping(); }, 25000);
       };
       ws.onmessage = (ev) => {
         if (!live()) return;
@@ -34,19 +54,22 @@ export class Net {
         if (!m || typeof m !== 'object' || typeof m.t !== 'string') return;
         if (m.t === 'hello') {
           this.id = m.id;
-          // server clock offset (ms to add to Date.now() for server time), for the shared startAt
+          // first guess from hello (late by the one-way delay); a few pings below tighten it
           if (Number.isFinite(m.now)) this.clockOffset = m.now - Date.now();
-          resolve();
+          for (const ms of [0, 300, 900]) setTimeout(() => { if (live()) this.ping(); }, ms);
+          if (!settled) { settled = true; clearTimeout(timer); resolve(); }
+        } else if (m.t === 'pong') {
+          this.onPong(m);
         }
         for (const fn of this.handlers.get(m.t) || []) { try { fn(m); } catch (e) { console.error(e); } }
       };
       ws.onclose = () => {
         clearInterval(ws.keepalive);
-        fail(); // no-op once resolved
+        fail(); // close before hello: reject (no-op once resolved)
         if (!live()) return;
         this.ws = null;
         this.id = null;
-        for (const fn of this.handlers.get('close') || []) fn();
+        for (const fn of this.handlers.get('close') || []) { try { fn(); } catch (e) { console.error(e); } }
       };
     });
     this.pending = p;
@@ -55,7 +78,19 @@ export class Net {
     return p;
   }
 
-  /** Server time in epoch ms (uses the offset measured at hello). */
+  ping() { this.send({ t: 'ping', c: Date.now() }); }
+
+  /** NTP-style offset: keep the sample with the shortest round trip (least network noise). */
+  onPong(m) {
+    const t = Date.now();
+    if (!Number.isFinite(m.c) || !Number.isFinite(m.now) || m.c > t) return;
+    const rtt = t - m.c;
+    if (rtt > this.bestRtt) return;
+    this.bestRtt = rtt;
+    this.clockOffset = m.now - (m.c + rtt / 2);
+  }
+
+  /** Server time in epoch ms. */
   serverNow() { return Date.now() + (this.clockOffset || 0); }
 
   on(type, fn) {
@@ -70,6 +105,6 @@ export class Net {
     this.ws = null;
     this.id = null;
     this.pending = null;
-    ws?.close();
+    try { ws?.close(); } catch { /* ignore */ }
   }
 }

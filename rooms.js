@@ -41,7 +41,8 @@ import { generateLevel, campaignParams, randomParams, simulate, TOTAL_LEVELS } f
 const COLORS = ['#e8453c', '#2f7fe0', '#2fb36b', '#f2a516'];
 export const MAX_PLAYERS = 4;
 export const PROTOCOL_VERSION = 2;
-// The client counts 3-2-1-GO at 700 ms a step and unlocks on GO (3 × 700 ms after `round`).
+// The client counts 3-2-1-GO at 700 ms a step (main.js NET_STEP_MS) and unlocks on GO at `startAt`
+// (server clock, net.serverNow()). Keep the two in step: 3 × 700 ms.
 export const COUNTDOWN_MS = 2100;
 export const MAX_MESSAGE_CHARS = 2048;
 export const MAX_RELAYED_RUNS = 20; // per player per round

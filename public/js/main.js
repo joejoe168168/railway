@@ -109,7 +109,9 @@ let demoToken = 0;
 const engines = { browser: new Voice(), offline: new OfflineVoice() };
 let voice = engines.browser;
 const net = new Net();
-let online = null; // { code, hostId, players, difficulty, rounds, state, opp: {} }
+// the latest room snapshot: { code, hostId, players, standings, difficulty, rounds, superSec, pick, state,
+// round, level, startAt, last (the last roundOver, between rounds), opp: {id: progress}, resultsKey }
+let online = null;
 
 // ---------------- screens ----------------
 const SCREENS = ['title', 'levels', 'quick', 'local', 'online', 'lobby', 'settings', 'help', 'garage', 'ranks', 'stickers'];
@@ -633,6 +635,40 @@ function countdown(after) {
   tick();
 }
 
+// Online races: the same 3-2-1-GO, but lined up with the server's `startAt` (server clock via
+// net.serverNow()), so every player starts at the same moment. The server sends startAt = now +
+// COUNTDOWN_MS (rooms.js: 2100 ms = 3 steps of NET_STEP_MS) and refuses runs before it.
+const NET_STEP_MS = 700;
+function countdownAt(startAt, after) {
+  const g = game;
+  g.locked = true;
+  g.players.forEach(renderPanel);
+  // local performance.now() time of GO (capped, in case the clock estimate is badly off)
+  const delta = Math.min(startAt - net.serverNow(), 4 * NET_STEP_MS + 1500);
+  const goAt = performance.now() + Math.max(0, delta);
+  // the race clock counts from the shared start (also when joining mid-round), like the server's finish times
+  g.startTime = performance.now() + delta;
+  const steps = ['3', '2', '1', 'GO! 🚂'];
+  let shown = false;
+  const tick = (i) => {
+    if (game !== g) return;
+    const last = i === steps.length - 1;
+    const wait = goAt - (steps.length - 1 - i) * NET_STEP_MS - performance.now();
+    if (wait > 15) { g.countdownTimer = setTimeout(() => tick(i), wait); return; }
+    // steps that are long gone (a slow message, or joining mid-round) are skipped; GO always shows
+    if (last || wait > -NET_STEP_MS / 2) {
+      toast(steps[i], shown ? '' : `Round ${g.round}`, last ? 'good' : '', { life: 0.55 });
+      if (last) sfx.whistle(); else sfx.tick();
+      shown = true;
+    }
+    if (!last) { tick(i + 1); return; }
+    g.locked = false;
+    g.players.forEach(renderPanel);
+    after?.();
+  };
+  tick(0);
+}
+
 // ---------------- actions ----------------
 function action(p, a) {
   if (!game || !p || game.locked || game.roundOver) return;
@@ -713,7 +749,12 @@ function launch(p) {
   sfx.whistle();
   reveal(p);
   renderPanel(p);
-  if (game.mode === 'online') { net.send({ t: 'run', choices: p.choices, round: game.round }); sendProgress(p); }
+  if (game.mode === 'online') {
+    p.netRun = [...p.choices]; // kept for a resend if the server says the run came too early
+    p.netRetries = p.arriveRetries = 0;
+    sendRun(p);
+    sendProgress(p);
+  }
   const g = game;
   const single = g.mode === 'single';
   p.board.run(p.choices, {
@@ -879,7 +920,7 @@ function arrived(p) {
     setTimeout(() => localRoundOver(p), 1600);
   } else if (game.mode === 'online') {
     sendProgress(p);
-    net.send({ t: 'arrived', time, round: game.round });
+    net.send({ t: 'arrived', round: game.round }); // the server times the finish itself
   }
 }
 
@@ -996,40 +1037,166 @@ function localRoundOver(winner) {
 function sendProgress(p) {
   if (!game || game.mode !== 'online') return;
   net.send({ t: 'progress', filled: p.choices.length, total: game.level.gapCount, status: p.state });
+  renderLiveBoard();
+}
+function sendRun(p) {
+  if (!game || game.mode !== 'online' || !p.netRun) return;
+  net.send({ t: 'run', choices: p.netRun, round: game.round });
 }
 
-function renderOpponents() {
+const STATUS_ICON = { build: '🛠️', running: '🚂', crashed: '💥', won: '🏁', done: '⌛', lobby: '⌛' };
+const MEDALS = ['🥇', '🥈', '🥉'];
+// Avatars: the picker comes later; for now an emoji avatar from the server is drawn, otherwise the room colour dot.
+const avatarGlyph = (a) => (typeof a === 'string' && /[^\x20-\x7e]/.test(a) ? a : null);
+function whoHtml(p) {
+  const av = avatarGlyph(p.avatar);
+  return av ? `<span class="av" style="--pc:${p.color}">${esc(av)}</span>` : `<span class="dot" style="--pc:${p.color}"></span>`;
+}
+const sortStandings = (a, b) => b.score - a.score || (a.time ?? Infinity) - (b.time ?? Infinity) || b.filled - a.filled || a.order - b.order;
+
+/** Live leaderboard rows: the server's standings, plus fresher progress messages and your own board. */
+function liveRows() {
+  if (!online) return [];
+  const gaps = game?.level?.gapCount || 0;
+  const base = online.standings?.length ? online.standings
+    : online.players.map((p) => ({ ...p, status: 'build', filled: 0, total: gaps, time: null }));
+  const me = game?.mode === 'online' ? game.players[0] : null;
+  const settled = (s) => s === 'won' || s === 'done';
+  const rows = base.map((r, order) => {
+    const row = { ...r, order, filled: r.filled || 0, total: r.total || gaps };
+    const o = online.opp[r.id];
+    if (me && r.id === net.id) {
+      row.filled = me.choices.length;
+      row.total = gaps;
+      if (!settled(row.status)) row.status = me.state;
+    } else if (o) {
+      row.filled = o.filled ?? row.filled;
+      row.total = o.total || row.total;
+      if (o.status && !settled(row.status)) row.status = o.status;
+    }
+    return row;
+  });
+  rows.sort(sortStandings);
+  let rank = 0, prev = null;
+  rows.forEach((r, i) => { if (!prev || r.score !== prev.score) rank = i + 1; r.rank = rank; prev = r; });
+  return rows;
+}
+
+/** The shared scoreboard beside the board: everyone's score and how far they are this round. */
+function renderLiveBoard() {
   const box = $('#opponents');
   if (!online || !game || game.mode !== 'online') { box.hidden = true; return; }
   box.hidden = false;
-  const icon = { build: '🛠️', running: '🚂', crashed: '💥', won: '🏁', done: '⌛' };
-  box.innerHTML = online.players.filter((p) => p.id !== net.id).map((p) => {
-    const o = online.opp[p.id] || {};
-    return `<div class="opp" style="--pc:${p.color}"><span class="nm">${esc(p.name)}</span><span class="pr">${icon[o.status] || '🛠️'} ${o.filled ?? 0}/${o.total ?? game.level.gapCount}</span><span class="sc">★${p.score}</span></div>`;
-  }).join('') || '<div class="opp" style="--pc:#aaa"><span class="nm">Waiting for friends…</span></div>';
+  const rows = liveRows();
+  const head = `<div class="lb-head">🏆 Round ${game.round}/${game.rounds}</div>`;
+  box.innerHTML = head + rows.map((r) => {
+    const total = r.total || 1;
+    const won = r.status === 'won';
+    const pct = won ? 100 : Math.round(Math.min(1, r.filled / total) * 100);
+    const me = r.id === net.id;
+    const pr = won ? `🏁${Number.isFinite(r.time) ? ` ${r.time.toFixed(1)}s` : ''}` : `${STATUS_ICON[r.status] || '🛠️'} ${r.filled}/${total}`;
+    return `<div class="opp${me ? ' me' : ''}${won ? ' won' : ''}" style="--pc:${r.color}"><span class="rk">${r.rank}</span>${whoHtml(r)}<span class="nm">${esc(r.name)}${me ? ' (you)' : ''}</span><span class="sc">★${r.score}</span><span class="bar"><i style="width:${pct}%"></i></span><span class="pr">${pr}</span></div>`;
+  }).join('') + (rows.length < 2 ? '<div class="opp lb-wait" style="--pc:#aaa"><span class="nm">Waiting for friends…</span></div>' : '');
+}
+
+/** Between-round / final standings: rank, this round's result, score (+1 for the round winner). */
+function standingsTable(rows, m) {
+  return `<table class="score-table stand-table">${rows.map((r) => {
+    const won = r.id === m.winnerId;
+    const res = won ? `🏁 ${Number.isFinite(r.time) ? r.time.toFixed(1) + 's' : ''}` : r.total ? `${STATUS_ICON[r.status] || '⌛'} ${r.filled || 0}/${r.total}` : '';
+    const rank = m.final ? (MEDALS[r.rank - 1] || r.rank) : r.rank;
+    return `<tr class="${r.id === net.id ? 'me' : ''}${won ? ' won' : ''}"><td class="rk">${rank}</td><td class="who">${whoHtml(r)}${esc(r.name)}${r.id === net.id ? ' <small>(you)</small>' : ''}</td><td class="rt">${res}</td><td>★ ${r.score}${won ? ' <b class="plus">+1</b>' : ''}</td></tr>`;
+  }).join('')}</table>`;
+}
+
+/**
+ * The results window between rounds and at the end. Drawn from the latest room state (online.last,
+ * hostId, state), so when the host leaves mid-results the new host gets the Next / Play again buttons.
+ */
+function renderResults() {
+  if (!online?.last || (online.state !== 'roundOver' && online.state !== 'over')) return;
+  const m = online.last;
+  const host = online.hostId === net.id;
+  const key = `${m.round}|${online.state}|${online.hostId}|${online.players.map((p) => p.id).join(',')}`;
+  if (key === online.resultsKey && modalOpen()) return;
+  const first = online.cheered !== m.round;
+  online.cheered = m.round;
+  online.resultsKey = key;
+  const src = online.standings?.length ? online.standings : m.standings || m.players.map((p) => ({ ...p, time: null }));
+  const rows = src.map((r, order) => ({ ...r, order, filled: r.filled || 0, time: r.time ?? null })).sort(sortStandings);
+  let rank = 0, prev = null;
+  rows.forEach((r, i) => { if (!prev || r.score !== prev.score) rank = i + 1; r.rank = rank; prev = r; });
+  const where = m.level ? `Level ${m.level}` : DIFFICULTY[m.difficulty]?.label || '';
+  const leave = { label: 'Leave', cls: 'c-red', onClick: leaveOnline };
+  const table = standingsTable(rows, m);
+  if (!m.final) {
+    const youWon = m.winnerId === net.id;
+    const time = Number.isFinite(m.time) ? ` · ${m.time.toFixed(1)}s` : '';
+    const body = `<h2>${youWon ? '🏆 You win the round!' : `🏁 ${esc(m.winnerName)} wins the round!`}</h2><p class="muted">Round ${m.round} of ${m.rounds}${where ? ` · ${esc(where)}` : ''}${time}</p>${table}`;
+    if (host) showModal(body, [{ label: 'Next round ▶', onClick: () => hostSend('next') }, leave], { auto: { ms: 7000 } });
+    else showModal(body + '<p class="muted center">Waiting for the host to start the next round…</p>', [leave]);
+  } else {
+    const best = rows[0]?.score ?? 0;
+    const champs = rows.filter((r) => r.score === best);
+    const body = `<h2>👑 ${champs.map((r) => esc(r.name)).join(' & ')} ${champs.length > 1 ? 'tie!' : 'wins!'}</h2><p class="muted">Game over · ${m.rounds} rounds</p>${table}`;
+    if (host) showModal(body, [{ label: '↺ Play again', onClick: () => hostSend('start') }, { label: '🏠 Lobby', cls: 'c-blue', onClick: () => hostSend('lobby') }, leave]);
+    else showModal(body + '<p class="muted center">Waiting for the host: play again or back to the lobby…</p>', [leave]);
+    if (first) sfx.win();
+  }
+}
+
+/** Host buttons on the results window. If the server ignores it (the host changed meanwhile), the results come back. */
+function hostSend(t) {
+  hideModal();
+  if (!online) return;
+  net.send({ t });
+  online.resultsKey = null;
+  const round = online.last?.round;
+  setTimeout(() => { if (online?.last?.round === round && (online.state === 'roundOver' || online.state === 'over')) renderResults(); }, 2500);
+}
+
+const pickOf = (o) => (o?.pick?.type === 'level' && Number.isInteger(o.pick.level) ? o.pick : { type: 'random' });
+function pickNote(pick, o) {
+  if (pick.type === 'level') {
+    let name = '';
+    try { name = campaignParams(pick.level).name; } catch { /* unknown level */ }
+    return `Everyone plays Adventure Level ${pick.level}${name ? ` · ${name}` : ''}${o.rounds > 1 ? ', then the next level each round' : ''}.`;
+  }
+  return `Everyone gets the same new ${DIFFICULTY[o.difficulty]?.label || ''} puzzle each round.`;
 }
 
 function renderLobby() {
   if (!online) return;
-  $('#lobby-code').textContent = online.code;
-  const link = `${location.origin}${location.pathname}?room=${online.code}`;
-  $('#lobby-link').textContent = link;
-  $('#lobby-players').innerHTML = online.players.map((p) => `<li style="--pc:${p.color}"><span class="dot"></span>${esc(p.name)}${p.id === net.id ? ' (you)' : ''}${p.id === online.hostId ? '<span class="host">👑 host</span>' : ''}</li>`).join('');
+  $('#lobby-code').textContent = $('#lobby-code2').textContent = online.code;
+  $('#lobby-link').textContent = `${location.origin}${location.pathname}?room=${online.code}`;
+  $('#lobby-share').hidden = !navigator.share;
+  $('#lobby-count').textContent = `Players ${online.players.length}/${online.maxPlayers || 4}`;
+  $('#lobby-players').innerHTML = online.players.map((p) => `<li style="--pc:${p.color}">${whoHtml(p)}${esc(p.name)}${p.id === net.id ? ' (you)' : ''}${p.id === online.hostId ? '<span class="host">👑 host</span>' : ''}</li>`).join('');
   const host = online.hostId === net.id;
+  const pick = pickOf(online);
+  $('#lobby-pick').value = pick.type;
+  $('#lobby-level-wrap').hidden = pick.type !== 'level';
+  $('#lobby-diff-wrap').hidden = pick.type === 'level'; // a level brings its own difficulty
+  if (pick.type === 'level' && document.activeElement !== $('#lobby-level')) $('#lobby-level').value = String(pick.level);
+  $('#lobby-pick-note').textContent = pickNote(pick, online);
   $('#lobby-diff').value = online.difficulty;
   $('#lobby-rounds').value = String(online.rounds);
   $('#lobby-super').value = String(online.superSec || 0);
-  $('#lobby-diff').disabled = $('#lobby-rounds').disabled = $('#lobby-super').disabled = !host;
+  for (const id of ['#lobby-pick', '#lobby-level', '#lobby-diff', '#lobby-rounds', '#lobby-super']) $(id).disabled = !host;
   $('#lobby-start').hidden = !host;
   $('#lobby-wait').hidden = host;
   $('#lobby-start').textContent = online.players.length < 2 ? '🚂 Start (solo practice)' : `🚂 Start game (${online.players.length} players)`;
 }
 
+let connecting = false;
 async function onlineConnect() {
+  if (connecting) return null; // Create/Join already in progress: one room request at a time
   const name = ($('#online-name').value.trim() || 'Engineer').slice(0, 16);
   save.name = name;
   persist();
   $('#online-status').textContent = 'Connecting…';
+  connecting = true;
+  $('#online-create').disabled = $('#online-join').disabled = true;
   try {
     await net.connect();
     $('#online-status').textContent = '';
@@ -1037,6 +1204,9 @@ async function onlineConnect() {
   } catch (e) {
     $('#online-status').textContent = '⚠️ ' + e.message + ' Start it with “npm start”.';
     return null;
+  } finally {
+    connecting = false;
+    $('#online-create').disabled = $('#online-join').disabled = false;
   }
 }
 
@@ -1048,7 +1218,7 @@ $('#online-create').addEventListener('click', async () => {
 $('#online-join').addEventListener('click', async () => {
   sfx.click();
   const code = $('#online-code').value.trim().toUpperCase();
-  if (code.length !== 4) { $('#online-status').textContent = 'Type the 4-letter room code.'; return; }
+  if (!/^[A-Z]{4}$/.test(code)) { $('#online-status').textContent = 'Type the 4-letter room code.'; return; }
   const name = await onlineConnect();
   if (name) net.send({ t: 'join', code, name });
 });
@@ -1058,8 +1228,33 @@ $('#lobby-copy').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText($('#lobby-link').textContent); toast('Link copied! 📋', 'Send it to your friends', 'good'); }
   catch { toast('Copy failed', 'Select the link and copy it', 'bad'); }
 });
-const sendRoomSettings = () => net.send({ t: 'settings', difficulty: $('#lobby-diff').value, rounds: Number($('#lobby-rounds').value), superSec: Number($('#lobby-super').value) });
-for (const id of ['#lobby-diff', '#lobby-rounds', '#lobby-super']) $(id).addEventListener('change', sendRoomSettings);
+$('#lobby-share').addEventListener('click', () => {
+  if (!online || !navigator.share) return;
+  navigator.share({ title: 'Rail Quest', text: `Race me in Rail Quest! Room code ${online.code}`, url: $('#lobby-link').textContent }).catch(() => {});
+});
+// first Adventure level without stars: a sensible start when the host switches to "Adventure level"
+function nextAdventureLevel() {
+  let n = 1;
+  while (n < TOTAL_LEVELS && save.stars[n]) n++;
+  return n;
+}
+function sendRoomSettings() {
+  if (!online || online.hostId !== net.id) return;
+  let pick = { type: 'random' };
+  if ($('#lobby-pick').value === 'level') {
+    const n = Math.round(Number($('#lobby-level').value));
+    const level = Number.isFinite(n) && n >= 1 ? Math.min(TOTAL_LEVELS, n) : 1;
+    $('#lobby-level').value = String(level);
+    pick = { type: 'level', level };
+  }
+  net.send({ t: 'settings', difficulty: $('#lobby-diff').value, rounds: Number($('#lobby-rounds').value), superSec: Number($('#lobby-super').value), pick });
+}
+$('#lobby-pick').addEventListener('change', () => {
+  if ($('#lobby-pick').value === 'level' && pickOf(online).type !== 'level') $('#lobby-level').value = String(nextAdventureLevel());
+  sendRoomSettings();
+});
+for (const id of ['#lobby-diff', '#lobby-rounds', '#lobby-super', '#lobby-level']) $(id).addEventListener('change', sendRoomSettings);
+$('#lobby-level').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#lobby-level').blur(); });
 $('#lobby-start').addEventListener('click', () => { sfx.click(); net.send({ t: 'start' }); });
 
 function leaveOnline() {
@@ -1070,20 +1265,42 @@ function leaveOnline() {
 }
 
 net.on('room', (m) => {
-  const prevState = online?.state;
-  online = { ...(online || { opp: {} }), code: m.code, hostId: m.hostId, players: m.players, difficulty: m.difficulty, rounds: m.rounds, superSec: m.superSec, state: m.state, round: m.round };
+  const prev = online;
+  const results = m.state === 'roundOver' || m.state === 'over';
+  online = {
+    opp: {}, resultsKey: null, ...(prev || {}),
+    code: m.code, hostId: m.hostId, players: m.players, standings: Array.isArray(m.standings) ? m.standings : null,
+    difficulty: m.difficulty, rounds: m.rounds, superSec: m.superSec, pick: m.pick, state: m.state, round: m.round,
+    level: m.level ?? null, startAt: m.startAt ?? null, maxPlayers: m.maxPlayers || 4,
+    // the last round result rides along with the snapshot between rounds (and after a host handoff)
+    last: results ? (m.last || prev?.last || null) : null,
+  };
+  if (prev && prev.hostId !== m.hostId && m.hostId === net.id) toast('👑 You are the host now', results ? 'You choose when to carry on' : '', 'good', { life: 2.4 });
   if (m.state === 'lobby') {
-    if (game?.mode === 'online' || prevState !== 'lobby' || $('#scr-lobby').hidden) {
+    online.resultsKey = null;
+    if (game?.mode === 'online' || prev?.state !== 'lobby' || $('#scr-lobby').hidden) {
       if (game) { endGame(); hideModal(); startDemo(); }
+      else if (prev && prev.state !== 'lobby') hideModal(); // results window from a finished game
       show('lobby');
     }
     renderLobby();
+  } else if (results) {
+    // joined between rounds (no board yet), or the results are already up: (re)draw them from this snapshot
+    if (!game) hideScreens();
+    if (!game || game.mode !== 'online' || online.resultsKey !== null) renderResults();
   }
-  renderOpponents();
+  renderLiveBoard();
 });
 net.on('error', (m) => { $('#online-status').textContent = '⚠️ ' + m.msg; toast('Oops', m.msg, 'bad'); });
 net.on('left', (m) => { if (online) { delete online.opp[m.id]; toast(`${m.name} left`, '', '', { life: 1.4 }); } });
-net.on('progress', (m) => { if (!online) return; online.opp[m.id] = m; renderOpponents(); });
+net.on('progress', (m) => { if (!online) return; online.opp[m.id] = m; renderLiveBoard(); });
+net.on('standings', (m) => {
+  if (!online || !Array.isArray(m.standings)) return;
+  if (game?.mode === 'online' && m.round !== game.round) return;
+  online.standings = m.standings;
+  online.opp = {}; // the server's rows already include every progress message sent before them
+  renderLiveBoard();
+});
 net.on('run', (m) => {
   if (!game || game.mode !== 'online' || m.round !== game.round) return;
   const who = online.players.find((p) => p.id === m.id);
@@ -1091,50 +1308,85 @@ net.on('run', (m) => {
 });
 net.on('round', (m) => {
   if (!online) return;
-  online.opp = {};
-  online.players = m.players;
+  Object.assign(online, {
+    opp: {}, players: m.players, standings: Array.isArray(m.standings) ? m.standings : null, state: 'playing',
+    round: m.round, rounds: m.rounds, level: m.level ?? null, startAt: m.startAt ?? null, last: null, resultsKey: null,
+  });
+  if (m.pick) online.pick = m.pick;
   // the server picks the round: an Adventure level (m.level) or a random puzzle (difficulty + seed)
-  const level = generateLevel(m.level ? campaignParams(m.level) : randomParams(m.difficulty, m.seed));
+  const params = m.level ? campaignParams(m.level) : randomParams(m.difficulty, m.seed);
+  const level = generateLevel(params);
   const meInfo = m.players.find((p) => p.id === net.id) || { name: save.name, color: PLAYER_COLORS[0], score: 0 };
   // your pattern on your room colour (gold would hide the colour, so it shows as plain here)
   const skin = { color: meInfo.color, pattern: save.skin.pattern === 'gold' ? 'plain' : save.skin.pattern };
   const me = makePlayer(0, meInfo.name + ' (you)', meInfo.color, 'net', { score: meInfo.score, id: net.id, skin });
-  beginMatch({ mode: 'online', level, players: [me], title: '🌐 Race', roundLabel: `Round ${m.round}/${m.rounds}`, difficulty: m.difficulty, superSec: m.superSec || 0 });
+  const title = m.level ? `🌐 Level ${m.level} · ${params.name}` : '🌐 Race';
+  beginMatch({ mode: 'online', level, players: [me], title, roundLabel: `Round ${m.round}/${m.rounds}`, difficulty: m.difficulty, superSec: m.superSec || 0 });
   game.round = m.round;
   game.rounds = m.rounds;
-  renderOpponents();
-  countdown(() => { sendProgress(me); peekAll(); });
+  renderLiveBoard();
+  const go = () => { sendProgress(me); peekAll(); };
+  if (Number.isFinite(m.startAt)) countdownAt(m.startAt, go);
+  else countdown(go); // an older server without a shared start time
 });
 net.on('roundOver', (m) => {
   if (!online) return;
-  online.players = m.players;
-  if (!game || game.mode !== 'online') return;
-  game.roundOver = true;
-  const me = game.players[0];
-  const mine = m.players.find((p) => p.id === net.id);
-  if (mine) me.score = mine.score;
-  for (const p of game.players) { clearTimeout(p.autoTimer); if (p.state === 'build') p.state = 'done'; renderPanel(p); }
-  renderOpponents();
+  Object.assign(online, { players: m.players, state: m.final ? 'over' : 'roundOver', last: m, resultsKey: null, opp: {} });
+  if (Array.isArray(m.standings)) online.standings = m.standings;
   const youWon = m.winnerId === net.id;
-  if (youWon) { sfx.roundWin(); noteEvent('race'); }
-  const host = online.hostId === net.id;
-  setTimeout(() => {
-    if (!game || game.mode !== 'online') return;
-    const title = youWon ? '🏆 You win the round!' : `🏁 ${esc(m.winnerName)} wins!`;
-    const table = scoreTable(m.players, m.winnerId);
-    if (!m.final) {
-      const body = `<h2>${title}</h2><p>Round ${m.round} of ${m.rounds} · ${m.time.toFixed(1)}s</p>${table}`;
-      if (host) showModal(body, [{ label: 'Next round ▶', onClick: () => { hideModal(); net.send({ t: 'next' }); } }, { label: 'Leave', cls: 'c-red', onClick: leaveOnline }], { auto: { ms: 7000 } });
-      else showModal(body + '<p>Next round starting soon…</p>', [{ label: 'Leave', cls: 'c-red', onClick: leaveOnline }]);
-    } else {
-      const best = Math.max(...m.players.map((p) => p.score));
-      const champs = m.players.filter((p) => p.score === best);
-      const body = `<h2>👑 ${champs.map((p) => esc(p.name)).join(' & ')} ${champs.length > 1 ? 'tie!' : 'wins!'}</h2><p>Game over</p>${table}`;
-      if (host) showModal(body, [{ label: '↺ Play again', onClick: () => { hideModal(); net.send({ t: 'start' }); } }, { label: '🏠 Lobby', cls: 'c-blue', onClick: () => net.send({ t: 'lobby' }) }, { label: 'Leave', cls: 'c-red', onClick: leaveOnline }]);
-      else showModal(body + '<p>Waiting for the host…</p>', [{ label: 'Leave', cls: 'c-red', onClick: leaveOnline }]);
-      sfx.win();
+  if (game?.mode === 'online') {
+    game.roundOver = true;
+    const me = game.players[0];
+    const mine = m.players.find((p) => p.id === net.id);
+    if (mine) me.score = mine.score;
+    for (const p of game.players) { clearTimeout(p.autoTimer); if (p.state === 'build') p.state = 'done'; renderPanel(p); }
+    if (youWon) { sfx.roundWin(); noteEvent('race'); }
+    else toast(`🏁 ${m.winnerName} got there first`, Number.isFinite(m.time) ? `${m.time.toFixed(1)}s` : '', '', { life: 1.2 });
+  }
+  renderLiveBoard();
+  // a short pause so the winning train is seen arriving, then the standings
+  const round = m.round;
+  setTimeout(() => { if (online?.last?.round === round) renderResults(); }, game?.mode === 'online' ? (youWon ? 1600 : 1100) : 0);
+});
+// The server did not accept a run or a finish (rooms.js `rejected`): retry where waiting fixes it, otherwise say so.
+const REJECT_TEXT = {
+  'no-run': 'The server never got your train. Try again!',
+  'run-does-not-reach': 'That track does not reach the station. Try again!',
+  'bad-choices': 'Something went wrong sending your track. Try again!',
+  'too-early': 'Your train left before GO. Try again!',
+};
+net.on('rejected', (m) => {
+  if (!online || !game || game.mode !== 'online' || game.roundOver) return;
+  const g = game;
+  const me = g.players[0];
+  if (m.reason === 'not-playing' || m.reason === 'wrong-round') return; // the round just ended or changed
+  if (m.what === 'run') {
+    // a clock a little ahead of the server's: send the same run again just after the shared start
+    if (m.reason === 'too-early' && me.netRun && ++me.netRetries <= 3) {
+      setTimeout(() => { if (game === g && !g.roundOver && (me.state === 'running' || me.state === 'won')) sendRun(me); }, 250);
+      return;
     }
-  }, youWon ? 1600 : 900);
+    if (me.state === 'running') toast('⚠️ Run not counted', REJECT_TEXT[m.reason] || 'Try again!', 'bad', { life: 2.4 });
+    return;
+  }
+  if (m.what !== 'arrived' || me.state !== 'won') return;
+  if (m.reason === 'too-fast' && ++me.arriveRetries <= 4) {
+    // the server wants the train to have had time to drive the route: tell it again a moment later
+    setTimeout(() => { if (game === g && !g.roundOver && me.state === 'won') net.send({ t: 'arrived', round: g.round }); }, 600);
+    return;
+  }
+  if (m.reason === 'too-early' && ++me.arriveRetries <= 4) {
+    setTimeout(() => { if (game === g && !g.roundOver && me.state === 'won') net.send({ t: 'arrived', round: g.round }); }, 300);
+    return;
+  }
+  // the finish did not count: back to building instead of waiting forever on a "won" board
+  toast('⚠️ Finish not counted', REJECT_TEXT[m.reason] || 'Try that track again!', 'bad', { life: 2.6 });
+  me.board.stopPlayerRun();
+  me.choices = [];
+  me.state = 'build';
+  me.netRun = null;
+  applyChoices(me);
+  peek(me);
 });
 net.on('close', () => {
   if (online) {
@@ -2165,7 +2417,7 @@ window.__rq = {
     return [v.rect.x + ((p.x + 1) / 2) * v.rect.w, v.rect.y + ((1 - p.y) / 2) * v.rect.h];
   },
   startLocal(n = 2) { localCfg.n = n; startLocalRound(); },
-  set timeScale(k) { timeScale = k; }, quality, get renderInfo() { return { ...renderer.info.render, dpr: renderer.getPixelRatio() }; }, get game() { return game; }, get views() { return views; }, action, startSingle, startRush, get voice() { return voice; }, engines, save, persist, show };
+  set timeScale(k) { timeScale = k; }, quality, get renderInfo() { return { ...renderer.info.render, dpr: renderer.getPixelRatio() }; }, get game() { return game; }, get views() { return views; }, action, startSingle, startRush, get voice() { return voice; }, engines, save, persist, show, net, get online() { return online; } };
 
 // No pinch-zoom or double-tap zoom on phones (iOS ignores user-scalable=no).
 for (const ev of ['gesturestart', 'gesturechange']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
