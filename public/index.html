@@ -191,6 +191,9 @@
     <div class="card">
       <div class="card-head"><button class="back" data-go="title">←</button><h2>Online</h2></div>
       <label class="field">Your name <input id="online-name" maxlength="16" placeholder="Engineer"></label>
+      <div class="field avatar-field"><span>Your avatar <b class="avatar-now" id="online-avatar-now"></b></span>
+        <div class="avatar-pick" id="online-avatars" role="radiogroup" aria-label="Pick your avatar"></div>
+      </div>
       <button class="big-btn c-purple start" id="online-create">✨ Create a room</button>
       <div class="or">or join a friend</div>
       <div class="join-row">
@@ -212,6 +215,8 @@
       </div>
       <h3 class="lobby-count" id="lobby-count">Players</h3>
       <ul class="lobby-players" id="lobby-players"></ul>
+      <button class="pill lobby-avatar-btn" id="lobby-avatar-btn" aria-expanded="false">🎭 Change avatar</button>
+      <div class="avatar-pick" id="lobby-avatars" role="radiogroup" aria-label="Pick your avatar" hidden></div>
       <div class="form-row" id="lobby-pick-row">
         <label>Track
           <select id="lobby-pick">

@@ -41,7 +41,39 @@ export const ENGINES = [
 ];
 const levelsDone = (s, first) => { let n = 0; for (let l = first; l < first + 10; l++) if (s.stars[l]) n++; return n; }; // levels finished in the world starting at `first`
 const toyTownDone = (s) => levelsDone(s, 121);
-export const hasEngine = (s, id) => (s.owned.engines || []).includes(id) || !!ENGINES.find((e) => e.id === id)?.check?.(s) || id === 'steam';
+// Avatars for online rooms. The id goes over the wire (rooms.js accepts short ids); every client maps it back here.
+// Animals are free; the engine avatars reuse the Garage engines and unlock with them.
+export const AVATARS = [
+  { id: 'fox', icon: '🦊', name: 'Fox' },
+  { id: 'panda', icon: '🐼', name: 'Panda' },
+  { id: 'cat', icon: '🐱', name: 'Cat' },
+  { id: 'dog', icon: '🐶', name: 'Puppy' },
+  { id: 'bunny', icon: '🐰', name: 'Bunny' },
+  { id: 'frog', icon: '🐸', name: 'Frog' },
+  { id: 'owl', icon: '🦉', name: 'Owl' },
+  { id: 'penguin', icon: '🐧', name: 'Penguin' },
+  { id: 'tiger', icon: '🐯', name: 'Tiger' },
+  { id: 'koala', icon: '🐨', name: 'Koala' },
+  { id: 'unicorn', icon: '🦄', name: 'Unicorn' },
+  { id: 'octopus', icon: '🐙', name: 'Octopus' },
+];
+// the Garage engines come first (the steam engine is everyone's default); the others unlock with the engine
+AVATARS.unshift(...ENGINES.map((e) => ({ id: 'engine-' + e.id, icon: e.icon, name: e.name, engine: e.id, how: e.earn || 'Buy it in the Garage' })));
+export const DEFAULT_AVATAR = 'engine-steam';
+const avatarById = (id) => AVATARS.find((a) => a.id === id);
+/** The picture for an avatar value: a known id, or a short emoji from another client; null → draw the colour dot. */
+export function avatarIcon(v) {
+  if (typeof v !== 'string' || !v) return null;
+  const a = avatarById(v);
+  if (a) return a.icon;
+  return /^[\x20-\x7e]*$/.test(v) || v.length > 16 ? null : v; // unknown ascii ids (a newer client) fall back to the dot
+}
+export const avatarName = (v) => avatarById(v)?.name || 'Avatar';
+export const hasAvatar = (s, id) => { const a = avatarById(id); return !!a && (!a.engine || hasEngine(s, a.engine)); };
+/** Your avatar id: the saved one if you still have it, else the default steam engine. */
+export const avatarOf = (s) => (hasAvatar(s, s.avatar) ? s.avatar : DEFAULT_AVATAR);
+
+export const hasEngine = (s, id) =>(s.owned.engines || []).includes(id) || !!ENGINES.find((e) => e.id === id)?.check?.(s) || id === 'steam';
 
 // Add-ons only work in single-player games, so races stay fair.
 export const ADDONS = [
@@ -120,6 +152,7 @@ export function upgradeSave(s, d) {
   s.daily = { last: '', streak: 0, best: 0, done: {}, ...(d.daily || {}) };
   s.best = d.best || {}; // level number -> best time in seconds
   // Leaderboard id: the server only accepts /^[a-z0-9]{8,32}$/, so replace a missing or bad one.
+  s.avatar = typeof d.avatar === 'string' && avatarById(d.avatar) ? d.avatar : DEFAULT_AVATAR; // online avatar id
   s.player = typeof d.player === 'string' && /^[a-z0-9]{8,32}$/.test(d.player) ? d.player : newPlayerId();
   return s;
 }

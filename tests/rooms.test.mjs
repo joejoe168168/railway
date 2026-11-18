@@ -1,9 +1,10 @@
 // Focused unit tests for the online room protocol and the score API (no browser, no server).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRooms, COUNTDOWN_MS } from '../rooms.js';
+import { createRooms, cleanAvatar, COUNTDOWN_MS } from '../rooms.js';
 import { createScores } from '../scores.js';
 import { generateLevel, campaignParams, randomParams } from '../public/js/level.js';
+import { AVATARS, DEFAULT_AVATAR, avatarIcon, avatarOf, hasAvatar, upgradeSave } from '../public/js/progress.js';
 
 function harness(opts = {}) {
   let t = 1_000_000;
@@ -178,4 +179,37 @@ test('score API: Adventure levels up to 140, 4xx for bad boards and player ids',
   assert.equal((await s.handle('GET', '/api/top', q({ board: 'game', player: 'BAD!' }), null))[0], 400);
   assert.equal((await s.handle('POST', '/api/score', null, { board: 'L5', player: 'short', time: 5, stars: 1 }))[0], 400);
   assert.equal((await s.handle('POST', '/api/top', null, {}))[0], 405);
+});
+
+test('avatars: presets pass the server filter, persist in the save, and update mid-lobby via profile', () => {
+  // every preset id survives rooms.js cleanAvatar, ids are unique, and each maps back to its picture
+  assert.equal(new Set(AVATARS.map((a) => a.id)).size, AVATARS.length);
+  for (const a of AVATARS) { assert.equal(cleanAvatar(a.id), a.id); assert.equal(avatarIcon(a.id), a.icon); }
+  assert.equal(avatarIcon(null), null);
+  assert.equal(avatarIcon('some-new-id'), null); // unknown id from a newer client → colour dot
+  assert.equal(avatarIcon('🦊'), '🦊'); // emoji from another client is drawn as-is
+
+  // save: default, kept when valid, replaced when junk; locked engine avatars fall back to the default
+  const fresh = upgradeSave({ stars: {} }, {});
+  assert.equal(fresh.avatar, DEFAULT_AVATAR);
+  assert.ok(hasAvatar(fresh, DEFAULT_AVATAR));
+  assert.equal(upgradeSave({ stars: {} }, { avatar: 'owl' }).avatar, 'owl');
+  assert.equal(upgradeSave({ stars: {} }, { avatar: '<b>' }).avatar, DEFAULT_AVATAR);
+  const locked = upgradeSave({ stars: {} }, { avatar: 'engine-bullet' });
+  assert.equal(hasAvatar(locked, 'engine-bullet'), false);
+  assert.equal(avatarOf(locked), DEFAULT_AVATAR);
+
+  // protocol: avatar on create/join, profile changes broadcast, a client without avatar stays null
+  const { mk } = harness();
+  const a = mk(), b = mk(), c = mk();
+  a.say({ t: 'create', name: 'Ann', avatar: 'engine-steam' });
+  const code = a.last('room').code;
+  b.say({ t: 'join', code, name: 'Bob', avatar: 'panda' });
+  c.say({ t: 'join', code, name: 'Old' }); // an older client sends no avatar
+  assert.deepEqual(a.last('room').players.map((p) => p.avatar), ['engine-steam', 'panda', null]);
+  b.say({ t: 'profile', avatar: 'unicorn' });
+  for (const x of [a, b, c]) assert.deepEqual(x.last('room').players.map((p) => p.avatar), ['engine-steam', 'unicorn', null]);
+  assert.equal(a.last('room').players[1].name, 'Bob'); // profile without a name keeps the name
+  a.say({ t: 'start' });
+  assert.deepEqual(c.last('round').standings.map((r) => r.avatar).sort(), ['engine-steam', 'unicorn', null].sort());
 });

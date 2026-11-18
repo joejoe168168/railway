@@ -10,7 +10,8 @@ import { OfflineVoice, prepareOfflineModel, preloadOfflineModel, connectionIsChe
 import { Net } from './net.js';
 import { makeTrain, patternTexture, trackGeoms, M } from './models.js';
 import { PAINTS, PATTERN_SHOP, ENGINES, hasEngine, ADDONS, CHECKIN_REWARDS, REPAIR_PRICE, upgradeSave, maxCondition, turboSpeed, skinOf, hasPattern, parTimes, starsFor, checkIn, checkInDue, dailyChallenge, totalStars, today,
-  GADGETS, GADGET_PACK, todaysTrip, skillUpdate, TRIP_BONUS, MISSION_COINS, MISSION_BONUS, todaysMissions, missionEvent, swapMission, STICKERS, STICKER_GROUPS, STICKER_COINS, stickerEvent } from './progress.js';
+  GADGETS, GADGET_PACK, todaysTrip, skillUpdate, TRIP_BONUS, MISSION_COINS, MISSION_BONUS, todaysMissions, missionEvent, swapMission, STICKERS, STICKER_GROUPS, STICKER_COINS, stickerEvent,
+  AVATARS, avatarIcon, avatarName, hasAvatar, avatarOf } from './progress.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -126,7 +127,8 @@ function show(name) {
   if (name === 'levels') renderLevels();
   if (name === 'settings') renderSettings();
   if (name === 'local') renderLocalSetup();
-  if (name === 'online') { $('#online-name').value = save.name; $('#online-status').textContent = ''; }
+  if (name === 'online') { $('#online-name').value = save.name; $('#online-status').textContent = ''; renderAvatarPicker($('#online-avatars')); renderAvatarNow(); }
+  if (name === 'lobby') { $('#lobby-avatars').hidden = true; $('#lobby-avatar-btn').setAttribute('aria-expanded', 'false'); }
 }
 function hideScreens() { for (const s of SCREENS) $('#scr-' + s).hidden = true; }
 
@@ -377,7 +379,7 @@ function buildPanel(p, { solo, compact }) {
   el.style.setProperty('--auto', AUTO_MS + 'ms');
   const keys = KEYSETS[p.keyset]?.label || '';
   el.innerHTML = `
-    <div class="panel-head"><span class="dot"></span><span class="nm">${esc(p.name)}</span><span class="status"></span><span class="score"></span>${solo && game.mode === 'single' ? '<span class="belt"></span>' : ''}</div>
+    <div class="panel-head">${avatarIcon(p.avatar) ? `<span class="av" style="--pc:${p.color}">${esc(avatarIcon(p.avatar))}</span>` : '<span class="dot"></span>'}<span class="nm">${esc(p.name)}</span><span class="status"></span><span class="score"></span>${solo && game.mode === 'single' ? '<span class="belt"></span>' : ''}</div>
     <div class="chips"></div>
     <div class="btns">
       ${solo ? '<button class="pbtn mic" data-a="MIC" title="Voice: tap to turn on/off, or hold while you talk (M)">🎤<small>Talk</small></button>' : ''}
@@ -1046,12 +1048,47 @@ function sendRun(p) {
 
 const STATUS_ICON = { build: '🛠️', running: '🚂', crashed: '💥', won: '🏁', done: '⌛', lobby: '⌛' };
 const MEDALS = ['🥇', '🥈', '🥉'];
-// Avatars: the picker comes later; for now an emoji avatar from the server is drawn, otherwise the room colour dot.
-const avatarGlyph = (a) => (typeof a === 'string' && /[^\x20-\x7e]/.test(a) ? a : null);
+// Avatars: a known id (AVATARS) or a short emoji is drawn in a ring of the room colour; no avatar (an older
+// client) → the plain colour dot.
 function whoHtml(p) {
-  const av = avatarGlyph(p.avatar);
-  return av ? `<span class="av" style="--pc:${p.color}">${esc(av)}</span>` : `<span class="dot" style="--pc:${p.color}"></span>`;
+  const av = avatarIcon(p.avatar);
+  return av ? `<span class="av" style="--pc:${p.color}" title="${esc(avatarName(p.avatar))}">${esc(av)}</span>` : `<span class="dot" style="--pc:${p.color}"></span>`;
 }
+
+/** The avatar picker (Online screen and lobby). Locked engine avatars say how to get them. */
+function renderAvatarPicker(box) {
+  const mine = avatarOf(save);
+  box.innerHTML = AVATARS.map((a) => {
+    const ok = hasAvatar(save, a.id);
+    const tip = ok ? a.name : `${a.name}: ${a.how}`;
+    return `<button type="button" class="avp${a.id === mine ? ' on' : ''}${ok ? '' : ' locked'}" data-av="${a.id}" role="radio" aria-checked="${a.id === mine}" aria-label="${esc(tip)}" title="${esc(tip)}">${a.icon}</button>`;
+  }).join('');
+}
+function renderAvatarNow() {
+  $('#online-avatar-now').textContent = `${avatarIcon(avatarOf(save))} ${avatarName(avatarOf(save))}`;
+}
+function pickAvatar(id) {
+  const a = AVATARS.find((x) => x.id === id);
+  if (!a) return;
+  if (!hasAvatar(save, id)) { sfx.click(); toast(`🔒 ${a.name}`, a.how, '', { life: 1.8 }); return; }
+  sfx.click();
+  save.avatar = id;
+  persist();
+  renderAvatarPicker($('#online-avatars'));
+  renderAvatarPicker($('#lobby-avatars'));
+  renderAvatarNow();
+  if (online) net.send({ t: 'profile', avatar: id }); // the server re-sends the room with your new avatar
+}
+for (const id of ['#online-avatars', '#lobby-avatars']) {
+  $(id).addEventListener('click', (e) => { const b = e.target.closest('[data-av]'); if (b) pickAvatar(b.dataset.av); });
+}
+$('#lobby-avatar-btn').addEventListener('click', () => {
+  sfx.click();
+  const box = $('#lobby-avatars');
+  box.hidden = !box.hidden;
+  $('#lobby-avatar-btn').setAttribute('aria-expanded', String(!box.hidden));
+  if (!box.hidden) renderAvatarPicker(box);
+});
 const sortStandings = (a, b) => b.score - a.score || (a.time ?? Infinity) - (b.time ?? Infinity) || b.filled - a.filled || a.order - b.order;
 
 /** Live leaderboard rows: the server's standings, plus fresher progress messages and your own board. */
@@ -1132,13 +1169,13 @@ function renderResults() {
   if (!m.final) {
     const youWon = m.winnerId === net.id;
     const time = Number.isFinite(m.time) ? ` · ${m.time.toFixed(1)}s` : '';
-    const body = `<h2>${youWon ? '🏆 You win the round!' : `🏁 ${esc(m.winnerName)} wins the round!`}</h2><p class="muted">Round ${m.round} of ${m.rounds}${where ? ` · ${esc(where)}` : ''}${time}</p>${table}`;
+    const body = `<h2>${youWon ? '🏆 You win the round!' : `🏁 ${esc(avatarIcon(m.winnerAvatar) ? avatarIcon(m.winnerAvatar) + ' ' : '')}${esc(m.winnerName)} wins the round!`}</h2><p class="muted">Round ${m.round} of ${m.rounds}${where ? ` · ${esc(where)}` : ''}${time}</p>${table}`;
     if (host) showModal(body, [{ label: 'Next round ▶', onClick: () => hostSend('next') }, leave], { auto: { ms: 7000 } });
     else showModal(body + '<p class="muted center">Waiting for the host to start the next round…</p>', [leave]);
   } else {
     const best = rows[0]?.score ?? 0;
     const champs = rows.filter((r) => r.score === best);
-    const body = `<h2>👑 ${champs.map((r) => esc(r.name)).join(' & ')} ${champs.length > 1 ? 'tie!' : 'wins!'}</h2><p class="muted">Game over · ${m.rounds} rounds</p>${table}`;
+    const body = `<h2>👑 ${champs.map((r) => esc((avatarIcon(r.avatar) ? avatarIcon(r.avatar) + ' ' : '') + r.name)).join(' & ')} ${champs.length > 1 ? 'tie!' : 'wins!'}</h2><p class="muted">Game over · ${m.rounds} rounds</p>${table}`;
     if (host) showModal(body, [{ label: '↺ Play again', onClick: () => hostSend('start') }, { label: '🏠 Lobby', cls: 'c-blue', onClick: () => hostSend('lobby') }, leave]);
     else showModal(body + '<p class="muted center">Waiting for the host: play again or back to the lobby…</p>', [leave]);
     if (first) sfx.win();
@@ -1213,14 +1250,14 @@ async function onlineConnect() {
 $('#online-create').addEventListener('click', async () => {
   sfx.click();
   const name = await onlineConnect();
-  if (name) net.send({ t: 'create', name });
+  if (name) net.send({ t: 'create', name, avatar: avatarOf(save) });
 });
 $('#online-join').addEventListener('click', async () => {
   sfx.click();
   const code = $('#online-code').value.trim().toUpperCase();
   if (!/^[A-Z]{4}$/.test(code)) { $('#online-status').textContent = 'Type the 4-letter room code.'; return; }
   const name = await onlineConnect();
-  if (name) net.send({ t: 'join', code, name });
+  if (name) net.send({ t: 'join', code, name, avatar: avatarOf(save) });
 });
 $('#online-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#online-join').click(); });
 $('#lobby-leave').addEventListener('click', () => leaveOnline());
@@ -1319,7 +1356,7 @@ net.on('round', (m) => {
   const meInfo = m.players.find((p) => p.id === net.id) || { name: save.name, color: PLAYER_COLORS[0], score: 0 };
   // your pattern on your room colour (gold would hide the colour, so it shows as plain here)
   const skin = { color: meInfo.color, pattern: save.skin.pattern === 'gold' ? 'plain' : save.skin.pattern };
-  const me = makePlayer(0, meInfo.name + ' (you)', meInfo.color, 'net', { score: meInfo.score, id: net.id, skin });
+  const me = makePlayer(0, meInfo.name + ' (you)', meInfo.color, 'net', { score: meInfo.score, id: net.id, skin, avatar: meInfo.avatar ?? avatarOf(save) });
   const title = m.level ? `🌐 Level ${m.level} · ${params.name}` : '🌐 Race';
   beginMatch({ mode: 'online', level, players: [me], title, roundLabel: `Round ${m.round}/${m.rounds}`, difficulty: m.difficulty, superSec: m.superSec || 0 });
   game.round = m.round;
@@ -1341,7 +1378,7 @@ net.on('roundOver', (m) => {
     if (mine) me.score = mine.score;
     for (const p of game.players) { clearTimeout(p.autoTimer); if (p.state === 'build') p.state = 'done'; renderPanel(p); }
     if (youWon) { sfx.roundWin(); noteEvent('race'); }
-    else toast(`🏁 ${m.winnerName} got there first`, Number.isFinite(m.time) ? `${m.time.toFixed(1)}s` : '', '', { life: 1.2 });
+    else toast(`🏁 ${avatarIcon(m.winnerAvatar) ? avatarIcon(m.winnerAvatar) + ' ' : ''}${m.winnerName} got there first`, Number.isFinite(m.time) ? `${m.time.toFixed(1)}s` : '', '', { life: 1.2 });
   }
   renderLiveBoard();
   // a short pause so the winning train is seen arriving, then the standings
@@ -2350,8 +2387,13 @@ async function renderRanks() {
     const r = await api(`/api/top?board=${board}&player=${save.player}`);
     if (board !== boardNow()) return; // tab changed meanwhile
     const val = (e) => (board === 'game' ? `★${e.stars} · ${e.levels} lv · ${e.time}s` : board === 'rush' ? `✅ ${e.solved} · ${e.time}s` : `${'★'.repeat(e.stars)} ${e.time}s`);
-    const rows = r.top.map((e, i) => `<tr class="${r.me && r.me.rank === i + 1 ? 'me' : ''}"><td>${['🥇', '🥈', '🥉'][i] || i + 1}</td><td>${esc(e.name)}</td><td>${val(e)}</td></tr>`);
-    if (r.me && r.me.rank > 10) rows.push(`<tr class="me"><td>${r.me.rank}</td><td>${esc(r.me.name)} (you)</td><td>${val(r.me)}</td></tr>`);
+    // the server keeps no avatars, so only your own row shows yours (from this device)
+    const youAv = `<span class="av rank-av" style="--pc:#8a5cf0" title="${esc(avatarName(avatarOf(save)))}">${avatarIcon(avatarOf(save))}</span>`;
+    const rows = r.top.map((e, i) => {
+      const me = r.me && r.me.rank === i + 1;
+      return `<tr class="${me ? 'me' : ''}"><td>${['🥇', '🥈', '🥉'][i] || i + 1}</td><td>${me ? youAv : ''}${esc(e.name)}</td><td>${val(e)}</td></tr>`;
+    });
+    if (r.me && r.me.rank > 10) rows.push(`<tr class="me"><td>${r.me.rank}</td><td>${youAv}${esc(r.me.name)} (you)</td><td>${val(r.me)}</td></tr>`);
     const intro = board === 'game' ? 'Total stars across Adventure, then total time.' : board === 'rush' ? 'Most puzzles solved in a 2-minute Rush, then the quickest.'
       : board.startsWith('D') ? 'Fastest on today’s Daily Challenge.' : 'Fastest on this level (more stars first).';
     list.innerHTML = `<p class="muted">${intro} You: ${mine}</p>` + (rows.length ? `<table class="rank-table">${rows.join('')}</table>` : '<p>No one yet. Be the first! 🚂</p>');
