@@ -5,7 +5,7 @@
 // A recognizer grammar already limits decoding to the command words; it does not
 // shrink the acoustic model (16 MB) or the lexicon graph (22 MB).
 // Same callbacks as Voice in voice.js.
-import { parsePhrase } from './voice.js';
+import { parsePhrase, applyIntents } from './voice.js';
 
 // Bump the query when the part files change. The server ignores it and sends
 // Cache-Control: immutable, so a new name is the only way to refresh the file.
@@ -262,7 +262,7 @@ export class OfflineVoice {
     this.onControl = () => {};
     this.onTranscript = () => {};
     this.onState = () => {};
-    this.applied = 0; // direction commands already applied from the current utterance
+    this.applied = 0; // intents (parsePhrase) already applied from the current utterance
   }
 
   static handles(lang) { return lang.startsWith('en'); }
@@ -330,9 +330,9 @@ export class OfflineVoice {
   _heard(raw, final) {
     const text = (raw || '').replace(/\[unk\]/g, ' ').replace(/\s+/g, ' ').trim();
     if (text) this.onTranscript(text, final);
-    const { dirs, controls } = parsePhrase(text, { final });
-    for (let k = this.applied; k < dirs.length; k++) this.onDirection(dirs[k]);
-    this.applied = final ? 0 : Math.max(this.applied, dirs.length);
-    if (final) for (const c of controls) this.onControl(c);
+    const { intents } = parsePhrase(text, { final });
+    const rec = this.rec;
+    const k = applyIntents(intents, this.applied, final, { onDirection: (c) => this.onDirection(c), onControl: (c) => this.onControl(c), alive: () => this.rec === rec });
+    this.applied = final ? 0 : Math.max(this.applied, k);
   }
 }

@@ -1,12 +1,14 @@
 // Backlog batch D (Codex review of 6d82c3b, client voice / pause items). One section per item:
 //   D1 P2.7  leaving a match stops voice capture; push-to-talk survives pointer loss; obsolete sessions are dropped
 //   D2 P2.11 pause freezes Auto-Go, the boards (simulation) and the clocks of local games; online says it can't
+//   D3 P2.10 "Saved on this device" needs archive + engine; the service-worker wait is bounded
+//   D4 P2.9  multiword phrases are one command; directions and controls keep their spoken order
 // No browser: the voice engines run in Node against scripted SpeechRecognition / Vosk / getUserMedia / Cache
 // stand-ins (voice-rig.mjs), and main.js functions are run from the page source against stubs.
 // Run: node --test --test-concurrency=1 tests/backlog-d.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Voice } from '../public/js/voice.js';
+import { Voice, parsePhrase } from '../public/js/voice.js';
 import { OfflineVoice } from '../public/js/voice-offline.js';
 import * as THREE from 'three';
 import { Board } from '../public/js/world.js';
@@ -18,9 +20,9 @@ import {
 
 /** A Voice wired to record what reaches the game. */
 function recorder(v) {
-  const got = { dirs: [], controls: [], states: [], transcripts: [] };
-  v.onDirection = (c) => got.dirs.push(c);
-  v.onControl = (c) => got.controls.push(c);
+  const got = { dirs: [], controls: [], states: [], transcripts: [], seq: [] };
+  v.onDirection = (c) => { got.dirs.push(c); got.seq.push(c); };
+  v.onControl = (c) => { got.controls.push(c); got.seq.push(c); };
   v.onState = (s) => got.states.push(s);
   v.onTranscript = (t, f) => got.transcripts.push([t, f]);
   return got;
@@ -487,5 +489,99 @@ test('D3 the engine starts from the saved copy when its script cannot be fetched
     assert.ok(model?.KaldiRecognizer, 'the model was created');
     assert.equal(rig.scripts[0], '/vendor/vosk/vosk.js');
     assert.match(String(rig.scripts[1]), /^blob:/, 'then the saved copy');
+  } finally { rig.restore(); }
+});
+
+// ================================================================== D4 P2.9
+
+/** Commands a final phrase gives, in the order the game receives them (directions and controls together). */
+const spoken = (text) => { const { dirs, controls, intents } = parsePhrase(text, { final: true }); return intents ?? [...dirs, ...controls]; };
+
+// Per supported language (VOICE_LANGS): en-US / en-GB share the English words; zh-HK (Cantonese), zh-TW
+// (Mandarin, traditional) and zh-CN (Mandarin, simplified) share the Chinese ones in both scripts.
+const PHRASES = {
+  'en-US / en-GB': [
+    ['straight ahead', ['S']],
+    ['go straight ahead, then turn left', ['S', 'L']],
+    ['straight on, then right', ['S', 'R']],
+    ['go forward', ['S']],
+    ['street ahead', ['S']], // a near-miss of straight, then ahead: still one piece
+    ['straight, straight', ['S', 'S']], // two straights said on purpose stay two
+    ['clear, then left', ['CLEAR', 'L']],
+    ['left, then undo', ['L', 'UNDO']],
+    ['undo, left', ['UNDO', 'L']],
+    ['start over and go straight', ['CLEAR', 'S']],
+    ['go back', ['UNDO']],
+    ['left right go', ['L', 'R', 'GO']],
+    ['go', ['GO']],
+  ],
+  'zh-HK Cantonese': [
+    ['直行 左轉 右轉', ['S', 'L', 'R']],
+    ['向前直行', ['S']],
+    ['直行直行', ['S', 'S']],
+    ['清除 然後 左轉', ['CLEAR', 'L']],
+    ['取消 右轉', ['UNDO', 'R']],
+    ['重新開始', ['CLEAR']],
+    ['左轉 開車', ['L', 'GO']],
+  ],
+  'zh-TW Mandarin (traditional)': [
+    ['一直向前 然後 右轉', ['S', 'R']],
+    ['往前直走', ['S']],
+    ['前進 左轉 出發', ['S', 'L', 'GO']],
+    ['重新開始 再 左轉', ['CLEAR', 'L']],
+  ],
+  'zh-CN Mandarin (simplified)': [
+    ['往前直走 然后 左转', ['S', 'L']],
+    ['前进 右转 开车', ['S', 'R', 'GO']],
+    ['重新开始 左转', ['CLEAR', 'L']],
+    ['撤销 然后 直行', ['UNDO', 'S']],
+  ],
+};
+for (const [lang, cases] of Object.entries(PHRASES)) {
+  test(`D4 parser ${lang}: multiword phrases are one command, and commands keep their spoken order`, () => {
+    for (const [text, want] of cases) assert.deepEqual(spoken(text), want, JSON.stringify(text));
+  });
+}
+
+test('D4 browser voice: "clear, then left" clears first and then places left; "straight ahead" is one piece', async () => {
+  const restore = installBrowserSR();
+  try {
+    const v = new Voice();
+    const got = recorder(v);
+    v.start('en-US');
+    await flush();
+    const rec = FakeSR.all[0];
+    rec.result([['clear', false]]);
+    rec.result([['clear then left', false]]); // the left after a control waits for the final result
+    rec.result([['clear, then left', true]]);
+    assert.deepEqual(got.seq, ['CLEAR', 'L']);
+    rec.result([['clear, then left', true], ['straight ahead', true]], 1);
+    assert.deepEqual(got.seq, ['CLEAR', 'L', 'S'], 'straight ahead: one straight');
+    rec.result([['clear, then left', true], ['straight ahead', true], ['left, then undo', false]], 2);
+    rec.result([['clear, then left', true], ['straight ahead', true], ['left, then undo', true]], 2);
+    assert.deepEqual(got.seq, ['CLEAR', 'L', 'S', 'L', 'UNDO'], 'a direction before a control is placed once, then the control');
+    v.stop();
+  } finally { restore(); }
+});
+
+test('D4 offline voice: the same order and one piece per phrase', async () => {
+  const rig = installOfflineStubs();
+  try {
+    const cache = await rig.caches.open('railquest-voice-v1');
+    await cache.put(ARCHIVE, new Response('model'));
+    await cache.put(ENGINE, new Response('engine'));
+    const { OfflineVoice: Fresh } = await freshOffline();
+    const v = new Fresh();
+    const got = recorder(v);
+    assert.equal(await v.start(), true);
+    const rec = FakeKaldi.all[FakeKaldi.all.length - 1];
+    rec.emit('partialresult', 'clear');
+    rec.emit('partialresult', 'clear left');
+    rec.emit('result', 'clear left');
+    rec.emit('result', 'straight ahead');
+    rec.emit('partialresult', 'left');
+    rec.emit('result', 'left undo');
+    assert.deepEqual(got.seq, ['CLEAR', 'L', 'S', 'L', 'UNDO']);
+    v.stop();
   } finally { rig.restore(); }
 });
