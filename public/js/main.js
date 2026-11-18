@@ -2531,7 +2531,9 @@ function rushSolved(p) {
   const next = RUSH_STEPS[Math.min(rush.solved, RUSH_STEPS.length - 1)];
   const harder = next !== g.difficulty ? `Next: ${DIFFICULTY[next].label}` : '';
   toast(`✅ ${rush.solved} solved!`, harder, 'good', { life: 1.2 });
-  setTimeout(() => { if (game === g) rushPuzzle(rush); }, 700);
+  // a pause in the meantime holds the next puzzle (its beginMatch would close the pause menu and run the clock)
+  const nextPuzzle = () => { if (game !== g) return; if (g.paused) setTimeout(nextPuzzle, 100); else rushPuzzle(rush); };
+  setTimeout(nextPuzzle, 700);
 }
 function rushOver(g) {
   const rush = g.rush;

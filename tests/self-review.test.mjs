@@ -139,3 +139,39 @@ test('self-review: a local race paused during its 3-2-1 countdown waits; GO and 
   assert.ok(!s.game.locked);
   assert.ok(s.players.every((p) => p.peekLeft === 5), 'every player gets the whole look at the map after GO');
 });
+
+test('self-review: a Rush paused just after a solve stays paused; the next puzzle comes after the resume', () => {
+  const t = fakeTimers();
+  const dom = fakeDom();
+  const modal = { open: false, buttons: [] };
+  const p = { idx: 0, choices: [], state: 'won', autoTimer: null, peekLeft: 0, panel: { querySelector: () => fakeEl() } };
+  const rush = { left: 100, solved: 0, lastSolve: 0 };
+  const game = { mode: 'single', rush, players: [p], startTime: t.now(), locked: false, roundOver: false, difficulty: 'easy' };
+  const next = [];
+  const scope = {
+    game, $: dom.$, document: dom.document, esc: (s) => s, performance: { now: t.now }, setTimeout: t.setTimeout, clearTimeout: t.clearTimeout,
+    clearInterval() {}, RUSH_SECONDS: 120, RUSH_STEPS: ['easy', 'easy', 'moderate'], DIFFICULTY: { easy: { label: 'Easy' }, moderate: { label: 'Moderate' } },
+    toast() {}, peek() {}, launch() {},
+    rushPuzzle: (r) => { next.push(t.now()); scope.hideModal(); }, // beginMatch closes any window
+    showModal: (html, buttons) => { modal.open = true; modal.buttons = buttons; },
+    hideModal: () => { modal.open = false; modal.buttons = []; },
+    modalOpen: () => modal.open,
+    startRush() {}, startSingle() {}, leaveOnline() {}, goMenu() {},
+  };
+  const names = ['rushSolved', 'pauseMenu', 'pauseGame', 'resumeGame'];
+  const body = `${names.map((n) => extractFn(mainSrc, n)).join('\n')}
+return { ${names.join(', ')} };`;
+  const keys = Object.keys(scope);
+  const page = new Function(...keys, body)(...keys.map((k) => scope[k]));
+  page.rushSolved(p); // the next puzzle is due in 700 ms
+  t.advance(300);
+  page.pauseMenu();
+  t.advance(20_000);
+  assert.deepEqual(next, [], 'no new puzzle behind the pause menu');
+  assert.ok(modal.open && game.paused, 'the pause menu is still open');
+  const resumedAt = t.now();
+  modal.buttons[0].onClick();
+  t.advance(1000);
+  assert.equal(next.length, 1, 'the next puzzle comes after the resume');
+  assert.ok(next[0] - resumedAt <= 400, 'with no more than the wait it had left');
+});
