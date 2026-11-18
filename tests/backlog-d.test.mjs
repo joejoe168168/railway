@@ -1,5 +1,6 @@
 // Backlog batch D (Codex review of 6d82c3b, client voice / pause items). One section per item:
 //   D1 P2.7  leaving a match stops voice capture; push-to-talk survives pointer loss; obsolete sessions are dropped
+//   D2 P2.11 pause freezes Auto-Go, the boards (simulation) and the clocks of local games; online says it can't
 // No browser: the voice engines run in Node against scripted SpeechRecognition / Vosk / getUserMedia / Cache
 // stand-ins (voice-rig.mjs), and main.js functions are run from the page source against stubs.
 // Run: node --test --test-concurrency=1 tests/backlog-d.test.mjs
@@ -7,8 +8,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Voice } from '../public/js/voice.js';
 import { OfflineVoice } from '../public/js/voice-offline.js';
+import * as THREE from 'three';
+import { Board } from '../public/js/world.js';
+import { generateLevel, randomParams } from '../public/js/level.js';
 import {
-  mainSrc, extractFn, loadMain, fakeDom, fakeTimers, FakeSR, installBrowserSR, flush,
+  mainSrc, extractFn, loadMain, fakeDom, fakeEl, fakeTimers, FakeSR, installBrowserSR, flush,
   installOfflineStubs, FakeKaldi,
 } from './voice-rig.mjs';
 
@@ -205,4 +209,171 @@ test('D1 push-to-talk: a short tap still toggles the mic on and off', () => {
   m.fire('pointerdown'); m.t.advance(100); m.fire('pointerup'); m.fire('pointerleave');
   assert.equal(m.voice.active, false, 'tap again: off');
   assert.deepEqual([m.calls.start, m.calls.stop], [1, 1]);
+});
+
+// ================================================================== D2 P2.11
+
+/** Page functions that exist in this version of main.js (old code: no pauseGame / resumeGame). */
+const present = (...names) => names.filter((n) => new RegExp(`\\nfunction ${n}\\(`).test(mainSrc));
+
+/** A universal stub: any property, call or assignment works (the WebGL renderer in frame()). */
+const anything = new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => 0 : anything), apply: () => anything, set: () => true });
+
+/** A real world.js Board without WebGL whose update() steps its runs like Board.update (see leftover-p2). */
+function headlessBoard(level) {
+  const b = Object.create(Board.prototype);
+  const part = () => ({ position: new THREE.Vector3(), rotation: new THREE.Euler(), userData: {} });
+  Object.assign(b, {
+    level, runs: [], mood: {}, folks: { goal: [] }, theme: { tod: 'day' }, animators: [], time: 0, shake: 0, camera: {},
+    train: { parts: [part()], offsets: [0], roll() {}, group: { visible: true } },
+    resetTrain() {}, burstConfetti() {}, burstStars() {}, rainbow() {}, fireworks() {}, puff() {}, impact() {}, revealHill() {}, poseCrash() {},
+    update(dt) { this.time += dt; for (const run of this.runs) this.updateRun(run, dt); },
+  });
+  return b;
+}
+
+/**
+ * A single-player (or online) game on the page: applyChoices, pauseMenu (+ pauseGame / resumeGame when
+ * main.js has them), peek and frame(), run from the page source against stubs with fake time.
+ */
+function pausePage({ mode = 'single', autoGo = true, gapCount = 3, superSec = 0 } = {}) {
+  const t = fakeTimers();
+  const dom = fakeDom();
+  const modal = { open: false, html: '', buttons: [] };
+  const go = fakeEl();
+  const launches = [];
+  const p = {
+    idx: 0, choices: [], state: 'build', autoTimer: null, peekTimer: null, peekLeft: 0,
+    panel: { querySelector: (s) => (s === '.pbtn.go' ? go : null) },
+    board: { setChoices() {} },
+    dimEl: superSec ? { classList: fakeEl().classList, querySelector: () => fakeEl() } : null,
+  };
+  const game = { mode, players: [p], startTime: t.now(), locked: false, roundOver: false, level: { gapCount }, superSec, par: { par3: 30, par2: 60 } };
+  const intervals = new Map();
+  let iseq = 0;
+  const scope = {
+    game, save: { settings: { autoGo } }, AUTO_MS: 1500, $: dom.$, document: dom.document, esc: (s) => s,
+    performance: { now: t.now }, setTimeout: t.setTimeout, clearTimeout: t.clearTimeout,
+    setInterval: (fn, ms) => { const id = ++iseq; const tick = () => { if (!intervals.has(id)) return; intervals.set(id, t.setTimeout(tick, ms)); fn(); }; intervals.set(id, t.setTimeout(tick, ms)); return id; },
+    clearInterval: (id) => { t.clearTimeout(intervals.get(id)); intervals.delete(id); },
+    renderPanel() {}, sendProgress() {}, sfx: { tick() {} },
+    launch: (pl) => { if (pl.state !== 'build') return; launches.push(t.now()); pl.state = 'running'; },
+    showModal: (html, buttons) => { modal.open = true; modal.html = html; modal.buttons = buttons; },
+    hideModal: () => { modal.open = false; modal.buttons = []; },
+    modalOpen: () => modal.open,
+    startRush() {}, startSingle() {}, leaveOnline() {}, goMenu() {},
+    // frame()
+    requestAnimationFrame() {}, last: t.now(), watchFps() {}, frameNo: 0, quality: { tier: 'high' }, prevFrozen: null,
+    pollGamepads() {}, coachTick() {}, window: { innerHeight: 800 }, renderer: anything, views: [], timeScale: 1,
+    camSaved: anything, camSph: anything, tmpCam: anything, rushTick() {},
+  };
+  const names = ['applyChoices', 'pauseMenu', 'peek', 'frame', ...present('pauseGame', 'resumeGame')];
+  const page = loadMain(names, scope);
+  const clickResume = () => modal.buttons[0].onClick();
+  /** Frames of 16 ms for `ms` of fake time (timers run between them). */
+  const play = (ms) => { const end = t.now() + ms; while (t.now() < end) { t.advance(Math.min(16, end - t.now())); page.fn.frame(t.now()); } };
+  return { t, dom, modal, go, p, game, page, launches, scope, clickResume, play };
+}
+
+test('D2 pause: the Auto-Go countdown waits behind the pause menu and resumes with the time it had left', () => {
+  const s = pausePage();
+  s.p.choices = ['S', 'L', 'R'];
+  s.page.fn.applyChoices(s.p); // all pieces placed: Auto-Go in 1500 ms
+  s.t.advance(1000);
+  s.page.fn.pauseMenu();
+  assert.ok(s.modal.open);
+  s.t.advance(60_000);
+  assert.deepEqual(s.launches, [], 'no train leaves behind the pause menu');
+  assert.ok(s.go.classList.contains('held'), 'the GO countdown bar holds');
+  const resumedAt = s.t.now();
+  s.clickResume();
+  assert.ok(!s.go.classList.contains('held'));
+  s.t.advance(499);
+  assert.deepEqual(s.launches, [], 'not before the 500 ms it had left');
+  s.t.advance(1);
+  assert.deepEqual(s.launches, [resumedAt + 500], 'launched with the time left');
+});
+
+test('D2 pause: an Auto-Go that was called off before the pause (undo) does not come back on resume', () => {
+  const s = pausePage();
+  s.p.choices = ['S', 'L', 'R'];
+  s.page.fn.applyChoices(s.p);
+  s.t.advance(300);
+  s.p.choices = ['S', 'L'];
+  s.page.fn.applyChoices(s.p); // undo: the countdown is off
+  s.page.fn.pauseMenu();
+  s.t.advance(5000);
+  s.clickResume();
+  s.t.advance(10_000);
+  assert.deepEqual(s.launches, []);
+});
+
+test('D2 pause: the boards stop (a train cannot finish or crash behind the menu) and the clock stops', () => {
+  const s = pausePage();
+  const level = generateLevel(randomParams('easy', 11));
+  const board = headlessBoard(level);
+  s.scope.views.push({ board, player: s.p, rect: { x: 0, y: 0, w: 100, h: 100 } });
+  let done = null;
+  board.run(level.solution, { speed: 1, onDone: (o) => { done = o; } });
+  s.play(500);
+  const d0 = board.runs[0].d;
+  assert.ok(d0 > 0, 'the train moves before the pause');
+  const timer = s.dom.$('#tb-timer');
+  s.page.fn.pauseMenu();
+  const shown = timer.textContent;
+  s.play(120_000); // two minutes behind the menu
+  assert.equal(done, null, 'the run did not end behind the pause menu');
+  assert.equal(board.runs[0].d, d0, 'the train did not move');
+  assert.equal(timer.textContent, shown, 'the Adventure / Quick Play clock stood still');
+  s.clickResume();
+  s.play(1000);
+  const secs = Number(timer.textContent.replace(/[^\d.]/g, ''));
+  assert.ok(Math.abs(secs - 1.5) < 0.05, `the clock counts only the time played (${timer.textContent})`);
+  s.play(120_000);
+  assert.equal(done, 'win', 'after the resume the train arrives');
+});
+
+test('D2 pause: a time freeze and the super-mode peek keep their time left', () => {
+  const s = pausePage({ superSec: 5 });
+  s.page.fn.peek(s.p);
+  s.t.advance(2000);
+  assert.equal(s.p.peekLeft, 3);
+  s.game.freezeUntil = s.t.now() + 4000;
+  const freezeEnd = s.game.freezeUntil;
+  s.page.fn.pauseMenu();
+  s.t.advance(30_000);
+  assert.equal(s.p.peekLeft, 3, 'the peek waits');
+  s.clickResume();
+  assert.equal(s.game.freezeUntil, freezeEnd + 30_000, 'the freeze is moved by the pause');
+  s.t.advance(3000);
+  assert.equal(s.p.peekLeft, 0, 'the peek ends 3 s after the resume');
+});
+
+test('D2 pause: closing the pause window any other way does not leave the game frozen', () => {
+  const s = pausePage();
+  const level = generateLevel(randomParams('easy', 12));
+  const board = headlessBoard(level);
+  s.scope.views.push({ board, player: s.p, rect: { x: 0, y: 0, w: 100, h: 100 } });
+  board.run(level.solution, { speed: 1 });
+  s.page.fn.pauseMenu();
+  s.play(1000);
+  const d0 = board.runs[0].d;
+  s.modal.open = false; // e.g. another window replaced it and closed
+  s.play(1000);
+  assert.ok(board.runs[0].d > d0, 'frames step the board again');
+  assert.ok(!s.game.paused);
+});
+
+test('D2 pause: an online race is not paused, and its menu says so (no "Paused")', () => {
+  const s = pausePage({ mode: 'online' });
+  s.p.choices = ['S', 'L', 'R'];
+  s.page.fn.applyChoices(s.p);
+  s.page.fn.pauseMenu();
+  assert.doesNotMatch(s.modal.html, /Paused/, 'the online menu does not claim a pause');
+  assert.match(s.modal.html, /can’t be paused/);
+  assert.ok(!s.game.paused);
+  s.t.advance(1500);
+  assert.equal(s.launches.length, 1, 'the shared race is unchanged: Auto-Go still fires');
+  // Escape / gamepad / voice resume through the first button's handler, not a bare hideModal
+  assert.match(mainSrc, /e\.code === 'Escape' && game && modalButtons\[0\]\?\.resume\) modalButtons\[0\]\.onClick\(\)/);
 });
