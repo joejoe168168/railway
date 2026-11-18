@@ -503,7 +503,10 @@ function flashButton(p, a) {
 }
 
 // ---------------- game lifecycle ----------------
-function endGame() {
+// keepMic: a new game or round follows at once (beginMatch), so the microphone keeps listening. Anything
+// else (menu, lobby, leaving a room) turns capture off but keeps save.settings.micOn, so the next game
+// turns it back on (resumeMic).
+function endGame({ keepMic = false } = {}) {
   race.end(); // no launch / finish retries outlive the board they belong to
   if (game) {
     for (const p of game.players) { clearTimeout(p.autoTimer); clearInterval(p.peekTimer); p.board?.settleRuns(); }
@@ -517,12 +520,13 @@ function endGame() {
   document.body.classList.remove('rushing', 'online-race');
   $('#topbar').hidden = true;
   $('#opponents').hidden = true;
+  if (!keepMic && voice.active) voice.stop();
   $('#voice-bubble').hidden = !voice.active;
 }
 
 function beginMatch({ mode, level, players, title, roundLabel, campaign = null, difficulty, superSec = 0 }) {
   demoToken++;
-  endGame();
+  endGame({ keepMic: true });
   hideScreens();
   hideModal();
   disposeViews();
@@ -721,11 +725,13 @@ function applyChoices(p) {
   renderPanel(p);
   sendProgress(p);
   clearTimeout(p.autoTimer);
+  p.autoTimer = null;
   const go = p.panel?.querySelector('.pbtn.go');
   go?.classList.remove('counting');
   // Start only when every piece is placed, so a wrong piece shows up as a crash.
   if (save.settings.autoGo && p.choices.length === game.level.gapCount) {
     if (go) { void go.offsetWidth; go.classList.add('counting'); }
+    p.autoDue = performance.now() + AUTO_MS; // pauseGame keeps the time left
     p.autoTimer = setTimeout(() => launch(p), AUTO_MS);
   }
 }
@@ -762,6 +768,7 @@ function hint(p) {
 function launch(p) {
   if (!game || game.locked || game.roundOver || p.state !== 'build') return;
   clearTimeout(p.autoTimer);
+  p.autoTimer = null;
   p.panel?.querySelector('.pbtn.go')?.classList.remove('counting');
   p.state = 'running';
   sfx.whistle();
@@ -907,13 +914,14 @@ function fullRepair() {
 
 // ---------------- super mode ----------------
 // The map is shown for a few seconds, then covered. It comes back while the train runs.
-function peek(p) {
+// from: seconds left to look (a resumed pause carries on where it stopped)
+function peek(p, from = game?.superSec) {
   if (!game?.superSec || !p.dimEl) return;
   const g = game;
   clearInterval(p.peekTimer);
   p.dimEl.classList.remove('on');
   const label = p.dimEl.querySelector('.peek');
-  let left = g.superSec;
+  let left = from;
   const show = () => { p.peekLeft = left; label.textContent = left > 0 ? `👀 ${left}` : ''; if (g.players.length > 1) renderPanel(p); };
   show();
   p.peekTimer = setInterval(() => {
@@ -1733,12 +1741,59 @@ bindMicButton($('#btn-mic'));
 function pauseMenu() {
   if (!game) return;
   const g = game;
-  const btns = [{ label: '▶ Resume', onClick: hideModal }];
+  const online = g.mode === 'online';
+  pauseGame(g);
+  const btns = [{ label: online ? '▶ Back to the race' : '▶ Resume', resume: true, onClick: () => { hideModal(); resumeGame(g); } }];
   if (g.rush) btns.push({ label: '↺ Restart', cls: 'c-orange', onClick: startRush });
   else if (g.mode === 'single' && !g.repair) btns.push({ label: '↺ Restart', cls: 'c-orange', onClick: () => startSingle(g.restart) });
-  if (g.mode === 'online') btns.push({ label: 'Leave room', cls: 'c-red', onClick: leaveOnline });
+  if (online) btns.push({ label: 'Leave room', cls: 'c-red', onClick: leaveOnline });
   else btns.push({ label: '🏠 Menu', cls: 'c-blue', onClick: () => goMenu(g.campaign ? 'levels' : g.rush ? 'quick' : 'title') });
-  showModal(`<h2>⏸ Paused</h2><p>${esc($('#tb-level').textContent)}</p>${g.rush ? '<p class="muted">The Rush clock waits while you are paused.</p>' : ''}`, btns);
+  // an online race runs on the shared server clock: this menu cannot stop it, so it does not say "Paused"
+  const head = online ? '<h2>☰ Menu</h2>' : '<h2>⏸ Paused</h2>';
+  const note = online ? '<p class="muted">Online races can’t be paused: the race keeps going while this is open.</p>'
+    : g.rush ? '<p class="muted">The Rush clock waits while you are paused.</p>' : '';
+  showModal(`${head}<p>${esc($('#tb-level').textContent)}</p>${note}`, btns);
+}
+
+// Single player (Adventure, Quick Play, Daily, Trip, Rush) and local races run on this device, so the pause
+// menu freezes them: the boards stop stepping (frame(): no train finishes or crashes behind the menu), the
+// clock stops, and the Auto-Go countdown, the super-mode peek and a time freeze wait with their time left.
+// Online races share the server's clock and are never paused.
+function pauseGame(g = game, now = performance.now()) {
+  if (!g || g.paused || g.mode === 'online') return false;
+  g.paused = true;
+  g.pausedAt = now;
+  for (const p of g.players) {
+    if (p.autoTimer) {
+      clearTimeout(p.autoTimer);
+      p.autoTimer = null;
+      p.autoLeft = Math.max(0, (p.autoDue ?? now) - now);
+      p.panel?.querySelector('.pbtn.go')?.classList.add('held'); // the GO countdown bar stops too
+    }
+    if (p.peekLeft > 0) { clearInterval(p.peekTimer); p.peekHeld = p.peekLeft; }
+  }
+  return true;
+}
+function resumeGame(g = game, now = performance.now()) {
+  if (!g?.paused) return false;
+  g.paused = false;
+  const away = Math.max(0, now - g.pausedAt);
+  // the clock leaves out the pause (a local countdown that ended during it counts from the resume)
+  g.startTime += Math.max(0, now - Math.max(g.pausedAt, g.startTime));
+  if (g.freezeUntil > g.pausedAt) g.freezeUntil += away;
+  for (const p of g.players) {
+    if (p.autoLeft != null) {
+      const left = p.autoLeft;
+      p.autoLeft = null;
+      p.panel?.querySelector('.pbtn.go')?.classList.remove('held');
+      if (p.state === 'build' && game === g) {
+        p.autoDue = now + left;
+        p.autoTimer = setTimeout(() => launch(p), left);
+      }
+    }
+    if (p.peekHeld) { const left = p.peekHeld; p.peekHeld = 0; if (game === g && p.state === 'build') peek(p, left); }
+  }
+  return true;
 }
 
 // ---------------- voice ----------------
@@ -1784,25 +1839,30 @@ async function resumeMic() {
   if (state !== 'denied' && !voice.active && game) startMic();
 }
 // Tap = mic on/off. Press and hold = talk while held (push-to-talk), mic goes off when released.
+// The press ends however the pointer goes: lifted (on or off the button: the button captures the pointer),
+// cancelled by the browser, capture lost, or (where capture is not available) dragged off the button.
 function bindMicButton(btn) {
   let downAt = 0;
+  let pointer = null;
   let pressStarted = false;
   btn.addEventListener('pointerdown', (e) => {
     e.preventDefault();
+    if (pointer !== null) return; // a second finger while held
     downAt = performance.now();
+    pointer = e.pointerId;
+    try { btn.setPointerCapture?.(e.pointerId); } catch { /* the pointer is already gone */ }
     pressStarted = !voice.active;
     if (pressStarted) startMic();
   });
-  const release = () => {
-    if (!downAt) return;
+  const release = (e) => {
+    if (pointer === null || e.pointerId !== pointer) return;
     const held = performance.now() - downAt;
-    downAt = 0;
+    pointer = null;
     if (!pressStarted) stopMic();
     // Let the last word finish before stopping.
     else if (held > 600) setTimeout(() => { if (voice.active) stopMic(); }, 700);
   };
-  btn.addEventListener('pointerup', release);
-  btn.addEventListener('pointercancel', release);
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture', 'pointerleave']) btn.addEventListener(ev, release);
   btn.addEventListener('contextmenu', (e) => e.preventDefault()); // long-press menu on phones
   btn.addEventListener('click', (e) => { e.preventDefault(); if (e.detail === 0) toggleMic(); btn.blur(); }); // keyboard Enter
 }
@@ -1892,7 +1952,7 @@ window.addEventListener('keydown', (e) => {
   unlockAudio();
   if (modalOpen()) {
     if (e.code === 'Enter' || e.code === 'Space' || e.code === 'NumpadEnter') { e.preventDefault(); modalButtons[0]?.onClick(); }
-    else if (e.code === 'Escape' && game && modalButtons[0]?.label.includes('Resume')) hideModal();
+    else if (e.code === 'Escape' && game && modalButtons[0]?.resume) modalButtons[0].onClick(); // Resume (resumeGame)
     return;
   }
   if (!game) return;
@@ -2108,9 +2168,13 @@ function frame(now) {
   // stay cooler. Skipping every GL call keeps the last picture on the canvas.
   const menuSkip = !game && frameNo % 2 === 1 && quality.tier !== 'high';
   const shadowNow = quality.tier === 'high' || frameNo % 2 === 0;
-  // Time freeze gadget: the clock stands still
+  // Paused (pauseGame): the boards do not step and the clock reads the moment of the pause. A pause lasts
+  // only while its window is open: closed any other way, the game carries on.
+  if (game?.paused && !modalOpen()) resumeGame(game, now);
+  const paused = !!game?.paused;
+  // Time freeze gadget: the clock stands still (a pause is taken out on resume instead)
   const frozen = game?.freezeUntil > now;
-  if (frozen) game.startTime += raw;
+  if (frozen && !paused) game.startTime += raw;
   if (frozen !== prevFrozen) { prevFrozen = frozen; $('#tb-timer').classList.toggle('frozen', !!frozen); }
   pollGamepads();
   coachTick(now);
@@ -2123,7 +2187,7 @@ function frame(now) {
   }
   for (const v of views) {
     if (!v.rect) continue;
-    for (let k = 0; k < timeScale; k++) v.board.update(dt);
+    if (!paused) for (let k = 0; k < timeScale; k++) v.board.update(dt);
     v.onFrame?.(dt);
     v.controls?.update();
     if (menuSkip) continue;
@@ -2151,11 +2215,11 @@ function frame(now) {
     renderer.render(v.board.scene, cam);
     if (moved) { cam.position.copy(camSaved.p); cam.quaternion.copy(camSaved.q); }
   }
-  if (game?.rush && !game.locked) rushTick(game, game.players[0], frozen ? 0 : Math.min(raw, 250) / 1000);
+  if (game?.rush && !game.locked) rushTick(game, game.players[0], frozen || paused ? 0 : Math.min(raw, 250) / 1000);
   else if (game && !game.locked && !game.roundOver && game.mode !== 'menu') {
     const p = game.players[0];
     if (p.state !== 'won' && p.state !== 'arriving') {
-      const t = (now - game.startTime) / 1000;
+      const t = ((paused ? game.pausedAt : now) - game.startTime) / 1000;
       const el = $('#tb-timer');
       const txt = (frozen ? '🧊 ' : '⏱ ') + t.toFixed(1);
       if (el.textContent !== txt) el.textContent = txt; // a DOM write only when the tenth changes

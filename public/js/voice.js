@@ -1,27 +1,31 @@
 // Voice commands using the browser's Web Speech API (Chrome, Edge, Safari).
 // Understands English, Cantonese and Mandarin, e.g.
 //   "go straight, then turn left, then turn right"   "直行 左轉 右轉"
-// Direction words are acted on as soon as they are heard (interim results);
-// control words (go / start, undo, clear) wait for the final result.
+// Commands are acted on only from final results. Interim results are provisional (the recogniser may still
+// change "left" to "right", or withdraw it), so they only update the transcript the player sees; a piece is
+// placed once its words are final, and never has to be taken back.
 //
 // Primary UX: only four voice intents fire the game — left, right, go, straight.
 // ASR often mishears them, so we aggressively normalise near-misses (white→right,
 // laugh→left, goat→go, seeet/street/sweet→straight) before matching. Unrelated
 // chatter is ignored. Undo / clear stay as exact secondary commands kids need.
 
-const DIRECTION = [
-  { cmd: 'S', re: /\b(straight|straights|strait|straight's|forward|forwards|ahead|up)\b|直|前/g },
-  { cmd: 'L', re: /\b(left|lefts|lift|laughed|laugh|leaf|lefty|leapt|loft)\b|左/g },
-  { cmd: 'R', re: /\b(right|rights|write|rite|wright|white|bright|ride)\b|右/g },
-];
-/** Secondary only: kids need undo; clear is rare but useful. Gadgets / hint / next
- *  are buttons — not voice — so they do not compete with the four cores. */
-const CONTROL = [
-  { cmd: 'CLEAR', re: /\b(clear|reset|start over|restart)\b|清除|重來|重来|重新/g },
+// Every command, in one table. A phrase is read left to right in a single pass (parseIntents), so commands keep
+// their spoken order ("clear, then left" is CLEAR then L) and each word is used once. Where two entries could
+// start at the same place the earlier one wins, and each entry lists its multiword phrases first: "start over"
+// is CLEAR (not GO), "go back" is UNDO (not GO + UNDO), 重新開始 is CLEAR (not CLEAR + GO).
+// Secondary only: kids need undo; clear is rare but useful. Gadgets / hint / next are buttons — not voice —
+// so they do not compete with the four cores.
+const INTENT_TABLE = [
+  { cmd: 'CLEAR', re: /\b(start over|clear|reset|restart)\b|重新開始|重新开始|清除|重來|重来|重新/ },
+  { cmd: 'UNDO', re: /\bgo back\b|\b(undo|back|oops|remove|delete|cancel)\b|返回|取消|撤銷|撤销|刪除|删除|退後|退后/ },
   // Keep "go" out of "go straight/left/right" so queuing a turn does not also launch.
-  { cmd: 'GO', re: /\b(start|run|launch|depart|choo|all aboard|full steam|let'?s go|go go|go train|go now|goat|gold|ghost|goal)\b|(?<![a-z])go(?!\s+(straight|straights|strait|forward|forwards|ahead|up|left|right|turn))(?![a-z])|開車|开车|出發|出发|開始|开始|起行/g },
-  { cmd: 'UNDO', re: /\b(undo|back|oops|remove|delete|cancel)\b|返回|取消|撤銷|撤销|刪除|删除|退後|退后/g },
+  { cmd: 'GO', re: /\b(start|run|launch|depart|choo|all aboard|full steam|let'?s go|go go|go train|go now|goat|gold|ghost|goal)\b|(?<![a-z])go(?!\s+(straight|straights|strait|forward|forwards|ahead|up|left|right|turn))(?![a-z])|開車|开车|出發|出发|開始|开始|起行/ },
+  { cmd: 'S', re: /\b(straight|straights|strait|straight's|forward|forwards|ahead|up)\b|直|前/ },
+  { cmd: 'L', re: /\b(left|lefts|lift|laughed|laugh|leaf|lefty|leapt|loft)\b|左/ },
+  { cmd: 'R', re: /\b(right|rights|write|rite|wright|white|bright|ride)\b|右/ },
 ];
+const INTENT_RE = new RegExp(INTENT_TABLE.map((e, i) => `(?<c${i}>${e.re.source})`).join('|'), 'g');
 
 /** Aggressive near-miss map: any similar-sounding ASR garble → one of the four cores. */
 const CORE_HOMOPHONES = {
@@ -104,39 +108,68 @@ function coreWord(w) {
 
 const FILLERS = /\b(um+|uh+|ah+|er+|erm+|hmm+|please|just|like|so|okay|ok|yeah|yes|hey|hi|the|a|an|to|for|me|my|then|and|turn|say|speak)\b/g;
 
+// Multiword straights are one piece. English: "straight ahead / on / up / forward", "go ahead / forward" (and
+// their near-misses, "street ahead") — coreWord alone would make "straight ahead" two. Chinese: 直行, 向前,
+// 往前直走, 一直向前, 前進 … are one 直 (two 直行 in a row stay two).
+const STRAIGHT_TAIL = new Set(['ahead', 'forward', 'forwards', 'on', 'up']);
+const GO_TAIL = new Set(['ahead', 'forward', 'forwards']);
+const ZH_STRAIGHT = /一?直[行走去]?(?:[向往]?前[進进行走去]?)?|[向往]?前[進进行走去]?(?:直[行走去]?)?/g;
+
 /** Strip fillers and rewrite left/right/go/straight near-misses before command matching. */
 export function normalizeVoiceText(text) {
   let t = String(text || '').toLowerCase();
   t = t.replace(/[^\p{L}\p{N}\s'+-]/gu, ' ');
   t = t.replace(FILLERS, ' ');
-  t = t.replace(/\b([a-z']+)\b/g, (_, w) => coreWord(w));
-  return t.replace(/\s+/g, ' ').trim();
-}
-
-function matches(text, table) {
+  t = t.replace(ZH_STRAIGHT, ' 直 ');
   const out = [];
-  for (const { cmd, re } of table) {
-    re.lastIndex = 0;
-    let m;
-    while ((m = re.exec(text))) out.push({ cmd, at: m.index });
+  for (const w of t.split(/\s+/)) {
+    if (!w) continue;
+    const prev = out[out.length - 1];
+    if ((prev === 'straight' && STRAIGHT_TAIL.has(w)) || (prev === 'go' && GO_TAIL.has(w))) { out[out.length - 1] = 'straight'; continue; }
+    out.push(w.replace(/\b([a-z']+)\b/g, (_, x) => coreWord(x)));
   }
-  return out.sort((a, b) => a.at - b.at).map((m) => m.cmd);
+  return out.join(' ');
 }
 
-/** Parse a phrase into commands, in spoken order. Only the four cores (+ undo/clear). */
-export function parsePhrase(text, { final = true } = {}) {
-  const norm = normalizeVoiceText(text);
-  const t = ' ' + norm + ' ';
-  const dirs = matches(t, DIRECTION);
-  let controls = [];
-  if (final) {
-    // "start over" is CLEAR, not GO
-    const stripped = t.replace(/start over/g, ' clear ');
-    controls = matches(stripped, CONTROL);
-    const bareGo = /^\s*(go|goat|gold|ghost|goal|開|走)\s*[.!]?\s*$/.test(t);
-    if (bareGo && !controls.includes('GO')) controls.push('GO');
+export const isDirection = (c) => c === 'S' || c === 'L' || c === 'R';
+
+/** Every command in a phrase, directions and controls together, in spoken order. */
+export function parseIntents(text) {
+  const t = ' ' + normalizeVoiceText(text) + ' ';
+  const out = [];
+  INTENT_RE.lastIndex = 0;
+  let m;
+  while ((m = INTENT_RE.exec(t))) {
+    for (let k = 0; k < INTENT_TABLE.length; k++) if (m.groups[`c${k}`] !== undefined) { out.push(INTENT_TABLE[k].cmd); break; }
+    if (!m[0]) INTENT_RE.lastIndex++;
   }
-  return { dirs, controls };
+  if (!out.includes('GO') && /^\s*(go|goat|gold|ghost|goal|開|走)\s*[.!]?\s*$/.test(t)) out.push('GO'); // a lone "go"
+  return out;
+}
+
+/**
+ * Parse a phrase into commands. intents: everything in spoken order (what the engines apply). dirs / controls:
+ * the same split by kind; controls only for a final result.
+ */
+export function parsePhrase(text, { final = true } = {}) {
+  const intents = parseIntents(text);
+  return { intents, dirs: intents.filter(isDirection), controls: final ? intents.filter((c) => !isDirection(c)) : [] };
+}
+
+/**
+ * Apply `intents` from index `from` in spoken order. A direction is placed at once; a control only on a final
+ * result, and on an interim result nothing after the first control is placed either (it must come after
+ * that control). Returns the index reached. `alive()` false stops it (the session ended mid-phrase).
+ */
+export function applyIntents(intents, from, final, { onDirection, onControl, alive = () => true }) {
+  let k = from;
+  for (; k < intents.length && alive(); k++) {
+    const c = intents[k];
+    if (isDirection(c)) onDirection(c);
+    else if (final) onControl(c);
+    else break;
+  }
+  return k;
 }
 
 /** Prefer the SpeechRecognition alternative that yields the most left/right/straight/go hits. */
@@ -190,17 +223,19 @@ export class Voice {
     this.onControl = () => {};
     this.onTranscript = () => {};
     this.onState = () => {};
-    this.applied = new Map(); // result index -> number of direction commands already applied
+    this.applied = new Map(); // result index -> number of its intents (parsePhrase) already applied
     this.local = new Map();   // lang -> on-device recognition is installed (Chrome 139+)
     this.noPhrases = false;
+    this.session = 0; // grows on every start / stop: work begun for an older session is dropped
   }
 
   start(lang = this.lang) {
     if (!this.supported) { this.onState('unsupported'); return false; }
     this.lang = lang;
     this.active = true;
+    const session = ++this.session;
     if (this.local.has(lang)) this._spawn();
-    else this._checkLocal(lang).then(() => this.active && this._spawn());
+    else this._checkLocal(lang).then(() => this.active && this.session === session && this._spawn());
     return true;
   }
 
@@ -220,10 +255,13 @@ export class Voice {
     this.local.set(lang, ok);
   }
 
+  /** Stop listening. The recognizer is dropped at once: results, errors or an end it still delivers are ignored. */
   stop() {
     this.active = false;
-    try { this.rec?.stop(); } catch { /* already stopped */ }
+    this.session++;
+    const rec = this.rec;
     this.rec = null;
+    try { rec?.abort(); } catch { /* already stopped */ }
     this.onState('off');
   }
 
@@ -249,8 +287,12 @@ export class Voice {
       try { rec.phrases = PHRASES[this.lang.startsWith('zh') ? 'zh' : 'en'].map((p) => new window.SpeechRecognitionPhrase(p, 5)); } catch { /* ignore */ }
     }
     this.applied = new Map();
-    rec.onstart = () => this.onState('listening');
+    // Only the current recognizer may reach the game: once it is replaced (_spawn, setLang) or stopped, its
+    // late events (a final result that stop() flushes, an error, its end) belong to an obsolete session.
+    const live = () => this.rec === rec;
+    rec.onstart = () => { if (live()) this.onState('listening'); };
     rec.onerror = (e) => {
+      if (!live()) return;
       if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { this.active = false; this.onState('denied'); }
       else if (e.error === 'no-speech' || e.error === 'aborted') { /* restart in onend */ }
       else if (e.error === 'phrases-not-supported') this.noPhrases = true; // retry without hints in onend
@@ -258,22 +300,24 @@ export class Voice {
       else this.onState('error', e.error);
     };
     rec.onend = () => {
-      if (this.active && this.rec === rec) setTimeout(() => this.active && this._spawn(), 150);
-      else if (!this.active) this.onState('off');
+      if (!live()) return;
+      if (this.active) setTimeout(() => this.active && live() && this._spawn(), 150);
+      else this.onState('off');
     };
     rec.onresult = (ev) => {
-      for (let i = ev.resultIndex; i < ev.results.length; i++) {
+      if (!live()) return;
+      for (let i = ev.resultIndex; i < ev.results.length && live(); i++) {
         const r = ev.results[i];
         const alts = [];
         for (let a = 0; a < r.length; a++) alts.push(r[a].transcript);
         const text = pickBestTranscript(alts) || r[0].transcript;
         const final = r.isFinal;
         this.onTranscript(text, final);
-        const { dirs, controls } = parsePhrase(text, { final });
-        const done = this.applied.get(i) || 0;
-        for (let k = done; k < dirs.length; k++) this.onDirection(dirs[k]);
-        this.applied.set(i, Math.max(done, dirs.length));
-        if (final) for (const c of controls) this.onControl(c);
+        if (!final) continue; // provisional: shown, not played (see the top of this file)
+        const { intents } = parsePhrase(text, { final });
+        const done = this.applied.get(i) || 0; // a final result delivered again is not applied twice
+        const k = applyIntents(intents, done, final, { onDirection: (c) => this.onDirection(c), onControl: (c) => this.onControl(c), alive: live });
+        this.applied.set(i, Math.max(done, k));
       }
     };
     try { rec.start(); } catch { /* start() throws if already started */ }

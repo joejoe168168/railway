@@ -488,7 +488,7 @@ test('P2-2 online finish: replacement, settlement and stop cancel the attempt\'s
 test('P2-2 main.js: the finish is settled with the round and the game; the page keeps the clock-driven launch', () => {
   const apply = main.slice(main.indexOf('function applyResult('), main.indexOf('// The server did not accept a run'));
   assert.match(apply, /game\.roundOver = true;[\s\S]*me\.board\.settleRuns\(\);/);
-  const end = main.slice(main.indexOf('function endGame()'), main.indexOf('function beginMatch('));
+  const end = main.slice(main.indexOf('function endGame('), main.indexOf('function beginMatch('));
   assert.match(end, /p\.board\?\.settleRuns\(\)/);
   const launch = main.slice(main.indexOf('function launch(p)'), main.indexOf('/** What a launch does on the way'));
   assert.match(launch, /clock: g\.mode === 'online' \? \(\) => performance\.now\(\) : undefined/);
