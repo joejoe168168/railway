@@ -9,140 +9,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { register } from 'node:module';
 import * as THREE from 'three';
 import { createRooms, workerClock, HEARTBEAT_MS, MAX_BEAT_MS, MAX_DROPS, RATE, MAX_FRAME_BYTES, COUNTDOWN_MS, PROTOCOL_VERSION as V } from '../rooms.js';
-import { generateLevel, campaignParams, randomParams, simulate } from '../public/js/level.js';
+import { generateLevel, campaignParams, simulate } from '../public/js/level.js';
 import { Board } from '../public/js/world.js';
 import { whileLive, settleLocal } from '../public/js/standings.js';
 import { isEmojiAvatar, cleanAvatar, MAX_EMOJI_UNITS } from '../public/js/avatar.js';
 import { avatarIcon } from '../public/js/progress.js';
-import { expectedTravelMs } from './expected-travel.mjs';
+import { workerRig, race, stubClocks, protoOwner, checkMockOverNonWritableNow, levelFor, legalFor, HOUR } from './worker-rig.mjs';
 
 const main = readFileSync(new URL('../public/js/main.js', import.meta.url), 'utf8');
-const levelFor = (round) => generateLevel(round.level ? campaignParams(round.level) : randomParams(round.difficulty, round.seed));
-const legalFor = (lvl) => expectedTravelMs(simulate(lvl, lvl.solution).steps);
-const HOUR = 3_600_000;
-
-// ---------------------------------------------------------------- shared: worker.js under Node
-
-/** worker.js under Node: `cloudflare:workers` is mapped to a one-line DurableObject stub. */
-async function loadWorker() {
-  const stub = 'export class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }';
-  const hooks = `export async function resolve(s, c, next) {
-    if (s === 'cloudflare:workers') return { url: 'data:text/javascript,' + encodeURIComponent(${JSON.stringify(stub)}), shortCircuit: true };
-    return next(s, c);
-  }`;
-  register('data:text/javascript,' + encodeURIComponent(hooks));
-  return import('../worker.js');
-}
-class FakeSocket {
-  constructor() { this.listeners = {}; this.sent = []; this.closed = []; }
-  accept() {}
-  addEventListener(t, f) { (this.listeners[t] ||= []).push(f); }
-  send(s) { this.sent.push(JSON.parse(s)); }
-  close(code, reason) { this.closed.push({ code, reason }); }
-  emit(t, ev) { for (const f of this.listeners[t] || []) f(ev); }
-}
-
-/**
- * Point Date.now and performance.now at one function (coupled, as on deployed Workers); returns restore().
- * Node 18's Performance.prototype.now is non-writable, so plain assignment from an ES module (strict mode)
- * throws there: the mock is an own, configurable `now` property shadowing the
- * prototype, and restore() puts back the original own descriptor or deletes the shadow. If installing fails
- * half-way, everything already replaced is restored before the error propagates.
- */
-function stubClocks(fn) {
-  const saved = { date: Date.now, perf: Object.getOwnPropertyDescriptor(performance, 'now') };
-  const restore = () => {
-    Date.now = saved.date;
-    if (saved.perf) Object.defineProperty(performance, 'now', saved.perf);
-    else delete performance.now;
-  };
-  try {
-    Date.now = fn;
-    Object.defineProperty(performance, 'now', { value: fn, configurable: true, writable: true, enumerable: true });
-  } catch (e) {
-    restore();
-    throw e;
-  }
-  return restore;
-}
-
-/**
- * The Workers runtime as far as the Lobby can see it: Date.now() and performance.now() are ONE source (the
- * last-I/O timestamp), so a wall-clock jump moves both; setInterval is captured so the test fires the
- * heartbeat as real time passes. advance(ms) is real time (source + heartbeat); jump(ms) moves only the
- * source (a wall-clock adjustment, seen by both APIs at once); delayNextBeat(ms) makes the next heartbeat
- * callback run ms late (a busy isolate).
- */
-async function workerRig() {
-  const { Lobby } = await loadWorker();
-  const saved = { si: globalThis.setInterval, ci: globalThis.clearInterval, Response: globalThis.Response, pair: globalThis.WebSocketPair };
-  let restoreClocks = () => {};
-  const restore = () => {
-    restoreClocks();
-    globalThis.setInterval = saved.si; globalThis.clearInterval = saved.ci;
-    globalThis.Response = saved.Response; globalThis.WebSocketPair = saved.pair;
-  };
-  let src = 1_700_000_000_000, real = 0;
-  const intervals = [];
-  let server = null;
-  let lobby;
-  try {
-    restoreClocks = stubClocks(() => src);
-    globalThis.setInterval = (fn, ms) => { const h = { fn, ms, next: real + ms, cleared: false, unref() {} }; intervals.push(h); return h; };
-    globalThis.clearInterval = (h) => { if (h) h.cleared = true; };
-    globalThis.Response = class extends saved.Response {
-      constructor(body, init) { if (init?.status === 101) return { status: 101, webSocket: init.webSocket }; super(body, init); }
-    };
-    globalThis.WebSocketPair = function WebSocketPair() { server = new FakeSocket(); return { 0: new FakeSocket(), 1: server }; };
-    lobby = new Lobby({}, {});
-  } catch (e) {
-    restore();
-    throw e;
-  }
-  const connect = () => {
-    lobby.fetch();
-    const s = server;
-    const say = (m) => s.emit('message', { data: typeof m === 'string' ? m : JSON.stringify(m) });
-    const last = (t) => [...s.sent].reverse().find((m) => m.t === t);
-    return { s, say, last };
-  };
-  const live = () => intervals.filter((h) => !h.cleared);
-  return {
-    lobby, connect, intervals, live,
-    advance(ms) {
-      const end = real + ms;
-      for (;;) {
-        const due = live().filter((h) => h.next <= end).sort((a, b) => a.next - b.next)[0];
-        if (!due) break;
-        src += due.next - real;
-        real = due.next;
-        due.next += due.ms;
-        due.fn();
-      }
-      src += end - real;
-      real = end;
-    },
-    jump(ms) { src += ms; },
-    delayNextBeat(ms) { for (const h of live()) h.next += ms; },
-    get real() { return real; },
-    restore,
-  };
-}
-
-/** Two players in a Lobby room on Adventure 2 (a drive of over 6 s); the round has just been announced. */
-function race(rig) {
-  const a = rig.connect(), b = rig.connect();
-  a.say({ t: 'create', v: V, name: 'A' });
-  b.say({ t: 'join', v: V, code: a.last('room').code, name: 'B' });
-  a.say({ t: 'settings', pick: { type: 'level', level: 2 } });
-  a.say({ t: 'start' });
-  const r = a.last('round');
-  const lvl = levelFor(r);
-  return { a, b, r, lvl, legal: legalFor(lvl) };
-}
+// The Worker rig (worker.js under Node, fake sockets, coupled clocks, captured heartbeat): ./worker-rig.mjs
 
 // ---------------------------------------------------------------- P2-1 Worker authority clock
 
@@ -169,8 +46,12 @@ test('P2-1 workerClock: a coupled forward jump gains at most one heartbeat, then
   assert.equal(clock(), before, 'never backwards');
   src += 40;
   assert.equal(clock(), before + 40, 'keeps real pace right after the backward jump');
+  src += HEARTBEAT_MS - 40; clock.beat(); // the next (on-time) beat
+  // the beat ending an interval in which the source stepped back credits nothing past the latest reading:
+  // what the source shows after it may be the step being undone (round 3), so the clock holds that long
+  assert.equal(clock(), before + 40, 'the beat after the backward jump adds nothing past the latest reading');
   real(1000);
-  assert.equal(clock(), before + 1040, 'and stays on real time');
+  assert.equal(clock(), before + 40 + 1000, 'and from then on the clock keeps real pace');
 });
 
 test('P2-1 workerClock: quiet rooms are not starved, late beats are credited up to MAX_BEAT_MS, the clock only ever lags', () => {
@@ -178,10 +59,12 @@ test('P2-1 workerClock: quiet rooms are not starved, late beats are credited up 
   const clock = workerClock({ source: () => src });
   // nobody reads for 20 s, but the heartbeat keeps running: the clock is exactly real time afterwards
   for (let i = 0; i < 200; i++) { src += HEARTBEAT_MS; clock.beat(); }
-  assert.equal(clock(), 20_000);
   // a beat delayed by up to HEARTBEAT_MS (a busy isolate) is credited in full
   src += MAX_BEAT_MS; clock.beat();
   assert.equal(clock(), 20_000 + MAX_BEAT_MS);
+  // an on-time beat, and nobody reads after it (a reading limits the next beat to one heartbeat past it:
+  // round 3 tests)
+  src += HEARTBEAT_MS; clock.beat();
   // a beat delayed far longer: the excess is not credited (indistinguishable from a jump); the clock lags
   src += 2000; clock.beat();
   const lag = src - clock();
@@ -199,8 +82,8 @@ test('P2-1 workerClock: a late beat never credits time a reading withheld (one b
   const clock = workerClock({ source: () => src });
   const pass = (ms) => { src += ms; real += ms; };
   for (let i = 0; i < 10; i++) { pass(HEARTBEAT_MS); clock.beat(); }
-  assert.equal(clock(), 1000);
-  // the next beat runs a heartbeat late; a launch is read 199 ms after the last beat (capped at +100)
+  // the next beat runs a heartbeat late; a launch is read 199 ms after the last beat (capped at +100), the
+  // first reading since that beat
   pass(MAX_BEAT_MS - 1);
   const issued = clock(), issuedReal = real;
   assert.equal(issued, 1000 + HEARTBEAT_MS, 'a reading shows at most one heartbeat past the last beat');
@@ -211,6 +94,7 @@ test('P2-1 workerClock: a late beat never credits time a reading withheld (one b
   assert.equal(behind(), 0);
   for (let i = 0; i < 30; i++) { pass(HEARTBEAT_MS); clock.beat(); }
   assert.equal(behind(), 0, 'and from then on the clock keeps real pace');
+  pass(HEARTBEAT_MS); clock.beat(); // nobody reads after this beat ...
   // ... and a forward jump afterwards (both APIs together) still gains at most one heartbeat, in total
   pass(30); src += HOUR; // nobody reads until the (on-time) beat: the jump's largest possible gain
   pass(HEARTBEAT_MS - 30); clock.beat();
@@ -221,13 +105,25 @@ test('P2-1 workerClock: a late beat never credits time a reading withheld (one b
   assert.equal(behind(), -HEARTBEAT_MS, 'exactly one heartbeat ahead, once');
   // a late beat with no reading in between still gets its full (up to MAX_BEAT_MS) credit, as before
   const t = clock();
+  pass(HEARTBEAT_MS); clock.beat(); // (on time; nobody reads after it)
   pass(MAX_BEAT_MS); clock.beat();
-  assert.equal(clock() - t, MAX_BEAT_MS);
-  // a reading under the cap withholds nothing: the late beat after it is credited in full too
+  assert.equal(clock() - t, HEARTBEAT_MS + MAX_BEAT_MS);
+  pass(HEARTBEAT_MS); clock.beat(); // (on time; nobody reads after it)
+  // a reading under the cap, taken at least the beat's lateness after the previous beat, withholds
+  // nothing: the late beat after it (here 90 ms late) is credited in full too
   pass(HEARTBEAT_MS - 10);
   const u = clock();
-  pass(MAX_BEAT_MS - HEARTBEAT_MS + 10); clock.beat();
-  assert.equal(clock() - u, MAX_BEAT_MS - HEARTBEAT_MS + 10);
+  pass(HEARTBEAT_MS); clock.beat();
+  // (no reading here: the next interval's first reading is the one 10 ms in)
+  // a reading earlier than the lateness: the beat moves the clock at most one heartbeat past it (the
+  // reading may have been taken just before the beat on a source that stepped back; round 3 tests)
+  pass(10);
+  assert.equal(clock() - u, HEARTBEAT_MS + 10, 'the 90 ms late beat after u was credited in full');
+  assert.equal(behind(), -HEARTBEAT_MS, 'still exactly the one heartbeat of the jump');
+  const w = clock(); // (the same reading 10 ms in)
+  pass(MAX_BEAT_MS - 10); clock.beat();
+  assert.equal(clock() - w, HEARTBEAT_MS);
+  assert.equal(behind(), -HEARTBEAT_MS + (MAX_BEAT_MS - 10 - HEARTBEAT_MS), 'the lateness after it is not credited: the clock only lags');
   // what the readings withheld is not lost for good: resync (no socket, so no deadline) takes it
   clock.resync();
   assert.equal(clock(), src);
@@ -318,8 +214,18 @@ test('P2-1 Worker Lobby: a coupled backward jump holds the clock, then GO and th
     const fast = b.last('rejected');
     assert.equal(fast.reason, 'too-fast');
     assert.ok(fast.waitMs >= 300 && fast.waitMs <= 300 + HEARTBEAT_MS, `waitMs ${fast.waitMs}: the real remaining drive, not an hour more`);
+    // the beat ending the interval of the jump credits nothing past that reading (round 3): the client's
+    // retry may be told to wait the rest of that interval too, but the whole hold stays within one heartbeat
+    const due = rig.real + 300;
     rig.advance(fast.waitMs);
     b.say({ t: 'arrived', roundId: r.roundId, attempt: 1 });
+    const again = a.last('roundOver') ? null : b.last('rejected');
+    if (again) {
+      assert.equal(again.reason, 'too-fast');
+      rig.advance(again.waitMs);
+      b.say({ t: 'arrived', roundId: r.roundId, attempt: 1 });
+    }
+    assert.ok(rig.real - due <= HEARTBEAT_MS, `accepted ${rig.real - due} ms after the real drive time: at most one heartbeat of hold`);
     const over = a.last('roundOver');
     assert.ok(over, 'the valid finish counts');
     assert.ok(Math.abs(over.time * 1000 - legal) <= HEARTBEAT_MS + 100, `time ${over.time} s vs ${legal} ms`);
@@ -374,31 +280,18 @@ for (const withJump of [false, true]) {
   });
 }
 
-test('P3 Node 18: the clock mocks install over a non-writable Performance.prototype.now and restore cleanly', () => {
-  // Node 18's Performance.prototype.now is non-writable; simulate it here (Node 20+ has it writable).
-  const proto = Object.getPrototypeOf(performance);
-  const protoDesc = Object.getOwnPropertyDescriptor(proto, 'now');
-  const ownBefore = Object.getOwnPropertyDescriptor(performance, 'now');
-  const dateNow = Date.now;
-  if (!protoDesc?.configurable) return; // cannot simulate on this runtime (nothing to restore either)
-  Object.defineProperty(proto, 'now', { ...protoDesc, writable: false });
-  try {
-    assert.throws(() => { performance.now = () => 1; }, TypeError, 'plain assignment throws (strict ES module), as on Node 18');
-    assert.equal(Date.now, dateNow);
-    const restore = stubClocks(() => 42);
-    try {
-      assert.equal(performance.now(), 42);
-      assert.equal(Date.now(), 42);
-    } finally {
-      restore();
-    }
-    assert.deepEqual(Object.getOwnPropertyDescriptor(performance, 'now'), ownBefore, 'the shadow is gone (or the own property is back)');
-    assert.equal(Date.now, dateNow);
-    assert.notEqual(performance.now(), 42);
-  } finally {
-    Object.defineProperty(proto, 'now', protoDesc);
-    if (Date.now !== dateNow) Date.now = dateNow;
+test('P3 Node 18: the clock mocks install over a non-writable Performance.prototype.now and restore cleanly', (t) => {
+  // Node 18's Performance.prototype.now is non-writable; simulate it here (Node 20+ has it writable). The
+  // owner of `now` is found by walking the prototype chain: on Node 18 the immediate prototype is
+  // InternalPerformance.prototype (no `now`) and Performance.prototype one level higher owns it. (The round 3
+  // tests also run this on Node 22 with that layout simulated.)
+  const owner = protoOwner(performance, 'now');
+  const desc = owner && Object.getOwnPropertyDescriptor(owner, 'now');
+  if (!desc?.configurable) {
+    t.skip(`cannot simulate Node 18 here: ${owner ? 'the owner of performance.now is not configurable' : 'no prototype of performance owns now'} (node ${process.version})`);
+    return;
   }
+  checkMockOverNonWritableNow(owner);
 });
 
 test('P2-1 what this catches: the Node default clock on coupled Worker sources follows the jumps', () => {
