@@ -12,7 +12,7 @@ import { RaceLink } from './racelink.js';
 import { rankRows, resultRows, champions, progressStatus, resultToApply, whileLive, resultsActions, failedAdvance, settleLocal } from './standings.js';
 import { makeTrain, patternTexture, trackGeoms, M } from './models.js';
 import { PAINTS, PATTERN_SHOP, ENGINES, hasEngine, ADDONS, CHECKIN_REWARDS, REPAIR_PRICE, upgradeSave, maxCondition, turboSpeed, skinOf, hasPattern, parTimes, starsFor, checkIn, checkInDue, dailyChallenge, totalStars, today,
-  GADGETS, GADGET_PACK, todaysTrip, skillUpdate, TRIP_BONUS, MISSION_COINS, MISSION_BONUS, todaysMissions, missionEvent, swapMission, STICKERS, STICKER_GROUPS, STICKER_COINS, stickerEvent,
+  GADGETS, GADGET_PACK, todaysTrip, tripWin, skillUpdate, TRIP_BONUS, RESET_STARS_CONFIRM, RESET_STARS_DONE, resetAdventureStars, MISSION_COINS, MISSION_BONUS, todaysMissions, missionEvent, swapMission, STICKERS, STICKER_GROUPS, STICKER_COINS, stickerEvent,
   AVATARS, avatarIcon, avatarName, hasAvatar, avatarOf } from './progress.js';
 
 const $ = (s) => document.querySelector(s);
@@ -574,7 +574,8 @@ function beginMatch({ mode, level, players, title, roundLabel, campaign = null, 
 function startSingle(opts = {}) {
   const { campaign = null, difficulty = 'easy', daily = null, repair = false, trip = null } = opts;
   if (!repair && save.condition <= 0) { repairPrompt(() => startSingle(opts)); return; }
-  const stop = trip !== null ? todaysTrip(save).stops[trip] : null;
+  const tripStart = trip !== null ? todaysTrip(save) : null; // a win credits this trip, even after midnight
+  const stop = tripStart ? tripStart.stops[trip] : null;
   const params = campaign ? campaignParams(campaign) : daily ? randomParams(daily.difficulty, daily.seed)
     : stop ? { ...randomParams(stop.difficulty, stop.seed), theme: stop.theme, tod: stop.tod, name: `Stop ${trip + 1} of 3` }
     : randomParams(difficulty, opts.seed ?? randSeed());
@@ -584,6 +585,7 @@ function startSingle(opts = {}) {
   beginMatch({ mode: 'single', level, players: [me], campaign, difficulty: params.difficulty, title, superSec: repair ? 0 : save.settings.superSec });
   game.daily = daily;
   game.trip = trip;
+  game.tripStart = tripStart;
   game.repair = repair;
   game.after = opts.after;
   game.restart = { campaign, difficulty: params.difficulty, daily, trip };
@@ -989,10 +991,10 @@ function singleResult(p) {
     coins = best ? 5 : 30;
     if (!best || time < best) save.daily.done[g.daily.date] = time;
   } else if (g.trip !== null && g.trip !== undefined) {
-    const trip = todaysTrip(save);
-    coins = trip.done[g.trip] ? 3 : 15;
-    trip.done[g.trip] = true;
-    if (!trip.bonus && trip.done.every(Boolean)) { trip.bonus = true; coins += TRIP_BONUS; g.tripFinished = true; }
+    const r = tripWin(save, g.tripStart, g.trip);
+    coins = r.coins;
+    g.tripFinished = r.finished;
+    g.tripStart = r.trip;
   } else {
     coins = 3 + g.level.gapCount * 2;
   }
@@ -1020,9 +1022,10 @@ function singleResult(p) {
     }).catch(() => { const el = $('#rank-line'); if (el) el.textContent = 'Rankings need the internet'; });
   }
   if (g.trip !== null && g.trip !== undefined) {
-    const trip = todaysTrip(save);
-    const next = trip.done.findIndex((d) => !d);
-    const dots = `<p class="trip-line">${trip.done.map((d) => (d ? '🟠' : '⚪')).join(' ')}</p>`;
+    const trip = g.tripStart; // the trip the run was credited to (tripWin), even if a new day has begun
+    // "Next stop" plays today's trip, so it is only offered while the run's trip is still today's
+    const next = trip.date === today() ? trip.done.findIndex((d) => !d) : -1;
+    const dots =`<p class="trip-line">${trip.done.map((d) => (d ? '🟠' : '⚪')).join(' ')}</p>`;
     const extra = g.tripFinished ? `<p class="coins-won">🧭 Trip complete! +🪙 ${TRIP_BONUS} bonus</p><p class="muted">A new trip is ready tomorrow.</p>` : '';
     const btns = next >= 0 ? [{ label: `Next stop ${next + 1} ▶`, onClick: () => startSingle({ trip: next }) }] : [];
     btns.push({ label: '🏠 Menu', cls: 'c-blue', onClick: () => goMenu() });
@@ -1714,10 +1717,10 @@ $('#set-buzz').addEventListener('change', (e) => { save.settings.buzz = e.target
 $('#set-sound').addEventListener('change', (e) => { save.settings.sound = e.target.checked; setSound(e.target.checked); persist(); syncSoundBtn(); });
 $('#set-unlock').addEventListener('change', (e) => { save.settings.unlock = e.target.checked; persist(); });
 $('#set-reset').addEventListener('click', () => {
-  if (!confirm('Reset all stars and progress?')) return;
-  save.stars = {};
+  if (!confirm(RESET_STARS_CONFIRM)) return;
+  resetAdventureStars(save);
   persist();
-  toast('Progress reset', '', '');
+  toast(RESET_STARS_DONE, '', '');
 });
 
 // ---------------- top bar ----------------

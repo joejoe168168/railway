@@ -1,8 +1,8 @@
 // Rail Quest server: serves the game and runs online multiplayer rooms over WebSocket.
 //   npm install && npm start   ->   http://localhost:3000
 import http from 'node:http';
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
-import { extname, join, normalize, dirname } from 'node:path';
+import { readFile, writeFile, mkdir, realpath } from 'node:fs/promises';
+import { extname, join, dirname, resolve, relative, isAbsolute, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { createRooms, MAX_FRAME_BYTES } from './rooms.js';
@@ -10,7 +10,9 @@ import { createScores, bodyReader, TOO_LARGE } from './scores.js';
 
 const PORT = Number(process.env.PORT) || 3000;
 const ROOT = dirname(fileURLToPath(import.meta.url));
-const PUBLIC = join(ROOT, 'public');
+// PUBLIC_DIR is only a test hook (tests/static-path.test.mjs serves a scratch folder); the game uses ./public.
+const PUBLIC = resolve(process.env.PUBLIC_DIR || join(ROOT, 'public'));
+const PUBLIC_REAL = await realpath(PUBLIC).catch(() => PUBLIC);
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json', '.wasm': 'application/wasm',
@@ -60,21 +62,42 @@ async function api(req, res, url) {
   res.end(JSON.stringify(json));
 }
 
+/**
+ * True when `p` is `root` itself or below it. path.relative is separator-aware, so a sibling such as
+ * "public-x" (which a plain startsWith(PUBLIC) let through) comes out as "../public-x" and is refused.
+ */
+function inside(root, p) {
+  const rel = relative(root, p);
+  return !isAbsolute(rel) && rel.split(sep)[0] !== '..';
+}
+const OUTSIDE = Object.assign(new Error('outside public'), { code: 'OUTSIDE' });
+/**
+ * Read a file under public, following a symlink only when its real target is still inside public.
+ * Throws OUTSIDE (→ 403) for an escaping symlink; a missing file throws ENOENT as before (→ 404).
+ */
+async function readPublic(file) {
+  const real = await realpath(file);
+  if (!inside(PUBLIC_REAL, real)) throw OUTSIDE;
+  return readFile(real);
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://x');
     if (url.pathname.startsWith('/api/')) return await api(req, res, url);
     let path = decodeURIComponent(url.pathname);
     if (path.endsWith('/')) path += 'index.html';
-    const file = normalize(join(PUBLIC, path));
-    if (!file.startsWith(PUBLIC)) { res.writeHead(403).end(); return; }
+    const file = join(PUBLIC, path);
+    if (!inside(PUBLIC, file)) { res.writeHead(403).end(); return; }
     // Voice models are stored as <25 MB parts (Cloudflare's file limit) and joined here.
     // Long immutable cache matches worker.js. Clients put ?v= on the URL to bust it.
     const model = path.startsWith('/models/');
     const cache = model ? 'public, max-age=31536000, immutable' : 'no-cache';
     if (file.endsWith('.tar.gz')) {
       const parts = [];
-      for (let i = 0; ; i++) { try { parts.push(await readFile(`${file}.part${i}`)); } catch { break; } }
+      for (let i = 0; ; i++) {
+        try { parts.push(await readPublic(`${file}.part${i}`)); } catch (e) { if (e === OUTSIDE) throw e; break; }
+      }
       if (parts.length) {
         const data = Buffer.concat(parts);
         res.writeHead(200, { 'Content-Type': 'application/gzip', 'Content-Length': data.length, 'Cache-Control': cache });
@@ -82,10 +105,11 @@ const server = http.createServer(async (req, res) => {
         return;
       }
     }
-    const data = await readFile(file);
+    const data = await readPublic(file);
     res.writeHead(200, { 'Content-Type': MIME[extname(file)] || 'application/octet-stream', 'Cache-Control': cache });
     res.end(data);
-  } catch {
+  } catch (e) {
+    if (e === OUTSIDE) { res.writeHead(403).end(); return; }
     res.writeHead(404, { 'Content-Type': 'text/plain' }).end('Not found');
   }
 });

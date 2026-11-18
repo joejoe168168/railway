@@ -61,6 +61,8 @@ That's it. From now on, every push to `main` builds and deploys automatically. P
 
 ## Option B: deploy from your own computer
 
+Wrangler needs **Node 22 or newer** (check with `node --version`). The plain Node server (`npm start`) still runs on Node 18+.
+
 ```bash
 npm install
 npx wrangler login      # opens the browser to log in to Cloudflare

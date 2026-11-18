@@ -13,7 +13,7 @@ npm start
 
 Then open **http://localhost:3000** in Chrome or Edge.
 
-Requires Node 18 or newer. `npm install` also copies three.js and the offline voice engine into `public/vendor/`, so the game works without internet. The only exceptions are the Google font and the browser's own voice recognition (choose Offline voice in Settings to avoid it).
+The Node server (`npm start`) needs Node 18 or newer. The Cloudflare tools (`npm run dev:cf`, `npm run deploy`, anything that runs Wrangler) need **Node 22 or newer**, because the locked Wrangler version requires it. On Node 18–21, `npm install` prints an engine warning for Wrangler; that is harmless for `npm start` (or skip the Cloudflare tools with `npm install --omit=dev`). `npm install` also copies three.js and the offline voice engine into `public/vendor/`, so the game works without internet. The only exceptions are the Google font and the browser's own voice recognition (choose Offline voice in Settings to avoid it).
 
 ## Game modes
 
@@ -145,7 +145,7 @@ The game is static files plus one WebSocket endpoint for online rooms and a smal
 
 Every push to `main` then redeploys to `https://railway.<your-subdomain>.workers.dev`.
 
-**From your computer:**
+**From your computer** (Node 22 or newer, for Wrangler):
 
 ```bash
 npx wrangler login
