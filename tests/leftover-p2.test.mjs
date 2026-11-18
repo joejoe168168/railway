@@ -2,7 +2,8 @@
 //   P2-1 monotonic room clock         P2-2 render-independent online finish
 //   P2-3 one Create/Join in flight     P2-4 one idempotent results path
 //   P2-5 score body limits (Node + Worker adapters)   P2-6 score retries repair the whole-game board
-// No browser: P2-2 drives the real world.js Board.run / updateRun in Node with simulated frames.
+// No browser: P2-2 drives the real world.js Board.run / updateRun in Node with simulated frames and fake
+// timers (the finish timer, world.js armFinish; see also leftover-r2.test.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -188,18 +189,31 @@ function headlessBoard(level) {
 /**
  * Launch the solution on a board and play frames of `frames` ms (cycled) like main.js frame(): each frame
  * updates the run with dt = min(0.05, raw / 1000). clock: online (performance.now-driven) or not.
+ * timers: the page's event loop runs the run's finish timer (world.js armFinish) at its due time, between
+ * frames; false = frames only (the old arrival path, kept to show what the timer fixes).
  * Returns the time from launch to onArrive (the finish the page sends) and the largest frame used.
  */
-function driveFrames(level, frames, { clock = true } = {}) {
+function driveFrames(level, frames, { clock = true, timers = true } = {}) {
   const b = headlessBoard(level);
   let mono = 123_456;
   let arrivedAt = null, done = false;
-  const run = b.run(level.solution, { speed: 1, clock: clock ? () => mono : undefined, onArrive: () => { arrivedAt ??= mono; }, onDone: () => { done = true; } });
+  const pending = [];
+  const setTimer = (fn, ms) => { const t = { at: mono + ms, fn }; if (timers) pending.push(t); return t; };
+  const clearTimer = (t) => { const i = pending.indexOf(t); if (i >= 0) pending.splice(i, 1); };
+  const run = b.run(level.solution, { speed: 1, clock: clock ? () => mono : undefined, setTimer, clearTimer, onArrive: () => { arrivedAt ??= mono; }, onDone: () => { done = true; } });
   const launch = mono;
   let maxFrame = 0;
   for (let f = 0; f < 500_000 && !done; f++) {
     const raw = frames[f % frames.length];
-    mono += raw;
+    const end = mono + raw;
+    for (;;) { // timers due before this frame run first, at their own time
+      pending.sort((x, y) => x.at - y.at);
+      if (!pending.length || pending[0].at > end) break;
+      const t = pending.shift();
+      mono = Math.max(mono, t.at);
+      t.fn();
+    }
+    mono = end;
     if (arrivedAt === null) maxFrame = Math.max(maxFrame, raw);
     const d0 = run.d;
     b.updateRun(run, Math.min(0.05, raw / 1000));
@@ -215,29 +229,39 @@ function driveFrames(level, frames, { clock = true } = {}) {
 }
 
 test('P2-2 online finish: the same launch finishes at the drive time on any frame rate (slow, irregular, stalled)', () => {
+  const FRAMES = [
+    ['60 fps', [1000 / 60]], ['15 fps', [1000 / 15]], ['7 fps', [143]],
+    ['irregular', [16, 120, 33, 250, 16, 70, 9, 180]], ['stall', [16, 16, 16, 2500, 16, 33]],
+  ];
   for (const n of [2, 77, 140]) {
     const lvl = generateLevel(campaignParams(n));
     const legal = legalFor(lvl);
     const results = [];
-    for (const [name, frames] of [
-      ['60 fps', [1000 / 60]], ['15 fps', [1000 / 15]], ['7 fps', [143]],
-      ['irregular', [16, 120, 33, 250, 16, 70, 9, 180]], ['stall', [16, 16, 16, 2500, 16, 33]],
-    ]) {
-      const { elapsed, maxFrame } = driveFrames(lvl, frames);
-      // never earlier than the server allows (to the ms rounding), at most one frame late
-      assert.ok(elapsed >= legal - 1, `L${n} ${name}: arrived after ${elapsed} ms, legal ${legal} ms`);
-      assert.ok(elapsed <= legal + maxFrame, `L${n} ${name}: ${elapsed} ms is more than one frame (${maxFrame} ms) after ${legal} ms`);
+    for (const [name, frames] of FRAMES) {
+      const { elapsed } = driveFrames(lvl, frames);
+      // the finish timer reports it at the shared travel time: never earlier, and no frame of lateness
+      assert.ok(elapsed >= legal - 1 && elapsed <= legal, `L${n} ${name}: arrived after ${elapsed} ms, legal ${legal} ms`);
       results.push(elapsed);
     }
-    // identical launches on very different devices finish within one slow frame of each other
-    assert.ok(Math.max(...results) - Math.min(...results) <= 2500, `L${n}: ${results}`);
-    const smooth = results.slice(0, 4);
-    assert.ok(Math.max(...smooth) - Math.min(...smooth) <= 250, `L${n}: ${smooth}`);
+    // identical launches on very different devices finish at the same moment
+    assert.ok(Math.max(...results) - Math.min(...results) <= 1, `L${n}: ${results}`);
+    // what the timer fixes: with frames alone the finish waited for the next frame (here the 2.5 s stall)
+    const { elapsed: framesOnly, maxFrame } = driveFrames(lvl, FRAMES[4][1], { timers: false });
+    assert.ok(framesOnly >= legal - 1 && framesOnly <= legal + maxFrame);
+  }
+  {
+    // a stall across the deadline: frames alone were late by most of the stall, the timer is not
+    const lvl = generateLevel(campaignParams(2));
+    const legal = legalFor(lvl);
+    const lead = Math.floor(legal / 16) - 2; // 16 ms frames up to just before the deadline, then a 2.5 s stall
+    const frames = [...Array(lead).fill(16), 2500, ...Array(200).fill(16)];
+    assert.ok(driveFrames(lvl, frames, { timers: false }).elapsed > legal + 2000, 'frames only: the finish waited for the stall to end');
+    assert.equal(driveFrames(lvl, frames).elapsed, legal, 'finish timer: on time through the stall');
   }
   // the old frame-summed drive (dt capped at 50 ms) lags at 15 fps: what this test would have caught
   const lvl = generateLevel(campaignParams(2));
   const legal = legalFor(lvl);
-  const old = driveFrames(lvl, [1000 / 15], { clock: false }).elapsed;
+  const old = driveFrames(lvl, [1000 / 15], { clock: false, timers: false }).elapsed;
   assert.ok(old > legal * 1.25, `frame-summed: ${old} ms vs ${legal} ms`);
   // single player keeps the frame-driven train (pauses, the Turbo add-on and timeScale still apply)
   assert.ok(Math.abs(driveFrames(lvl, [1000 / 60], { clock: false }).elapsed - legal) < 40);

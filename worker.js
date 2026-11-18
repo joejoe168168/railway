@@ -2,7 +2,7 @@
 //   npx wrangler dev      ->  http://localhost:8787
 //   npx wrangler deploy
 import { DurableObject } from 'cloudflare:workers';
-import { createRooms } from './rooms.js';
+import { createRooms, workerClock, HEARTBEAT_MS } from './rooms.js';
 import { createScores, bodyReader, TOO_LARGE } from './scores.js';
 
 export default {
@@ -62,7 +62,27 @@ async function joinParts(env, url) {
 export class Lobby extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    this.rooms = createRooms();
+    // Room times come from workerClock, not the Node default: in deployed Workers Date.now() and
+    // performance.now() are the same last-I/O timestamp, so performance.now() is no independent monotonic
+    // source here. workerClock bounds every reading by a heartbeat (rooms.js), so a wall-clock jump can
+    // neither open a countdown nor shorten a drive by more than HEARTBEAT_MS.
+    this.clock = workerClock();
+    this.rooms = createRooms({ now: this.clock });
+    this.sockets = 0;
+    this.heartbeat = null;
+  }
+
+  /** The clock's heartbeat runs while at least one socket is connected (the object is awake then anyway). */
+  connected(n) {
+    this.sockets = Math.max(0, this.sockets + n);
+    if (this.sockets > 0 && this.heartbeat === null) {
+      this.clock.resync(); // no socket until now, so no room and no deadline: take the full elapsed time
+      this.heartbeat = setInterval(() => this.clock.beat(), HEARTBEAT_MS);
+      this.heartbeat?.unref?.(); // (Node tests only: a Workers interval id is a number)
+    } else if (this.sockets === 0 && this.heartbeat !== null) {
+      clearInterval(this.heartbeat);
+      this.heartbeat = null;
+    }
   }
 
   fetch() {
@@ -70,14 +90,24 @@ export class Lobby extends DurableObject {
     // Plain accept() (not the hibernation API): rooms live in memory, and the object
     // stays awake only while someone is connected.
     serverSide.accept();
-    const client = this.rooms.open(serverSide);
+    this.connected(1); // before open(): the hello stamp already comes from a running clock
+    let client = null, gone = false;
+    // The socket ends once: closed by the peer (close / error, which may both fire) or by rooms.js (1003 /
+    // 1008 / 1009). Only then does it stop counting towards the heartbeat.
+    const drop = () => {
+      if (client) this.rooms.close(client);
+      if (!gone) { gone = true; this.connected(-1); }
+    };
+    client = this.rooms.open({
+      send: (s) => serverSide.send(s),
+      close: (code, reason) => { try { serverSide.close(code, reason); } finally { drop(); } },
+    });
     serverSide.addEventListener('message', (ev) => {
       // A bad frame must never throw out of the socket callback. Every frame (text or binary, any size)
       // goes to rooms.frame(): it is charged to the sender's budget, frames over MAX_FRAME_BYTES (text or
       // binary) close with 1009 and other binary frames with 1003: size before type, like Node's maxPayload.
       try { this.rooms.frame(client, ev.data); } catch { /* ignore */ }
     });
-    const drop = () => this.rooms.close(client);
     serverSide.addEventListener('close', drop);
     serverSide.addEventListener('error', drop);
     return new Response(null, { status: 101, webSocket: clientSide });
