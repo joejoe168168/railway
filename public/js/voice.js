@@ -1,8 +1,9 @@
 // Voice commands using the browser's Web Speech API (Chrome, Edge, Safari).
 // Understands English, Cantonese and Mandarin, e.g.
 //   "go straight, then turn left, then turn right"   "直行 左轉 右轉"
-// Direction words are acted on as soon as they are heard (interim results);
-// control words (go / start, undo, clear) wait for the final result.
+// Commands are acted on only from final results. Interim results are provisional (the recogniser may still
+// change "left" to "right", or withdraw it), so they only update the transcript the player sees; a piece is
+// placed once its words are final, and never has to be taken back.
 //
 // Primary UX: only four voice intents fire the game — left, right, go, straight.
 // ASR often mishears them, so we aggressively normalise near-misses (white→right,
@@ -312,8 +313,9 @@ export class Voice {
         const text = pickBestTranscript(alts) || r[0].transcript;
         const final = r.isFinal;
         this.onTranscript(text, final);
+        if (!final) continue; // provisional: shown, not played (see the top of this file)
         const { intents } = parsePhrase(text, { final });
-        const done = this.applied.get(i) || 0; // intents of this result already applied
+        const done = this.applied.get(i) || 0; // a final result delivered again is not applied twice
         const k = applyIntents(intents, done, final, { onDirection: (c) => this.onDirection(c), onControl: (c) => this.onControl(c), alive: live });
         this.applied.set(i, Math.max(done, k));
       }

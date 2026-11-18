@@ -262,7 +262,6 @@ export class OfflineVoice {
     this.onControl = () => {};
     this.onTranscript = () => {};
     this.onState = () => {};
-    this.applied = 0; // intents (parsePhrase) already applied from the current utterance
   }
 
   static handles(lang) { return lang.startsWith('en'); }
@@ -297,7 +296,6 @@ export class OfflineVoice {
       src.connect(proc);
       proc.connect(ctx.destination);
       this.rec = rec;
-      this.applied = 0;
       this.onState('listening');
       return true;
     } catch (e) {
@@ -330,9 +328,11 @@ export class OfflineVoice {
   _heard(raw, final) {
     const text = (raw || '').replace(/\[unk\]/g, ' ').replace(/\s+/g, ' ').trim();
     if (text) this.onTranscript(text, final);
+    // A partial result is provisional (the next one may change or drop its words): it is shown, not played.
+    // Each final result is one utterance, applied once, in order (voice.js applyIntents).
+    if (!final) return;
     const { intents } = parsePhrase(text, { final });
     const rec = this.rec;
-    const k = applyIntents(intents, this.applied, final, { onDirection: (c) => this.onDirection(c), onControl: (c) => this.onControl(c), alive: () => this.rec === rec });
-    this.applied = final ? 0 : Math.max(this.applied, k);
+    applyIntents(intents, 0, final, { onDirection: (c) => this.onDirection(c), onControl: (c) => this.onControl(c), alive: () => this.rec === rec });
   }
 }

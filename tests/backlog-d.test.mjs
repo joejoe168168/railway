@@ -3,6 +3,7 @@
 //   D2 P2.11 pause freezes Auto-Go, the boards (simulation) and the clocks of local games; online says it can't
 //   D3 P2.10 "Saved on this device" needs archive + engine; the service-worker wait is bounded
 //   D4 P2.9  multiword phrases are one command; directions and controls keep their spoken order
+//   D5 P2.8  only final recognition results place pieces (interim / partial results are shown, not played)
 // No browser: the voice engines run in Node against scripted SpeechRecognition / Vosk / getUserMedia / Cache
 // stand-ins (voice-rig.mjs), and main.js functions are run from the page source against stubs.
 // Run: node --test --test-concurrency=1 tests/backlog-d.test.mjs
@@ -582,6 +583,78 @@ test('D4 offline voice: the same order and one piece per phrase', async () => {
     rec.emit('partialresult', 'left');
     rec.emit('result', 'left undo');
     assert.deepEqual(got.seq, ['CLEAR', 'L', 'S', 'L', 'UNDO']);
+    v.stop();
+  } finally { rig.restore(); }
+});
+
+// ================================================================== D5 P2.8
+
+test('D5 browser voice: an interim direction the recognizer revises is never placed; only the final one is', async () => {
+  const restore = installBrowserSR();
+  try {
+    const v = new Voice();
+    const got = recorder(v);
+    v.start('en-US');
+    await flush();
+    const rec = FakeSR.all[0];
+    rec.result([['left', false]]);
+    rec.result([['right', false]]); // same count, different direction
+    assert.deepEqual(got.seq, [], 'nothing placed from provisional words');
+    assert.deepEqual(got.transcripts.map(([t]) => t), ['left', 'right'], 'but the player sees them at once');
+    rec.result([['right', true]]);
+    assert.deepEqual(got.seq, ['R'], 'the final direction, once');
+    rec.result([['right', true]]); // the same final delivered again
+    assert.deepEqual(got.seq, ['R']);
+    // a longer interim that the final shortens: only what is final counts
+    rec.result([['right', true], ['straight left', false]], 1);
+    rec.result([['right', true], ['straight', true]], 1);
+    assert.deepEqual(got.seq, ['R', 'S']);
+    v.stop();
+  } finally { restore(); }
+});
+
+test('D5 browser voice: an interim result that is withdrawn places nothing', async () => {
+  const restore = installBrowserSR();
+  try {
+    const v = new Voice();
+    const got = recorder(v);
+    v.start('en-US');
+    await flush();
+    const rec = FakeSR.all[0];
+    rec.result([['left', false]]);
+    rec.result([]); // the recognizer dropped it (noise)
+    rec.result([['', true]], 0); // or finalised it as nothing
+    rec.onend(); // the session ends and restarts
+    await new Promise((r) => setTimeout(r, 200));
+    FakeSR.all[FakeSR.all.length - 1].result([['go', true]]);
+    assert.deepEqual(got.seq, ['GO'], 'no piece from the withdrawn "left"');
+    v.stop();
+  } finally { restore(); }
+});
+
+test('D5 offline voice: partial results are provisional; revised or dropped words place nothing', async () => {
+  const rig = installOfflineStubs();
+  try {
+    const cache = await rig.caches.open('railquest-voice-v1');
+    await cache.put(ARCHIVE, new Response('model'));
+    await cache.put(ENGINE, new Response('engine'));
+    const { OfflineVoice: Fresh } = await freshOffline();
+    const v = new Fresh();
+    const got = recorder(v);
+    assert.equal(await v.start(), true);
+    const rec = FakeKaldi.all[FakeKaldi.all.length - 1];
+    rec.emit('partialresult', 'left');
+    rec.emit('partialresult', 'right'); // revised, same count
+    assert.deepEqual(got.seq, []);
+    rec.emit('result', 'right');
+    assert.deepEqual(got.seq, ['R']);
+    rec.emit('partialresult', 'straight');
+    rec.emit('result', '[unk]'); // the utterance turned out to be noise
+    assert.deepEqual(got.seq, ['R'], 'no straight from the dropped partial');
+    rec.emit('partialresult', 'left right');
+    rec.emit('result', 'left right');
+    assert.deepEqual(got.seq, ['R', 'L', 'R'], 'a final utterance is applied whole, once');
+    assert.ok(got.transcripts.some(([t, f]) => t === 'straight' && f === false), 'partials still show as you speak');
     v.stop();
   } finally { rig.restore(); }
 });
