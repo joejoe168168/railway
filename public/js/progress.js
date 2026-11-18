@@ -169,6 +169,19 @@ export function upgradeSave(s, d) {
   return s;
 }
 
+// Settings → "Reset Adventure stars". It clears the Adventure stars and nothing else, and the confirmation
+// says exactly that (tests/reset-stars.test.mjs checks the words against what resetAdventureStars does).
+export const RESET_STARS_LABEL = 'Reset Adventure stars';
+export const RESET_STARS_CONFIRM = 'Reset Adventure stars?\n\n'
+  + 'This clears the stars on every Adventure level, so each world starts again from its first level '
+  + '(unless "Unlock all levels" is on). Engines and patterns you earned '
+  + '(not bought) by finishing levels or collecting stars lock again until you earn them again.\n\n'
+  + "Kept: coins, best times, Garage items you bought, stickers, missions, Daily Challenge results, Today's Trip and your settings.";
+export const RESET_STARS_DONE = 'Adventure stars reset';
+export function resetAdventureStars(s) {
+  s.stars = {};
+}
+
 function newPlayerId() {
   let id = '';
   while (id.length < 16) id += Math.random().toString(36).slice(2);

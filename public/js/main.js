@@ -12,7 +12,7 @@ import { RaceLink } from './racelink.js';
 import { rankRows, resultRows, champions, progressStatus, resultToApply, whileLive, resultsActions, failedAdvance, settleLocal } from './standings.js';
 import { makeTrain, patternTexture, trackGeoms, M } from './models.js';
 import { PAINTS, PATTERN_SHOP, ENGINES, hasEngine, ADDONS, CHECKIN_REWARDS, REPAIR_PRICE, upgradeSave, maxCondition, turboSpeed, skinOf, hasPattern, parTimes, starsFor, checkIn, checkInDue, dailyChallenge, totalStars, today,
-  GADGETS, GADGET_PACK, todaysTrip, tripWin, skillUpdate, TRIP_BONUS, MISSION_COINS, MISSION_BONUS, todaysMissions, missionEvent, swapMission, STICKERS, STICKER_GROUPS, STICKER_COINS, stickerEvent,
+  GADGETS, GADGET_PACK, todaysTrip, tripWin, skillUpdate, TRIP_BONUS, RESET_STARS_CONFIRM, RESET_STARS_DONE, resetAdventureStars, MISSION_COINS, MISSION_BONUS, todaysMissions, missionEvent, swapMission, STICKERS, STICKER_GROUPS, STICKER_COINS, stickerEvent,
   AVATARS, avatarIcon, avatarName, hasAvatar, avatarOf } from './progress.js';
 
 const $ = (s) => document.querySelector(s);
@@ -1717,10 +1717,10 @@ $('#set-buzz').addEventListener('change', (e) => { save.settings.buzz = e.target
 $('#set-sound').addEventListener('change', (e) => { save.settings.sound = e.target.checked; setSound(e.target.checked); persist(); syncSoundBtn(); });
 $('#set-unlock').addEventListener('change', (e) => { save.settings.unlock = e.target.checked; persist(); });
 $('#set-reset').addEventListener('click', () => {
-  if (!confirm('Reset all stars and progress?')) return;
-  save.stars = {};
+  if (!confirm(RESET_STARS_CONFIRM)) return;
+  resetAdventureStars(save);
   persist();
-  toast('Progress reset', '', '');
+  toast(RESET_STARS_DONE, '', '');
 });
 
 // ---------------- top bar ----------------
