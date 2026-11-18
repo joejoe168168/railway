@@ -22,6 +22,20 @@ export function validBoard(board) {
   return true;
 }
 export const validPlayer = (player) => typeof player === 'string' && PLAYER.test(player);
+const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+/**
+ * Why a POST /api/score body is malformed (an error string), or null when its shape is right: a plain
+ * object with a valid board and player, `time` a finite number, `name` a string (or absent / null),
+ * `stars` / `solved` finite numbers (or absent / null). Ranges are checked later by submit().
+ */
+export function badFields(body) {
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) return 'bad request';
+  if (!validBoard(body.board) || !validPlayer(body.player)) return 'bad request';
+  if (body.name !== undefined && body.name !== null && typeof body.name !== 'string') return 'bad field: name';
+  if (!isNum(body.time)) return 'bad field: time';
+  for (const k of ['stars', 'solved']) if (body[k] !== undefined && body[k] !== null && !isNum(body[k])) return `bad field: ${k}`;
+  return null;
+}
 // sort: more puzzles (Rush), more stars, then faster
 const better = (a, b) => (b.solved || 0) - (a.solved || 0) || (b.stars || 0) - (a.stars || 0) || a.time - b.time;
 
@@ -38,12 +52,14 @@ export function createScores(store) {
   }
 
   async function submit(body) {
-    const { board, player } = body || {};
-    const name = String(body?.name || 'Engineer').replace(/[<>]/g, '').trim().slice(0, 16) || 'Engineer';
-    const time = Math.round(Number(body?.time) * 10) / 10;
-    const stars = Number(body?.stars);
-    const solved = Number(body?.solved);
-    if (!validBoard(board) || !validPlayer(player)) return { error: 'bad request' };
+    // Shape and primitive types first: nothing below may coerce a client value that could throw
+    // (e.g. {"name":{"toString":1}} makes String() throw) or turn into something else ("12" → 12).
+    const bad = badFields(body);
+    if (bad) return { error: bad };
+    const { board, player } = body;
+    const name = (body.name ?? '').replace(/[<>]/g, '').trim().slice(0, 16) || 'Engineer';
+    const time = Math.round(body.time * 10) / 10;
+    const { stars, solved } = body;
     const rush = board === 'rush';
     if (rush ? !(Number.isInteger(solved) && solved >= 1 && solved <= 200 && time > 0 && time <= 120)
       : !(time >= 1 && time <= 3600) || ![1, 2, 3].includes(stars)) return { error: 'bad score' };

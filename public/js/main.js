@@ -8,6 +8,8 @@ import { horn, sfx, setSound, unlockAudio } from './audio.js';
 import { Voice, VOICE_LANGS } from './voice.js';
 import { OfflineVoice, prepareOfflineModel, preloadOfflineModel, connectionIsCheap, onModelProgress, getModelProgress, modelSaved } from './voice-offline.js';
 import { Net, CLIENT_PROTOCOL } from './net.js';
+import { RaceLink } from './racelink.js';
+import { rankRows, resultRows, champions, progressStatus } from './standings.js';
 import { makeTrain, patternTexture, trackGeoms, M } from './models.js';
 import { PAINTS, PATTERN_SHOP, ENGINES, hasEngine, ADDONS, CHECKIN_REWARDS, REPAIR_PRICE, upgradeSave, maxCondition, turboSpeed, skinOf, hasPattern, parTimes, starsFor, checkIn, checkInDue, dailyChallenge, totalStars, today,
   GADGETS, GADGET_PACK, todaysTrip, skillUpdate, TRIP_BONUS, MISSION_COINS, MISSION_BONUS, todaysMissions, missionEvent, swapMission, STICKERS, STICKER_GROUPS, STICKER_COINS, stickerEvent,
@@ -111,12 +113,16 @@ const engines = { browser: new Voice(), offline: new OfflineVoice() };
 let voice = engines.browser;
 const net = new Net();
 // the latest room snapshot: { code, hostId, players, standings, difficulty, rounds, superSec, pick, state,
-// round, level, startAt, last (the last roundOver, between rounds), opp: {id: progress}, resultsKey }
+// round, roundId, level, startAt, last (the last roundOver, between rounds), opp: {id: progress}, resultsKey }
 let online = null;
+// launches and finishes of the online round in play: acked, retried, tied to roundId + attempt (racelink.js)
+const race = new RaceLink({ send: (m) => net.send(m), serverNow: () => net.serverNow(), onFail: (what, reason) => raceFailed(what, reason) });
 
 // ---------------- screens ----------------
 const SCREENS = ['title', 'levels', 'quick', 'local', 'online', 'lobby', 'settings', 'help', 'garage', 'ranks', 'stickers'];
 function show(name) {
+  // leaving Create / Join before a room answered: cancel that attempt, so it can't pull this page into a room later
+  if (name !== 'online' && name !== 'lobby') cancelOnlineAttempt();
   for (const s of SCREENS) $('#scr-' + s).hidden = s !== name;
   if (name === 'title') { renderWallet(); renderPlay(); if (checkInDue(save)) setTimeout(checkInModal, 600); }
   if (name === 'garage') renderGarage();
@@ -130,7 +136,7 @@ function show(name) {
   if (name === 'online') { $('#online-name').value = save.name; $('#online-status').textContent = ''; renderAvatarPicker($('#online-avatars')); renderAvatarNow(); }
   if (name === 'lobby') { $('#lobby-avatars').hidden = true; $('#lobby-avatar-btn').setAttribute('aria-expanded', 'false'); }
 }
-function hideScreens() { for (const s of SCREENS) $('#scr-' + s).hidden = true; }
+function hideScreens() { cancelOnlineAttempt(); for (const s of SCREENS) $('#scr-' + s).hidden = true; }
 
 $$('[data-go]').forEach((b) => b.addEventListener('click', () => { sfx.click(); show(b.dataset.go); }));
 
@@ -417,7 +423,8 @@ function renderPanel(p) {
   p.panel.querySelector('.chips').innerHTML = chips.join('');
   // split screen, Super mode: the look-countdown sits in the panel, not over the middle of the board
   const peeking = p.state === 'build' && p.peekLeft > 0 && game.players.length > 1;
-  const status = peeking ? `👀 ${p.peekLeft}` : { build: '', running: '🚂 Choo choo!', crashed: '💥 Oops!', won: '🏁 Arrived!', done: '' }[p.state] || '';
+  // 'arriving' (online): the train is at the station, the server has not decided the round yet
+  const status = peeking ? `👀 ${p.peekLeft}` : { build: '', running: '🚂 Choo choo!', crashed: '💥 Oops!', arriving: '⏳ Checking finish…', won: '🏁 Arrived!', done: '' }[p.state] || '';
   const st = p.panel.querySelector('.status');
   st.textContent = status;
   st.classList.toggle('peeking', peeking);
@@ -497,6 +504,7 @@ function flashButton(p, a) {
 
 // ---------------- game lifecycle ----------------
 function endGame() {
+  race.end(); // no launch / finish retries outlive the board they belong to
   if (game) {
     for (const p of game.players) { clearTimeout(p.autoTimer); clearInterval(p.peekTimer); }
     clearTimeout(game.countdownTimer);
@@ -640,23 +648,29 @@ function countdown(after) {
 // Online races: the same 3-2-1-GO, but lined up with the server's `startAt` (server clock via
 // net.serverNow()), so every player starts at the same moment. The server sends startAt = now +
 // COUNTDOWN_MS (rooms.js: 2100 ms = 3 steps of NET_STEP_MS) and refuses runs before it.
+// net.serverNow() is anchored to performance.now() (a device clock change can't move it) and its samples
+// expire, so GO is recomputed from the current estimate at every step and checked once more right
+// before the board unlocks.
 const NET_STEP_MS = 700;
 function countdownAt(startAt, after) {
   const g = game;
   g.locked = true;
   g.players.forEach(renderPanel);
-  // local performance.now() time of GO (capped, in case the clock estimate is badly off)
-  const delta = Math.min(startAt - net.serverNow(), 4 * NET_STEP_MS + 1500);
-  const goAt = performance.now() + Math.max(0, delta);
+  // local performance.now() time of GO from the current estimate, capped in case it is badly off
+  const latest = performance.now() + 4 * NET_STEP_MS + 1500;
+  const goAt = () => Math.min(performance.now() + (startAt - net.serverNow()), latest);
   // the race clock counts from the shared start (also when joining mid-round), like the server's finish times
-  g.startTime = performance.now() + delta;
+  g.startTime = goAt();
   const steps = ['3', '2', '1', 'GO! 🚂'];
   let shown = false;
   const tick = (i) => {
     if (game !== g) return;
     const last = i === steps.length - 1;
-    const wait = goAt - (steps.length - 1 - i) * NET_STEP_MS - performance.now();
+    const go = goAt();
+    const wait = go - (steps.length - 1 - i) * NET_STEP_MS - performance.now();
+    // for GO this is the recheck: a fresher estimate that moved the start later keeps the board locked
     if (wait > 15) { g.countdownTimer = setTimeout(() => tick(i), wait); return; }
+    g.startTime = go;
     // steps that are long gone (a slow message, or joining mid-round) are skipped; GO always shows
     if (last || wait > -NET_STEP_MS / 2) {
       toast(steps[i], shown ? '' : `Round ${g.round}`, last ? 'good' : '', { life: 0.55 });
@@ -752,9 +766,7 @@ function launch(p) {
   reveal(p);
   renderPanel(p);
   if (game.mode === 'online') {
-    p.netRun = [...p.choices]; // kept for a resend if the server says the run came too early
-    p.netRetries = p.arriveRetries = 0;
-    sendRun(p);
+    race.launch(p.choices); // a new attempt: sent until the server acknowledges it
     sendProgress(p);
   }
   const g = game;
@@ -906,6 +918,17 @@ const peekAll = () => game?.players.forEach(peek);
 
 function arrived(p) {
   const time = (performance.now() - game.startTime) / 1000;
+  if (game.mode === 'online') {
+    // Online the server decides the round: a train at the station is a pending finish ('arriving', no
+    // victory sound, never published as won) until roundOver says who got there first.
+    if (game.roundOver || p.state !== 'running') return; // someone else already won: no local victory
+    p.time = time;
+    p.state = 'arriving';
+    renderPanel(p);
+    sendProgress(p);
+    race.arrive();
+    return;
+  }
   p.frozenAtArrival = game.freezeUntil > performance.now();
   p.time = time;
   p.state = 'won';
@@ -920,9 +943,6 @@ function arrived(p) {
     sfx.roundWin();
     noteEvent('race');
     setTimeout(() => localRoundOver(p), 1600);
-  } else if (game.mode === 'online') {
-    sendProgress(p);
-    net.send({ t: 'arrived', round: game.round }); // the server times the finish itself
   }
 }
 
@@ -1036,17 +1056,15 @@ function localRoundOver(winner) {
 }
 
 // ---------------- online ----------------
+/** Cosmetic progress for the others' live board. Never claims a finish (standings.js progressStatus). */
 function sendProgress(p) {
   if (!game || game.mode !== 'online') return;
-  net.send({ t: 'progress', filled: p.choices.length, total: game.level.gapCount, status: p.state });
+  const status = progressStatus(p.state);
+  net.send({ t: 'progress', filled: p.choices.length, ...(status ? { status } : {}) });
   renderLiveBoard();
 }
-function sendRun(p) {
-  if (!game || game.mode !== 'online' || !p.netRun) return;
-  net.send({ t: 'run', choices: p.netRun, round: game.round });
-}
 
-const STATUS_ICON = { build: '🛠️', running: '🚂', crashed: '💥', won: '🏁', done: '⌛', lobby: '⌛' };
+const STATUS_ICON = { build: '🛠️', running: '🚂', crashed: '💥', arriving: '⏳', won: '🏁', done: '⌛', lobby: '⌛' };
 const MEDALS = ['🥇', '🥈', '🥉'];
 // Avatars: a known id (AVATARS) or a short emoji is drawn in a ring of the room colour; no avatar (an older
 // client) → the plain colour dot.
@@ -1089,9 +1107,10 @@ $('#lobby-avatar-btn').addEventListener('click', () => {
   $('#lobby-avatar-btn').setAttribute('aria-expanded', String(!box.hidden));
   if (!box.hidden) renderAvatarPicker(box);
 });
-const sortStandings = (a, b) => b.score - a.score || (a.time ?? Infinity) - (b.time ?? Infinity) || b.filled - a.filled || a.order - b.order;
-
-/** Live leaderboard rows: the server's standings, plus fresher progress messages and your own board. */
+/**
+ * Live leaderboard rows: the server's standings, plus fresher progress messages and your own board.
+ * 'won' / 'done' only ever come from the server; your own pending finish shows as 'arriving'.
+ */
 function liveRows() {
   if (!online) return [];
   const gaps = game?.level?.gapCount || 0;
@@ -1099,24 +1118,20 @@ function liveRows() {
     : online.players.map((p) => ({ ...p, status: 'build', filled: 0, total: gaps, time: null }));
   const me = game?.mode === 'online' ? game.players[0] : null;
   const settled = (s) => s === 'won' || s === 'done';
-  const rows = base.map((r, order) => {
-    const row = { ...r, order, filled: r.filled || 0, total: r.total || gaps };
+  return rankRows(base.map((r) => {
+    const row = { ...r, total: r.total || gaps };
     const o = online.opp[r.id];
     if (me && r.id === net.id) {
       row.filled = me.choices.length;
       row.total = gaps;
-      if (!settled(row.status)) row.status = me.state;
+      if (!settled(row.status) && !settled(me.state)) row.status = me.state;
     } else if (o) {
       row.filled = o.filled ?? row.filled;
       row.total = o.total || row.total;
-      if (o.status && !settled(row.status)) row.status = o.status;
+      if (o.status && !settled(row.status) && !settled(o.status)) row.status = o.status;
     }
     return row;
-  });
-  rows.sort(sortStandings);
-  let rank = 0, prev = null;
-  rows.forEach((r, i) => { if (!prev || r.score !== prev.score) rank = i + 1; r.rank = rank; prev = r; });
-  return rows;
+  }));
 }
 
 /** The shared scoreboard beside the board: everyone's score and how far they are this round. */
@@ -1142,27 +1157,28 @@ function standingsTable(rows, m) {
     const won = r.id === m.winnerId;
     const res = won ? `🏁 ${Number.isFinite(r.time) ? r.time.toFixed(1) + 's' : ''}` : r.total ? `${STATUS_ICON[r.status] || '⌛'} ${r.filled || 0}/${r.total}` : '';
     const rank = m.final ? (MEDALS[r.rank - 1] || r.rank) : r.rank;
-    return `<tr class="${r.id === net.id ? 'me' : ''}${won ? ' won' : ''}"><td class="rk">${rank}</td><td class="who">${whoHtml(r)}${esc(r.name)}${r.id === net.id ? ' <small>(you)</small>' : ''}</td><td class="rt">${res}</td><td>★ ${r.score}${won ? ' <b class="plus">+1</b>' : ''}</td></tr>`;
+    const who = `${whoHtml(r)}${esc(r.name)}${r.id === net.id ? ' <small>(you)</small>' : ''}${r.left ? ' <small>(left)</small>' : ''}`;
+    return `<tr class="${r.id === net.id ? 'me' : ''}${won ? ' won' : ''}"><td class="rk">${rank}</td><td class="who">${who}</td><td class="rt">${res}</td><td>★ ${r.score}${won ? ' <b class="plus">+1</b>' : ''}</td></tr>`;
   }).join('')}</table>`;
 }
 
 /**
- * The results window between rounds and at the end. Drawn from the latest room state (online.last,
- * hostId, state), so when the host leaves mid-results the new host gets the Next / Play again buttons.
+ * The results window between rounds and at the end. The table and the champion come only from the
+ * finished round's frozen standings (online.last, see standings.js resultRows): someone leaving or
+ * joining afterwards changes neither. The live room (hostId, state) only decides the buttons, so when
+ * the host leaves mid-results the new host gets Next / Play again.
  */
 function renderResults() {
   if (!online?.last || (online.state !== 'roundOver' && online.state !== 'over')) return;
   const m = online.last;
   const host = online.hostId === net.id;
-  const key = `${m.round}|${online.state}|${online.hostId}|${online.players.map((p) => p.id).join(',')}`;
+  const here = online.players.map((p) => p.id).join(',');
+  const key = `${m.roundId}|${online.state}|${online.hostId}|${here}`;
   if (key === online.resultsKey && modalOpen()) return;
-  const first = online.cheered !== m.round;
-  online.cheered = m.round;
+  const first = online.cheered !== m.roundId;
+  online.cheered = m.roundId;
   online.resultsKey = key;
-  const src = online.standings?.length ? online.standings : m.standings || m.players.map((p) => ({ ...p, time: null }));
-  const rows = src.map((r, order) => ({ ...r, order, filled: r.filled || 0, time: r.time ?? null })).sort(sortStandings);
-  let rank = 0, prev = null;
-  rows.forEach((r, i) => { if (!prev || r.score !== prev.score) rank = i + 1; r.rank = rank; prev = r; });
+  const rows = resultRows(m, online.players);
   const where = m.level ? `Level ${m.level}` : DIFFICULTY[m.difficulty]?.label || '';
   const leave = { label: 'Leave', cls: 'c-red', onClick: leaveOnline };
   const table = standingsTable(rows, m);
@@ -1173,8 +1189,7 @@ function renderResults() {
     if (host) showModal(body, [{ label: 'Next round ▶', onClick: () => hostSend('next') }, leave], { auto: { ms: 7000 } });
     else showModal(body + '<p class="muted center">Waiting for the host to start the next round…</p>', [leave]);
   } else {
-    const best = rows[0]?.score ?? 0;
-    const champs = rows.filter((r) => r.score === best);
+    const champs = champions(rows);
     const body = `<h2>👑 ${champs.map((r) => esc((avatarIcon(r.avatar) ? avatarIcon(r.avatar) + ' ' : '') + r.name)).join(' & ')} ${champs.length > 1 ? 'tie!' : 'wins!'}</h2><p class="muted">Game over · ${m.rounds} rounds</p>${table}`;
     if (host) showModal(body, [{ label: '↺ Play again', onClick: () => hostSend('start') }, { label: '🏠 Lobby', cls: 'c-blue', onClick: () => hostSend('lobby') }, leave]);
     else showModal(body + '<p class="muted center">Waiting for the host: play again or back to the lobby…</p>', [leave]);
@@ -1188,8 +1203,8 @@ function hostSend(t) {
   if (!online) return;
   net.send({ t });
   online.resultsKey = null;
-  const round = online.last?.round;
-  setTimeout(() => { if (online?.last?.round === round && (online.state === 'roundOver' || online.state === 'over')) renderResults(); }, 2500);
+  const roundId = online.last?.roundId;
+  setTimeout(() => { if (online?.last?.roundId === roundId && (online.state === 'roundOver' || online.state === 'over')) renderResults(); }, 2500);
 }
 
 const pickOf = (o) => (o?.pick?.type === 'level' && Number.isInteger(o.pick.level) ? o.pick : { type: 'random' });
@@ -1231,7 +1246,9 @@ function renderLobby() {
  * (mid-update), so ask to try again shortly. Either way, no room is created or joined.
  */
 function versionPrompt(kind) {
+  net.cancelAttempt();
   net.close();
+  race.end();
   if (online) { online = null; goMenu('online'); } // back to Create / Join, where the message shows
   if (kind === 'server') {
     $('#online-status').textContent = '⚠️ The game server is being updated. Try again in a minute.';
@@ -1244,42 +1261,57 @@ function versionPrompt(kind) {
   ]);
 }
 
+// Create / Join is one online attempt (net.startAttempt): connect, send the room request tagged with the
+// attempt id, wait for the room that echoes it. Leaving the Online screen first cancels the attempt
+// (cancelOnlineAttempt, called from show()): its socket closes and nothing late from it is accepted.
 let connecting = false;
+function setConnecting(on) {
+  connecting = on;
+  $('#online-create').disabled = $('#online-join').disabled = on;
+}
+/** Leaving the Online screen with no room yet: drop a connect / create / join still in flight. */
+function cancelOnlineAttempt() {
+  if (online || !net.cancelAttempt()) return;
+  setConnecting(false);
+  $('#online-status').textContent = '';
+}
 async function onlineConnect() {
   if (connecting) return null; // Create/Join already in progress: one room request at a time
   const name = ($('#online-name').value.trim() || 'Engineer').slice(0, 16);
   save.name = name;
   persist();
+  const attempt = net.startAttempt();
   $('#online-status').textContent = 'Connecting…';
-  connecting = true;
-  $('#online-create').disabled = $('#online-join').disabled = true;
+  setConnecting(true);
   try {
     await net.connect();
+    if (!net.isCurrent(attempt)) return null; // left the Online screen meanwhile
     // both sides must speak the same protocol, or the players could race on different puzzles
     const mismatch = net.mismatch;
     if (mismatch) { versionPrompt(mismatch); return null; }
     $('#online-status').textContent = '';
-    return name;
+    return { name, attempt };
   } catch (e) {
+    if (!net.isCurrent(attempt)) return null; // cancelled: no error for an attempt the player abandoned
     $('#online-status').textContent = '⚠️ ' + e.message + ' Start it with “npm start”.';
+    net.settle();
     return null;
   } finally {
-    connecting = false;
-    $('#online-create').disabled = $('#online-join').disabled = false;
+    if (net.isCurrent(attempt) || !net.attempt) setConnecting(false);
   }
 }
 
 $('#online-create').addEventListener('click', async () => {
   sfx.click();
-  const name = await onlineConnect();
-  if (name) net.send({ t: 'create', v: CLIENT_PROTOCOL, name, avatar: avatarOf(save) });
+  const r = await onlineConnect();
+  if (r) net.request(r.attempt, { t: 'create', v: CLIENT_PROTOCOL, name: r.name, avatar: avatarOf(save) });
 });
 $('#online-join').addEventListener('click', async () => {
   sfx.click();
   const code = $('#online-code').value.trim().toUpperCase();
   if (!/^[A-Z]{4}$/.test(code)) { $('#online-status').textContent = 'Type the 4-letter room code.'; return; }
-  const name = await onlineConnect();
-  if (name) net.send({ t: 'join', v: CLIENT_PROTOCOL, code, name, avatar: avatarOf(save) });
+  const r = await onlineConnect();
+  if (r) net.request(r.attempt, { t: 'join', v: CLIENT_PROTOCOL, code, name: r.name, avatar: avatarOf(save) });
 });
 $('#online-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#online-join').click(); });
 $('#lobby-leave').addEventListener('click', () => leaveOnline());
@@ -1319,17 +1351,25 @@ $('#lobby-start').addEventListener('click', () => { sfx.click(); net.send({ t: '
 function leaveOnline() {
   net.send({ t: 'leave' });
   net.close();
+  race.end();
   online = null;
   goMenu();
 }
 
 net.on('room', (m) => {
+  // Not in a room yet: only the answer to this page's current Create / Join (same request id) counts.
+  // A late answer to a cancelled attempt never pulls the page into a room.
+  if (!online) {
+    if (!net.claims(m)) return;
+    net.settle();
+    setConnecting(false);
+  }
   const prev = online;
   const results = m.state === 'roundOver' || m.state === 'over';
   online = {
     opp: {}, resultsKey: null, ...(prev || {}),
     code: m.code, hostId: m.hostId, players: m.players, standings: Array.isArray(m.standings) ? m.standings : null,
-    difficulty: m.difficulty, rounds: m.rounds, superSec: m.superSec, pick: m.pick, state: m.state, round: m.round,
+    difficulty: m.difficulty, rounds: m.rounds, superSec: m.superSec, pick: m.pick, state: m.state, round: m.round, roundId: m.roundId ?? null,
     level: m.level ?? null, startAt: m.startAt ?? null, maxPlayers: m.maxPlayers || 4,
     // the last round result rides along with the snapshot between rounds (and after a host handoff)
     last: results ? (m.last || prev?.last || null) : null,
@@ -1351,6 +1391,12 @@ net.on('room', (m) => {
   renderLiveBoard();
 });
 net.on('error', (m) => {
+  // Not in a room: only errors answering the current Create / Join are shown (late ones are dropped).
+  if (!online) {
+    if (!net.claims(m)) return;
+    net.settle();
+    setConnecting(false);
+  }
   if (m.code === 'update') { versionPrompt('reload'); return; } // the server needs a newer page than this one
   $('#online-status').textContent = '⚠️ ' + m.msg;
   toast('Oops', m.msg, 'bad');
@@ -1359,23 +1405,24 @@ net.on('left', (m) => { if (online) { delete online.opp[m.id]; toast(`${m.name} 
 net.on('progress', (m) => { if (!online) return; online.opp[m.id] = m; renderLiveBoard(); });
 net.on('standings', (m) => {
   if (!online || !Array.isArray(m.standings)) return;
-  if (game?.mode === 'online' && m.round !== game.round) return;
+  if (game?.mode === 'online' && m.roundId !== game.roundId) return;
   online.standings = m.standings;
   online.opp = {}; // the server's rows already include every progress message sent before them
   renderLiveBoard();
 });
 net.on('run', (m) => {
-  if (!game || game.mode !== 'online' || m.round !== game.round) return;
+  if (!game || game.mode !== 'online' || m.roundId !== game.roundId) return;
   const who = online.players.find((p) => p.id === m.id);
   game.players[0].board.run(m.choices, { ghost: true, color: who?.color || '#888' });
 });
 net.on('round', (m) => {
   if (!online) return;
-  // every server this page can join sends a shared start time; without one this is not a verified race
-  if (!Number.isFinite(m.startAt)) { versionPrompt('server'); return; }
+  // every server this page can join sends a shared start time and a round id; without them this is not a verified race
+  if (!Number.isFinite(m.startAt) || typeof m.roundId !== 'string') { versionPrompt('server'); return; }
+  net.ping(); // a fresh clock sample for this countdown
   Object.assign(online, {
     opp: {}, players: m.players, standings: Array.isArray(m.standings) ? m.standings : null, state: 'playing',
-    round: m.round, rounds: m.rounds, level: m.level ?? null, startAt: m.startAt ?? null, last: null, resultsKey: null,
+    round: m.round, roundId: m.roundId, rounds: m.rounds, level: m.level ?? null, startAt: m.startAt ?? null, last: null, resultsKey: null,
   });
   if (m.pick) online.pick = m.pick;
   // the server picks the round: an Adventure level (m.level) or a random puzzle (difficulty + seed)
@@ -1388,73 +1435,72 @@ net.on('round', (m) => {
   const title = m.level ? `🌐 Level ${m.level} · ${params.name}` : '🌐 Race';
   beginMatch({ mode: 'online', level, players: [me], title, roundLabel: `Round ${m.round}/${m.rounds}`, difficulty: m.difficulty, superSec: m.superSec || 0 });
   game.round = m.round;
+  game.roundId = m.roundId;
   game.rounds = m.rounds;
+  // (after beginMatch, which ends the old board) anything pending from the last round is gone; launches
+  // from now on belong to this roundId
+  race.begin(m.roundId);
   renderLiveBoard();
   countdownAt(m.startAt, () => { sendProgress(me); peekAll(); });
 });
 net.on('roundOver', (m) => {
   if (!online) return;
+  // the same result again (the answer to a retried finish) changes nothing
+  if (online.last && online.last.roundId === m.roundId) return;
+  race.onRoundOver(m);
   Object.assign(online, { players: m.players, state: m.final ? 'over' : 'roundOver', last: m, resultsKey: null, opp: {} });
   if (Array.isArray(m.standings)) online.standings = m.standings;
   const youWon = m.winnerId === net.id;
-  if (game?.mode === 'online') {
+  if (game?.mode === 'online' && game.roundId === m.roundId) {
     game.roundOver = true;
     const me = game.players[0];
     const mine = m.players.find((p) => p.id === net.id);
     if (mine) me.score = mine.score;
-    for (const p of game.players) { clearTimeout(p.autoTimer); if (p.state === 'build') p.state = 'done'; renderPanel(p); }
+    // only now, with the server's decision, does a finish become a win (or not)
+    if (youWon) {
+      me.state = 'won';
+      sfx.win();
+      buzz([20, 40, 20, 40, 90]);
+    }
+    for (const p of game.players) { clearTimeout(p.autoTimer); if (p.state !== 'won') p.state = 'done'; renderPanel(p); }
     if (youWon) { sfx.roundWin(); noteEvent('race'); }
     else toast(`🏁 ${avatarIcon(m.winnerAvatar) ? avatarIcon(m.winnerAvatar) + ' ' : ''}${m.winnerName} got there first`, Number.isFinite(m.time) ? `${m.time.toFixed(1)}s` : '', '', { life: 1.2 });
   }
   renderLiveBoard();
   // a short pause so the winning train is seen arriving, then the standings
-  const round = m.round;
-  setTimeout(() => { if (online?.last?.round === round) renderResults(); }, game?.mode === 'online' ? (youWon ? 1600 : 1100) : 0);
+  const roundId = m.roundId;
+  setTimeout(() => { if (online?.last?.roundId === roundId) renderResults(); }, game?.mode === 'online' ? (youWon ? 1600 : 1100) : 0);
 });
-// The server did not accept a run or a finish (rooms.js `rejected`): retry where waiting fixes it, otherwise say so.
+// The server did not accept a run or a finish (rooms.js `rejected`). RaceLink matches it to the attempt it
+// belongs to, retries where waiting fixes it (too-early, too-fast, a dropped launch) and otherwise calls
+// raceFailed() below.
 const REJECT_TEXT = {
   'no-run': 'The server never got your train. Try again!',
   'run-does-not-reach': 'That track does not reach the station. Try again!',
   'bad-choices': 'Something went wrong sending your track. Try again!',
+  'bad-attempt': 'Something went wrong sending your track. Try again!',
   'too-early': 'Your train left before GO. Try again!',
+  'too-fast': 'Your finish did not count. Try again!',
   'no-level': 'The server has no puzzle for this round.',
+  'no-ack': 'The game server did not answer. Try again!',
 };
-net.on('rejected', (m) => {
+net.on('runAck', (m) => { if (game?.mode === 'online') race.onAck(m); });
+net.on('rejected', (m) => { if (online && game?.mode === 'online' && !game.roundOver) race.onRejected(m); });
+/** This attempt can never count (refused, or no answer after the bounded retries): back to building. */
+function raceFailed(what, reason) {
   if (!online || !game || game.mode !== 'online' || game.roundOver) return;
-  const g = game;
-  const me = g.players[0];
-  if (m.reason === 'not-playing' || m.reason === 'wrong-round') return; // the round just ended or changed
-  if (m.what === 'run') {
-    // a clock a little ahead of the server's: send the same run again just after the shared start
-    if (m.reason === 'too-early' && me.netRun && ++me.netRetries <= 3) {
-      setTimeout(() => { if (game === g && !g.roundOver && (me.state === 'running' || me.state === 'won')) sendRun(me); }, 250);
-      return;
-    }
-    if (me.state === 'running') toast('⚠️ Run not counted', REJECT_TEXT[m.reason] || 'Try again!', 'bad', { life: 2.4 });
-    return;
-  }
-  if (m.what !== 'arrived' || me.state !== 'won') return;
-  if (m.reason === 'too-fast' && ++me.arriveRetries <= 4) {
-    // The train drives the same travel model the server checks (travel.js), so this is only network
-    // jitter (the run reached the server later than the finish did): tell it again once it may count.
-    const wait = Number.isFinite(m.waitMs) ? Math.min(Math.max(0, m.waitMs), 5000) + 40 : 600;
-    setTimeout(() => { if (game === g && !g.roundOver && me.state === 'won') net.send({ t: 'arrived', round: g.round }); }, wait);
-    return;
-  }
-  if (m.reason === 'too-early' && ++me.arriveRetries <= 4) {
-    setTimeout(() => { if (game === g && !g.roundOver && me.state === 'won') net.send({ t: 'arrived', round: g.round }); }, 300);
-    return;
-  }
-  // the finish did not count: back to building instead of waiting forever on a "won" board
-  toast('⚠️ Finish not counted', REJECT_TEXT[m.reason] || 'Try that track again!', 'bad', { life: 2.6 });
+  const me = game.players[0];
+  if (me.state === 'build') return;
+  toast(what === 'run' ? '⚠️ Run not counted' : '⚠️ Finish not counted', REJECT_TEXT[reason] || 'Try that track again!', 'bad', { life: 2.6 });
   me.board.stopPlayerRun();
   me.choices = [];
   me.state = 'build';
-  me.netRun = null;
   applyChoices(me);
   peek(me);
-});
+  sendProgress(me);
+}
 net.on('close', () => {
+  race.end();
   if (online) {
     online = null;
     toast('Disconnected', 'Lost connection to the game server', 'bad', { life: 2.5 });
@@ -2028,7 +2074,7 @@ function frame(now) {
   if (game?.rush && !game.locked) rushTick(game, game.players[0], frozen ? 0 : Math.min(raw, 250) / 1000);
   else if (game && !game.locked && !game.roundOver && game.mode !== 'menu') {
     const p = game.players[0];
-    if (p.state !== 'won') {
+    if (p.state !== 'won' && p.state !== 'arriving') {
       const t = (now - game.startTime) / 1000;
       const el = $('#tb-timer');
       const txt = (frozen ? '🧊 ' : '⏱ ') + t.toFixed(1);

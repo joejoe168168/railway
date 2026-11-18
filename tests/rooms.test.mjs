@@ -1,7 +1,8 @@
 // Focused unit tests for the online room protocol and the score API (no browser, no server).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRooms, cleanAvatar, COUNTDOWN_MS, PROTOCOL_VERSION as V } from '../rooms.js';
+import { register } from 'node:module';
+import { createRooms, cleanAvatar, COUNTDOWN_MS, MAX_FRAME_BYTES, MAX_MESSAGE_CHARS, PROTOCOL_VERSION as V } from '../rooms.js';
 import { createScores } from '../scores.js';
 import { generateLevel, campaignParams, randomParams, simulate } from '../public/js/level.js';
 import { expectedTravelMs } from './expected-travel.mjs';
@@ -24,10 +25,13 @@ test('malformed or wrong-shape messages never throw', () => {
   const { rooms, mk } = harness();
   const a = mk();
   for (const raw of ['null', '1', '"x"', '[]', '{}', '{"t":5}', '{"t":"nope"}', '{"t":"join","code":{}}', '{"t":"run","choices":"SSS"}',
-    '{"t":"settings","pick":null}', '{"t":"arrived"}', '{"t":"progress","filled":{}}', 'not json', 'x'.repeat(5000)]) {
+    '{"t":"settings","pick":null}', '{"t":"arrived"}', '{"t":"progress","filled":{}}', 'not json']) {
     assert.doesNotThrow(() => a.say(raw));
   }
-  assert.doesNotThrow(() => rooms.message(a.c, undefined));
+  // too-big and non-text frames close that socket (1009 / 1003) instead of throwing
+  const z = mk();
+  assert.doesNotThrow(() => z.say('x'.repeat(5000)));
+  assert.doesNotThrow(() => rooms.message(mk().c, undefined));
   assert.doesNotThrow(() => rooms.message(null, '{"t":"create"}'));
   a.say({ t: 'create', v: V, name: { evil: 1 }, avatar: '<img>' });
   const room = a.last('room');
@@ -52,32 +56,37 @@ test('rounds carry a server startAt; wins need a real run, server time and the r
   assert.ok(Array.isArray(round.standings));
   const level = generateLevel(campaignParams(140));
 
-  // too early, no run, wrong round, run that crashes
-  b.say({ t: 'run', choices: level.solution, round: 1 });
-  assert.equal(b.last('rejected').reason, 'too-early');
+  // too early (with the server's eligible launch time), no run, wrong round, run that crashes
+  const id = round.roundId;
+  b.say({ t: 'run', roundId: id, attempt: 1, choices: level.solution });
+  assert.deepEqual([b.last('rejected').reason, b.last('rejected').startAt, b.last('rejected').waitMs], ['too-early', round.startAt, COUNTDOWN_MS]);
   tick(COUNTDOWN_MS);
-  b.say({ t: 'arrived', round: 1, time: 0.1 });
+  b.say({ t: 'arrived', roundId: id, attempt: 1, time: 0.1 });
   assert.equal(b.last('rejected').reason, 'no-run');
   const wrong = level.solution.map((c) => (c === 'S' ? 'L' : 'S'));
-  b.say({ t: 'run', choices: wrong, round: 1 });
-  b.say({ t: 'arrived', round: 1 });
+  b.say({ t: 'run', roundId: id, attempt: 1, choices: wrong });
+  b.say({ t: 'arrived', roundId: id, attempt: 1 });
   assert.equal(b.last('rejected').reason, 'run-does-not-reach');
 
   // a real run, but "arrived" straight away is impossible: the train must drive the whole route
   const travel = expectedTravelMs(simulate(level, level.solution).steps); // independent of the server's helper
-  b.say({ t: 'run', choices: level.solution, round: 1 });
+  const at = now();
+  b.say({ t: 'run', roundId: id, attempt: 2, choices: level.solution });
   assert.equal(a.last('run').id, b.c.id);
-  b.say({ t: 'arrived', round: 1, time: 0.01 });
-  assert.deepEqual(b.last('rejected'), { t: 'rejected', what: 'arrived', reason: 'too-fast', waitMs: travel });
+  assert.equal(b.last('runAck').eligibleAt, at + travel);
+  b.say({ t: 'arrived', roundId: id, attempt: 2, time: 0.01 });
+  assert.deepEqual(b.last('rejected'), { t: 'rejected', what: 'arrived', reason: 'too-fast', roundId: id, attempt: 2, eligibleAt: at + travel, waitMs: travel });
   assert.equal(a.last('roundOver'), undefined);
 
   tick(travel - 1);
-  b.say({ t: 'arrived', round: 1 });
+  b.say({ t: 'arrived', roundId: id, attempt: 2 });
   assert.equal(b.last('rejected').waitMs, 1, 'one millisecond short of the drive time');
   tick(1);
-  b.say({ t: 'arrived', round: 2 });
+  b.say({ t: 'arrived', roundId: 'zz-1', attempt: 2 });
   assert.equal(b.last('rejected').reason, 'wrong-round');
-  b.say({ t: 'arrived', round: 1, time: 0.01 });
+  b.say({ t: 'arrived', roundId: id, attempt: 1 });
+  assert.equal(b.last('rejected').reason, 'stale-attempt', 'the crashed launch is not the accepted one');
+  b.say({ t: 'arrived', roundId: id, attempt: 2, time: 0.01 });
   const over = a.last('roundOver');
   assert.equal(over.winnerId, b.c.id);
   assert.equal(over.winnerAvatar, '🦊');
@@ -85,9 +94,9 @@ test('rounds carry a server startAt; wins need a real run, server time and the r
   assert.equal(over.standings[0].id, b.c.id);
 
   // nothing more counts once the round is over, and run/progress are refused outside play
-  a.say({ t: 'arrived', round: 1 });
+  a.say({ t: 'arrived', roundId: id, attempt: 1 });
   assert.equal(a.last('roundOver').winnerId, b.c.id);
-  a.say({ t: 'run', choices: ['S'] });
+  a.say({ t: 'run', roundId: id, attempt: 1, choices: ['S'] });
   assert.equal(a.last('rejected').reason, 'not-playing');
 
   // next round plays level 1 (wraps after 140)
@@ -104,9 +113,9 @@ test('host leaving between rounds hands over a full snapshot with the last resul
   const r = a.last('round');
   const level = generateLevel(randomParams(r.difficulty, r.seed));
   tick(COUNTDOWN_MS + 5000);
-  a.say({ t: 'run', choices: level.solution, round: 1 });
+  a.say({ t: 'run', roundId: r.roundId, attempt: 1, choices: level.solution });
   tick(expectedTravelMs(simulate(level, level.solution).steps));
-  a.say({ t: 'arrived', round: 1 });
+  a.say({ t: 'arrived', roundId: r.roundId, attempt: 1 });
   a.say({ t: 'leave' });
   const snap = b.last('room');
   assert.equal(snap.hostId, b.c.id);
@@ -122,9 +131,10 @@ test('traffic limits: flooding is dropped, relayed runs are capped per round', (
   a.say({ t: 'create', v: V });
   b.say({ t: 'join', v: V, code: a.last('room').code });
   a.say({ t: 'start' });
+  const roundId = a.last('round').roundId;
   tick(COUNTDOWN_MS + 10000); // refill the bucket
   const before = b.inbox.length;
-  for (let i = 0; i < 200; i++) a.say({ t: 'run', choices: ['S'], round: 1 });
+  for (let i = 0; i < 200; i++) a.say({ t: 'run', roundId, attempt: i + 1, choices: ['S'] });
   const relayed = b.inbox.slice(before).filter((m) => m.t === 'run').length;
   assert.ok(relayed <= 20, `relayed ${relayed} runs`);
   const pongsBefore = a.inbox.filter((m) => m.t === 'pong').length;
@@ -148,11 +158,20 @@ test('Node server: junk, binary and oversized frames do not crash it; score API 
     });
     const a = await open();
     for (const s of ['null', '[]', '{"t":7}', '{"t":"join","code":[1]}', 'nope']) a.w.send(s);
-    a.w.send(Buffer.from([1, 2, 3]), { binary: true });
-    const big = await open();
-    const closed = new Promise((ok) => big.w.on('close', ok));
-    big.w.send('x'.repeat(9000));
-    await closed;
+    const closeOf = (c) => new Promise((ok) => c.w.on('close', (code) => ok(code)));
+    // binary frames are no longer silently dropped (outside the flood budget): the socket is closed with 1003
+    const bin = await open();
+    bin.w.send(JSON.stringify({ t: 'create', v: V, name: 'Bin' }));
+    const binClosed = closeOf(bin);
+    bin.w.send(Buffer.from([1, 2, 3]), { binary: true });
+    assert.equal(await binClosed, 1003);
+    // frames over MAX_FRAME_BYTES: 1009 (ws maxPayload), also when the characters are multi-byte
+    for (const s of ['x'.repeat(MAX_FRAME_BYTES + 1), '€'.repeat(Math.ceil(MAX_FRAME_BYTES / 3) + 1)]) {
+      const big = await open();
+      const closed = closeOf(big);
+      big.w.send(s);
+      assert.equal(await closed, 1009);
+    }
     a.w.send(JSON.stringify({ t: 'create', v: V, name: 'Ann', avatar: 'owl' }));
     await new Promise((r) => setTimeout(r, 300));
     const room = a.inbox.find((m) => m.t === 'room');
@@ -161,10 +180,103 @@ test('Node server: junk, binary and oversized frames do not crash it; score API 
     assert.equal(await status('board=L140'), 200);
     assert.equal(await status('board=L141'), 400);
     assert.equal(await status('board=game&player=x'), 400);
+    // malformed score fields: a JSON 400 (they used to throw in String() and come back as a text 404)
+    for (const body of [
+      '{"board":"L5","player":"abcdefgh12","name":{"toString":1,"valueOf":1},"time":10,"stars":3}',
+      '{"board":"L5","player":"abcdefgh12","time":{"valueOf":1,"toString":1},"stars":3}',
+      '{"board":"L5","player":"abcdefgh12","time":"10","stars":3}', '[1]', '"x"', '{bad json',
+    ]) {
+      const res = await fetch(`http://localhost:${PORT}/api/score`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+      assert.equal(res.status, 400, body);
+      assert.match(res.headers.get('content-type'), /application\/json/);
+      assert.ok((await res.json()).error);
+    }
     a.w.close();
     assert.equal(server.exitCode, null, 'server still running');
   } finally {
     server.kill();
+  }
+});
+
+/**
+ * worker.js under Node: `cloudflare:workers` is mapped to a one-line DurableObject stub, and the test
+ * provides WebSocketPair (fake sockets) and a Response that allows the 101 upgrade answer.
+ */
+async function loadWorker() {
+  const stub = 'export class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }';
+  const hooks = `export async function resolve(s, c, next) {
+    if (s === 'cloudflare:workers') return { url: 'data:text/javascript,' + encodeURIComponent(${JSON.stringify(stub)}), shortCircuit: true };
+    return next(s, c);
+  }`;
+  register('data:text/javascript,' + encodeURIComponent(hooks));
+  return import('../worker.js');
+}
+class FakeSocket {
+  constructor() { this.listeners = {}; this.sent = []; this.closed = []; }
+  accept() {}
+  addEventListener(t, f) { (this.listeners[t] ||= []).push(f); }
+  send(s) { this.sent.push(JSON.parse(s)); }
+  close(code, reason) { this.closed.push({ code, reason }); }
+  emit(t, ev) { for (const f of this.listeners[t] || []) f(ev); }
+}
+
+test('Worker adapter: binary, oversized and junk frames go through the same budget and close codes as Node', async () => {
+  const { Lobby, Scores } = await loadWorker();
+  const RealResponse = globalThis.Response;
+  const realPair = globalThis.WebSocketPair;
+  globalThis.Response = class extends RealResponse {
+    constructor(body, init) { if (init?.status === 101) return { status: 101, webSocket: init.webSocket }; super(body, init); }
+  };
+  let server = null;
+  globalThis.WebSocketPair = function WebSocketPair() { server = new FakeSocket(); return { 0: new FakeSocket(), 1: server }; };
+  try {
+    const lobby = new Lobby({}, {});
+    const connect = () => { const res = lobby.fetch(); assert.equal(res.status, 101); const s = server; return { s, frame: (data) => s.emit('message', { data }) }; };
+    // a normal text message works
+    const a = connect();
+    a.frame(JSON.stringify({ t: 'create', v: V, name: 'Ann' }));
+    assert.equal(a.s.sent.find((m) => m.t === 'room').players[0].name, 'Ann');
+    // binary (ArrayBuffer / Blob-like) → 1003; it used to be dropped before the budget
+    for (const bin of [new ArrayBuffer(4), new Uint8Array([1])]) {
+      const c = connect();
+      c.frame(bin);
+      assert.deepEqual(c.s.closed, [{ code: 1003, reason: 'text frames only' }]);
+    }
+    // over MAX_FRAME_BYTES (bytes, not characters) → 1009; it used to be dropped silently, uncharged
+    for (const big of ['x'.repeat(MAX_FRAME_BYTES + 1), '€'.repeat(Math.ceil(MAX_FRAME_BYTES / 3) + 1)]) {
+      const c = connect();
+      c.frame(big);
+      assert.deepEqual(c.s.closed, [{ code: 1009, reason: 'message too big' }]);
+    }
+    // a flood of over-MAX_MESSAGE_CHARS text is charged: 40 errors, then drops, then the flood close
+    const f = connect();
+    for (let i = 0; i < 400 && !f.s.closed.length; i++) f.frame('y'.repeat(MAX_MESSAGE_CHARS + 1));
+    assert.equal(f.s.sent.filter((m) => m.t === 'error').length, 40);
+    assert.deepEqual(f.s.closed, [{ code: 1008, reason: 'too many messages' }]);
+    // close + error both firing is harmless
+    assert.doesNotThrow(() => { f.s.emit('close', {}); f.s.emit('error', {}); });
+
+    // Scores: malformed fields are a JSON 400 (they used to throw out of fetch)
+    const store = new Map();
+    const scores = new Scores({ storage: { get: async (k) => store.get(k), put: async (k, v) => { store.set(k, v); } } }, {});
+    globalThis.Response = RealResponse;
+    const post = (body) => scores.fetch(new Request('http://x/api/score', { method: 'POST', body }));
+    for (const body of [
+      '{"board":"L5","player":"abcdefgh12","name":{"toString":1,"valueOf":1},"time":10,"stars":3}',
+      '{"board":"L5","player":"abcdefgh12","time":{"valueOf":1,"toString":1},"stars":3}',
+      '{"board":"rush","player":"abcdefgh12","time":10,"solved":{"valueOf":1,"toString":1}}',
+      '{"board":"L5","player":"abcdefgh12","time":10,"stars":"3"}', 'null', '[]', '{nope',
+    ]) {
+      const res = await post(body);
+      assert.equal(res.status, 400, body);
+      assert.ok((await res.json()).error);
+    }
+    const ok = await post('{"board":"L5","player":"abcdefgh12","name":"Jo","time":10,"stars":3}');
+    assert.equal(ok.status, 200);
+    assert.equal((await ok.json()).me.rank, 1);
+  } finally {
+    globalThis.Response = RealResponse;
+    globalThis.WebSocketPair = realPair;
   }
 });
 

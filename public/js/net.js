@@ -2,7 +2,7 @@
 const CONNECT_TIMEOUT_MS = 8000;
 // Protocol this page speaks (rooms.js PROTOCOL_VERSION). Sent on create/join; a server that says hello
 // with a lower `v` (or none) is too old to race with, and a server whose `minV` is higher wants a reload.
-export const CLIENT_PROTOCOL = 3;
+export const CLIENT_PROTOCOL = 4;
 
 /** null when this page and the server can play together, else 'reload' (page too old) or 'server' (server too old). */
 export function protocolMismatch(serverV, serverMinV) {
@@ -11,22 +11,117 @@ export function protocolMismatch(serverV, serverMinV) {
   return null;
 }
 
+const mono = () => (globalThis.performance?.now ? performance.now() : Date.now());
+
+/**
+ * Server clock estimate, anchored to a monotonic local clock (performance.now), so a device clock that
+ * jumps (NTP, the user, sleep) does not move it. Each sample is { offset: server ms - local mono ms,
+ * rtt, at }. The estimate uses the lowest-RTT sample among the fresh ones (younger than SAMPLE_TTL_MS),
+ * so an old sample from before a network change cannot stick for the life of the socket; when every
+ * sample is stale the newest one is used until a fresh ping lands.
+ */
+export class ServerClock {
+  static SAMPLE_TTL_MS = 60_000;
+  static MAX_SAMPLES = 8;
+  constructor(now = mono) {
+    this.mono = now;
+    this.samples = [];
+  }
+
+  reset() { this.samples = []; }
+
+  /** A sample from a message stamped `serverMs` that arrived now, sent at local mono `sentAt` (null: unknown). */
+  add(serverMs, sentAt = null) {
+    const t = this.mono();
+    if (!Number.isFinite(serverMs)) return;
+    let rtt = 2000, mid = t; // hello: no send time, so a poor (high-RTT) sample that only fills in until a pong
+    if (Number.isFinite(sentAt)) {
+      if (sentAt > t) return; // not from this clock
+      rtt = t - sentAt;
+      mid = sentAt + rtt / 2;
+    }
+    this.samples.push({ offset: serverMs - mid, rtt, at: t });
+    if (this.samples.length > ServerClock.MAX_SAMPLES) this.samples.shift();
+  }
+
+  /** The sample in use (null before any). */
+  best() {
+    const t = this.mono();
+    const fresh = this.samples.filter((s) => t - s.at <= ServerClock.SAMPLE_TTL_MS);
+    if (!fresh.length) return this.samples[this.samples.length - 1] || null;
+    return fresh.reduce((a, b) => (b.rtt < a.rtt || (b.rtt === a.rtt && b.at > a.at) ? b : a));
+  }
+
+  /** Age (ms) of the sample in use; Infinity before any. */
+  age() { const b = this.best(); return b ? this.mono() - b.at : Infinity; }
+
+  /** Server time now (epoch ms). Before any sample: the local wall clock. */
+  now() {
+    const b = this.best();
+    return b ? this.mono() + b.offset : Date.now();
+  }
+
+  /** Local mono time (performance.now) at which the server clock reads `serverMs`. */
+  toLocal(serverMs) { return this.mono() + (serverMs - this.now()); }
+}
+
 export class Net {
   constructor() {
     this.ws = null;
     this.handlers = new Map();
     this.id = null;
     this.pending = null;
-    this.clockOffset = 0; // ms to add to Date.now() for server time
-    this.bestRtt = Infinity; // round trip of the ping that set clockOffset
+    this.clock = new ServerClock();
     this.serverV = null; // hello.v / hello.minV of the current socket
     this.serverMinV = null;
+    // Online attempts: every Create / Join gets an attempt id; leaving the Online screen cancels it.
+    // The room request carries `req` = that id and the server echoes it, so only the answer to the
+    // current attempt can put this page into a room (see claims()).
+    this.attemptSeq = 0;
+    this.attempt = 0; // the attempt in flight (0: none)
+    this.req = 0; // the room request waiting for its answer (0: none)
   }
 
   /** See protocolMismatch(); only meaningful once connected. */
   get mismatch() { return protocolMismatch(this.serverV, this.serverMinV); }
 
   get connected() { return this.ws?.readyState === 1; }
+
+  /** Start a new online attempt (Create / Join click). Returns its id. */
+  startAttempt() {
+    this.attempt = ++this.attemptSeq;
+    this.req = 0;
+    return this.attempt;
+  }
+
+  /** Is attempt `a` still the one in flight (not cancelled or replaced)? */
+  isCurrent(a) { return a !== 0 && a === this.attempt; }
+
+  /**
+   * Leave the Online screen while connecting or waiting for a room: forget the attempt and close the socket,
+   * so a late hello / room / round can't take over whatever the player does next. No-op without one.
+   */
+  cancelAttempt() {
+    if (!this.attempt) return false;
+    this.attempt = 0;
+    this.req = 0;
+    this.close();
+    return true;
+  }
+
+  /** Send a create / join for attempt `a`, tagged with its request id. false when `a` is no longer current. */
+  request(a, msg) {
+    if (!this.isCurrent(a) || !this.connected) return false;
+    this.req = a;
+    this.send({ ...msg, req: a });
+    return true;
+  }
+
+  /** Is `m` (a room / error message) the answer to the request in flight? */
+  claims(m) { return this.req !== 0 && m?.req === this.req; }
+
+  /** The request was answered with a room: the attempt is over (the page is in a room now). */
+  settle() { this.attempt = 0; this.req = 0; }
 
   connect() {
     if (this.connected && this.id) return Promise.resolve();
@@ -40,16 +135,16 @@ export class Net {
       this.ws = ws;
       this.id = null;
       this.serverV = this.serverMinV = null;
-      this.clockOffset = 0;
-      this.bestRtt = Infinity;
+      this.clock.reset();
       let settled = false;
-      const live = () => this.ws === ws; // messages from a replaced socket are ignored
+      const live = () => this.ws === ws; // messages from a replaced or closed socket are ignored
       const fail = (msg = 'Could not reach the game server.') => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
         reject(new Error(msg));
       };
+      this.failPending = () => fail('Cancelled.');
       // a server that accepts the socket but never says hello must not leave the button hanging
       const timer = setTimeout(() => {
         if (settled) return;
@@ -60,8 +155,8 @@ export class Net {
       ws.onerror = () => fail();
       ws.onopen = () => {
         // Keepalive so hosts with idle timeouts (Cloudflare, proxies) keep the socket open; each pong
-        // also refines the clock offset.
-        ws.keepalive = setInterval(() => { if (live()) this.ping(); }, 25000);
+        // is also a fresh clock sample (older ones expire, see ServerClock).
+        ws.keepalive = setInterval(() => { if (live()) this.ping(); }, 20000);
       };
       ws.onmessage = (ev) => {
         if (!live()) return;
@@ -73,7 +168,7 @@ export class Net {
           this.serverV = Number.isInteger(m.v) ? m.v : null;
           this.serverMinV = Number.isInteger(m.minV) ? m.minV : null;
           // first guess from hello (late by the one-way delay); a few pings below tighten it
-          if (Number.isFinite(m.now)) this.clockOffset = m.now - Date.now();
+          this.clock.add(m.now);
           for (const ms of [0, 300, 900]) setTimeout(() => { if (live()) this.ping(); }, ms);
           if (!settled) { settled = true; clearTimeout(timer); resolve(); }
         } else if (m.t === 'pong') {
@@ -96,20 +191,13 @@ export class Net {
     return p;
   }
 
-  ping() { this.send({ t: 'ping', c: Date.now() }); }
+  /** Ping with the local monotonic send time; the pong is a clock sample. */
+  ping() { this.send({ t: 'ping', c: this.clock.mono() }); }
 
-  /** NTP-style offset: keep the sample with the shortest round trip (least network noise). */
-  onPong(m) {
-    const t = Date.now();
-    if (!Number.isFinite(m.c) || !Number.isFinite(m.now) || m.c > t) return;
-    const rtt = t - m.c;
-    if (rtt > this.bestRtt) return;
-    this.bestRtt = rtt;
-    this.clockOffset = m.now - (m.c + rtt / 2);
-  }
+  onPong(m) { if (Number.isFinite(m.c)) this.clock.add(m.now, m.c); }
 
-  /** Server time in epoch ms. */
-  serverNow() { return Date.now() + (this.clockOffset || 0); }
+  /** Server time in epoch ms (monotonic-anchored estimate). */
+  serverNow() { return this.clock.now(); }
 
   on(type, fn) {
     if (!this.handlers.has(type)) this.handlers.set(type, []);
@@ -123,6 +211,8 @@ export class Net {
     this.ws = null;
     this.id = null;
     this.pending = null;
+    this.failPending?.(); // a connect() still waiting for hello rejects now, not when the socket gets round to closing
+    this.failPending = null;
     try { ws?.close(); } catch { /* ignore */ }
   }
 }

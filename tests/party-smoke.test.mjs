@@ -111,51 +111,67 @@ test('two WebSocket clients: create, join, pick, play live, leaderboard, host ha
     assert.ok(rh.startAt - rh.now <= 2100);
     const level = generateLevel(campaignParams(rh.level));
 
-    // a run before GO is refused
-    guest.send({ t: 'run', choices: level.solution, round: 1 });
-    assert.equal((await guest.wait('rejected')).reason, 'too-early');
+    assert.match(rh.roundId, /^[a-z0-9-]+$/);
+    const id = rh.roundId;
 
-    // wait for GO on the server clock
-    await sleep(Math.max(0, rh.startAt - (Date.now() + guest.offset)) + 50);
+    // a run before GO is refused, with the server's eligible launch time
+    guest.send({ t: 'run', roundId: id, attempt: 1, choices: level.solution });
+    const tooEarly = await guest.wait('rejected');
+    assert.deepEqual([tooEarly.reason, tooEarly.roundId, tooEarly.attempt, tooEarly.startAt], ['too-early', id, 1, rh.startAt]);
+    assert.ok(tooEarly.waitMs > 0 && tooEarly.waitMs <= 2100);
 
-    // live progress reaches the other player
-    guest.send({ t: 'progress', filled: 1, total: level.gapCount, status: 'build' });
+    // wait for GO using the server's own wait (no clock estimate needed)
+    await sleep(tooEarly.waitMs + 50);
+
+    // live progress reaches the other player; a client's claim to have won is not relayed
+    guest.send({ t: 'progress', filled: 1, status: 'build' });
     const prog = await host.wait('progress');
-    assert.deepEqual([prog.id, prog.filled], [guest.id, 1]);
+    assert.deepEqual([prog.id, prog.filled, prog.total], [guest.id, 1, level.gapCount]);
+    guest.send({ t: 'progress', filled: level.gapCount, status: 'won' });
+    assert.equal((await host.wait('progress')).status, '');
 
-    // a correct run is relayed and updates the live leaderboard for everyone
+    // a correct run is acknowledged (with its eligible finish time), relayed, and updates the live leaderboard
     const runSentAt = Date.now();
-    guest.send({ t: 'run', choices: level.solution, round: 1 });
+    guest.send({ t: 'run', roundId: id, attempt: 1, choices: level.solution });
+    const ack = await guest.wait('runAck');
+    assert.deepEqual([ack.roundId, ack.attempt, ack.result], [id, 1, 'win']);
     const relayed = await host.wait('run');
-    assert.equal(relayed.id, guest.id);
+    assert.deepEqual([relayed.id, relayed.roundId], [guest.id, id]);
     const live = await host.wait('standings', (m) => m.standings.some((s) => s.id === guest.id && s.status === 'running'), { seen: true });
-    assert.equal(live.round, 1);
+    assert.equal(live.roundId, id);
     assert.equal(live.standings.length, 2);
+    // the same launch again (a retry) gets the same acknowledgement
+    guest.send({ t: 'run', roundId: id, attempt: 1, choices: level.solution });
+    assert.deepEqual(await guest.wait('runAck'), ack);
 
     // arrive at once: refused, and the server says how long the train still has to drive
     const travel = expectedTravelMs(simulate(level, level.solution).steps); // independent expectation
-    guest.send({ t: 'arrived', round: 1, time: 0.001 });
+    guest.send({ t: 'arrived', roundId: id, attempt: 1, time: 0.001 });
     const early = await guest.wait('rejected');
-    assert.equal(early.reason, 'too-fast');
+    assert.deepEqual([early.reason, early.attempt, early.eligibleAt], ['too-fast', 1, ack.eligibleAt]);
     assert.ok(early.waitMs >= travel - (Date.now() - runSentAt) && early.waitMs <= travel, `waitMs ${early.waitMs}, travel ${travel}`);
     // then retry after waitMs, like the client does, until the server accepts it
     let over = null;
     let wait = early.waitMs;
     for (let i = 0; i < 5 && !over; i++) {
       await sleep(wait + 20);
-      guest.send({ t: 'arrived', round: 1, time: 0.001 });
+      guest.send({ t: 'arrived', roundId: id, attempt: 1, time: 0.001 });
       const reply = await guest.wait(['roundOver', 'rejected']);
       if (reply.t === 'roundOver') over = reply;
       else { assert.equal(reply.reason, 'too-fast'); wait = reply.waitMs; }
     }
     assert.ok(over, 'the win was accepted');
     assert.ok(Date.now() - runSentAt >= travel, 'not before the train could have driven the route');
+    assert.equal(over.roundId, id);
     assert.equal(over.winnerId, guest.id);
     assert.equal(over.winnerAvatar, '🦊');
     assert.ok(over.time >= travel / 1000 - 0.05, `server time ${over.time}s ≥ the ${travel} ms drive, not the client's 0.001s`);
     assert.equal(over.final, false);
     assert.deepEqual(over.standings.map((s) => [s.name, s.score, s.rank, s.status]), [['Gus', 1, 1, 'won'], ['Hana', 0, 2, 'done']]);
     assert.deepEqual(await host.wait('roundOver', undefined, { seen: true }), over);
+    // a retried finish (its answer was "lost") gets the same result back, and scores nothing twice
+    guest.send({ t: 'arrived', roundId: id, attempt: 1 });
+    assert.deepEqual(await guest.wait('roundOver'), over);
 
     // host leaves on the results screen → guest is the new host with the last result, and can go on
     host.send({ t: 'leave' });
@@ -166,6 +182,7 @@ test('two WebSocket clients: create, join, pick, play live, leaderboard, host ha
     guest.send({ t: 'next' });
     const r2 = await guest.wait('round');
     assert.deepEqual([r2.round, r2.level], [2, 3]);
+    assert.notEqual(r2.roundId, id);
     assert.equal(r2.standings[0].score, 1, 'score carries into round 2');
 
     // ping/pong for the client clock

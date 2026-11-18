@@ -5,7 +5,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { extname, join, normalize, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { createRooms, MAX_MESSAGE_CHARS } from './rooms.js';
+import { createRooms, MAX_FRAME_BYTES } from './rooms.js';
 import { createScores } from './scores.js';
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -28,14 +28,18 @@ const scores = createScores({
     saveTimer = setTimeout(() => mkdir(dirname(SCORES_FILE), { recursive: true }).then(() => writeFile(SCORES_FILE, JSON.stringify(scoreData))).catch(() => {}), 500);
   },
 });
+/** /api/*: always a JSON answer. Malformed bodies and fields are 400 (scores.js); anything unexpected is 500. */
 async function api(req, res, url) {
-  let body = null;
-  if (req.method === 'POST') {
-    let raw = '';
-    for await (const chunk of req) { raw += chunk; if (raw.length > 4000) break; }
-    try { body = JSON.parse(raw); } catch { /* bad json */ }
-  }
-  const [status, json] = await scores.handle(req.method, url.pathname, url.searchParams, body);
+  let status = 500, json = { error: 'server error' };
+  try {
+    let body = null;
+    if (req.method === 'POST') {
+      let raw = '';
+      for await (const chunk of req) { raw += chunk; if (raw.length > 4000) break; }
+      try { body = JSON.parse(raw); } catch { /* bad json → 400 below */ }
+    }
+    [status, json] = await scores.handle(req.method, url.pathname, url.searchParams, body);
+  } catch { /* keep the JSON 500 */ }
   res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(json));
 }
@@ -72,18 +76,17 @@ const server = http.createServer(async (req, res) => {
 
 // ---------------- rooms (logic in rooms.js) ----------------
 const rooms = createRooms();
-// maxPayload: frames bigger than this close the socket before rooms.js ever sees them.
-const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 2 * MAX_MESSAGE_CHARS });
+// maxPayload: ws itself closes the socket with 1009 on frames over MAX_FRAME_BYTES (rooms.frame() does the
+// same for the Worker). Every other frame goes to rooms.frame(), which charges it to the sender's budget,
+// closes on binary (1003) and answers text over MAX_MESSAGE_CHARS with "Message too large.".
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: MAX_FRAME_BYTES });
 wss.on('connection', (ws) => {
   const client = rooms.open(ws);
   ws.isAlive = true;
   ws.on('pong', () => { ws.isAlive = true; });
   ws.on('message', (raw, isBinary) => {
     // A bad frame must never throw out of the socket callback (that would crash the server).
-    try {
-      if (isBinary || raw.length > 2 * MAX_MESSAGE_CHARS) return;
-      rooms.message(client, String(raw));
-    } catch { /* ignore */ }
+    try { rooms.frame(client, isBinary ? raw : String(raw)); } catch { /* ignore */ }
   });
   ws.on('error', () => rooms.close(client));
   ws.on('close', () => rooms.close(client));

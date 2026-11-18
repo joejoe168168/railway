@@ -3,11 +3,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createRooms, cleanPick, verifiedLevel, COUNTDOWN_MS, MAX_PLAYERS, MAX_MESSAGE_CHARS, MAX_RELAYED_RUNS, PROTOCOL_VERSION, MIN_CLIENT_VERSION, MAX_GEN_TRIES } from '../rooms.js';
+import { createRooms, cleanPick, verifiedLevel, COUNTDOWN_MS, MAX_PLAYERS, MAX_MESSAGE_CHARS, MAX_FRAME_BYTES, MAX_RELAYED_RUNS, PROTOCOL_VERSION, MIN_CLIENT_VERSION, MAX_GEN_TRIES, RATE, PROGRESS_RESERVE } from '../rooms.js';
 import { createScores, validBoard } from '../scores.js';
 import { generateLevel, campaignParams, randomParams, simulate, TOTAL_LEVELS } from '../public/js/level.js';
 import { winTravelMs, winRouteLength, stepTrain, TRAVEL_STEP, TILE_LEN } from '../public/js/travel.js';
-import { CLIENT_PROTOCOL, protocolMismatch } from '../public/js/net.js';
+import { CLIENT_PROTOCOL, protocolMismatch, ServerClock, Net } from '../public/js/net.js';
+import { RaceLink, MAX_SENDS } from '../public/js/racelink.js';
+import { resultRows, champions, progressStatus } from '../public/js/standings.js';
 import { expectedTravelMs, expectedRouteLength, continuousTravelMs, oldLooseMs } from './expected-travel.mjs';
 
 const V = PROTOCOL_VERSION; // what an up-to-date client sends on create/join
@@ -28,7 +30,16 @@ function harness(opts = {}) {
     const say = (m) => rooms.message(c, typeof m === 'string' ? m : JSON.stringify(m));
     const last = (type) => [...inbox].reverse().find((m) => m.t === type);
     const all = (type) => inbox.filter((m) => m.t === type);
-    return { c, inbox, closed, say, last, all };
+    // launches like the page sends them: attempt 1, 2, 3, ... per round (or an explicit attempt)
+    let att = 0, attRound = null;
+    const run = (r, choices, attempt) => {
+      if (attRound !== r.roundId) { attRound = r.roundId; att = 0; }
+      att = attempt ?? att + 1;
+      say({ t: 'run', roundId: r.roundId, attempt: att, choices });
+      return att;
+    };
+    const arrive = (r, attempt = att) => say({ t: 'arrived', roundId: r.roundId, attempt });
+    return { c, inbox, closed, say, last, all, run, arrive };
   };
   return { rooms, mk, tick: (ms) => { t += ms; }, now: () => t };
 }
@@ -52,9 +63,9 @@ const travelFor = (lvl) => expectedTravelMs(simulate(lvl, lvl.solution).steps);
 /** Send a winning run, wait exactly the (independently expected) drive time and arrive. Returns the roundOver the winner got. */
 function win(h, p, round) {
   const lvl = levelFor(round);
-  p.say({ t: 'run', choices: lvl.solution, round: round.round });
+  p.run(round, lvl.solution);
   h.tick(travelFor(lvl));
-  p.say({ t: 'arrived', round: round.round });
+  p.arrive(round);
   return p.last('roundOver');
 }
 
@@ -225,34 +236,43 @@ test('arrived: rejects no run, wrong round, too early, too fast, crashing runs; 
   const r = a.last('round');
   const lvl = levelFor(r);
 
-  // before startAt: runs are refused, so an arrival has no run behind it
-  b.say({ t: 'run', choices: lvl.solution, round: 1 });
-  assert.deepEqual(b.last('rejected'), { t: 'rejected', what: 'run', reason: 'too-early' });
-  b.say({ t: 'arrived', round: 1 });
-  assert.equal(b.last('rejected').reason, 'no-run');
+  const id = r.roundId;
+  assert.match(id, /^[a-z0-9-]+$/);
+
+  // before startAt: runs are refused with the server's eligible launch time, so an arrival has no run behind it
+  b.say({ t: 'run', roundId: id, attempt: 1, choices: lvl.solution });
+  assert.deepEqual(b.last('rejected'), { t: 'rejected', what: 'run', reason: 'too-early', roundId: id, attempt: 1, startAt: r.startAt, waitMs: COUNTDOWN_MS });
+  b.say({ t: 'arrived', roundId: id, attempt: 1 });
+  assert.deepEqual(b.last('rejected'), { t: 'rejected', what: 'arrived', reason: 'no-run', roundId: id, attempt: 1 });
   tick(COUNTDOWN_MS);
 
   // no run this round
-  c.say({ t: 'arrived', round: 1, time: 0.5 });
+  c.say({ t: 'arrived', roundId: id, attempt: 1, time: 0.5 });
   assert.equal(c.last('rejected').reason, 'no-run');
-  // wrong / missing round
-  c.say({ t: 'arrived', round: 2 });
-  assert.equal(c.last('rejected').reason, 'wrong-round');
-  c.say({ t: 'arrived' });
-  assert.equal(c.last('rejected').reason, 'wrong-round');
-  c.say({ t: 'run', choices: lvl.solution, round: 7 });
-  assert.equal(c.last('rejected').reason, 'wrong-round');
-  // bad choices
-  c.say({ t: 'run', choices: 'SLR', round: 1 });
+  // wrong / missing round id (round numbers alone no longer identify a round)
+  for (const bad of [{ roundId: 'nope-1' }, {}, { round: 1 }, { roundId: 7 }]) {
+    c.say({ t: 'arrived', attempt: 1, ...bad });
+    assert.equal(c.last('rejected').reason, 'wrong-round', JSON.stringify(bad));
+    c.say({ t: 'run', attempt: 1, choices: lvl.solution, ...bad });
+    assert.equal(c.last('rejected').reason, 'wrong-round', JSON.stringify(bad));
+  }
+  // bad attempt ids and bad choices
+  for (const attempt of [undefined, 0, -1, 1.5, '1', 1e9]) {
+    c.say({ t: 'run', roundId: id, attempt, choices: lvl.solution });
+    assert.equal(c.last('rejected').reason, 'bad-attempt', `attempt ${attempt}`);
+  }
+  c.say({ t: 'run', roundId: id, attempt: 1, choices: 'SLR' });
   assert.equal(c.last('rejected').reason, 'bad-choices');
-  c.say({ t: 'run', choices: Array(65).fill('S'), round: 1 });
+  c.say({ t: 'run', roundId: id, attempt: 1, choices: Array(65).fill('S') });
   assert.equal(c.last('rejected').reason, 'bad-choices');
 
-  // a run that does not reach the station
+  // a run that does not reach the station: acknowledged as a crash, its arrival refused
   const wrong = lvl.solution.map((x) => (x === 'S' ? 'L' : 'S'));
   assert.notEqual(simulate(lvl, wrong).result, 'win');
-  c.say({ t: 'run', choices: wrong, round: 1 });
-  c.say({ t: 'arrived', round: 1 });
+  c.run(r, wrong);
+  assert.deepEqual([c.last('runAck').attempt, c.last('runAck').eligibleAt], [1, undefined]);
+  assert.notEqual(c.last('runAck').result, 'win');
+  c.arrive(r);
   assert.equal(c.last('rejected').reason, 'run-does-not-reach');
 
   // a real run: arrival is checked against the full drive time (independently expected), to the millisecond
@@ -260,22 +280,25 @@ test('arrived: rejects no run, wrong round, too early, too fast, crashing runs; 
   assert.equal(sim.result, 'win');
   const min = expectedTravelMs(sim.steps);
   assert.ok(min > 5000, `drive time ${min} ms`);
-  b.say({ t: 'run', choices: lvl.solution, round: 1 });
+  const launchedAt = now();
+  b.run(r, lvl.solution);
+  assert.deepEqual(b.last('runAck'), { t: 'runAck', roundId: id, attempt: 1, result: 'win', eligibleAt: launchedAt + min });
   tick(min - 1);
-  b.say({ t: 'arrived', round: 1, time: 0.01 });
-  assert.deepEqual(b.last('rejected'), { t: 'rejected', what: 'arrived', reason: 'too-fast', waitMs: 1 });
+  b.say({ t: 'arrived', roundId: id, attempt: 1, time: 0.01 });
+  assert.deepEqual(b.last('rejected'), { t: 'rejected', what: 'arrived', reason: 'too-fast', roundId: id, attempt: 1, eligibleAt: launchedAt + min, waitMs: 1 });
   assert.equal(a.last('roundOver'), undefined);
 
   // the server clock going backwards (or a run stamped in the future) can never give an arrival before startAt
-  c.say({ t: 'run', choices: lvl.solution, round: 1 });
+  c.run(r, lvl.solution);
   tick(-(now() - r.startAt) - 1);
-  c.say({ t: 'arrived', round: 1 });
-  assert.equal(c.last('rejected').reason, 'too-early');
+  c.arrive(r);
+  assert.deepEqual([c.last('rejected').reason, c.last('rejected').startAt, c.last('rejected').waitMs], ['too-early', r.startAt, 1]);
 
   tick(Math.ceil(min) + 50);
   const t0 = now();
-  b.say({ t: 'arrived', round: 1, time: 0.01 });
+  b.say({ t: 'arrived', roundId: id, attempt: 1, time: 0.01 });
   const over = a.last('roundOver');
+  assert.equal(over.roundId, id);
   assert.equal(over.winnerId, b.c.id);
   assert.equal(over.winnerName, 'B');
   assert.equal(over.time, Math.round((t0 - r.startAt) / 100) / 10, 'server time since startAt');
@@ -283,12 +306,16 @@ test('arrived: rejects no run, wrong round, too early, too fast, crashing runs; 
   assert.equal(over.final, false);
   for (const p of ps) assert.deepEqual(p.last('roundOver'), over);
 
-  // a later (also valid) arrival does not win or score
+  // a later (also valid) arrival does not win or score; the round's result is repeated to that player only
   tick(5000);
-  c.say({ t: 'run', choices: lvl.solution, round: 1 });
+  c.run(r, lvl.solution);
   assert.equal(c.last('rejected').reason, 'not-playing');
-  c.say({ t: 'arrived', round: 1 });
-  assert.equal(a.all('roundOver').length, 1);
+  assert.equal(c.last('rejected').roundId, id, 'rejections echo the round id');
+  const before = a.all('roundOver').length;
+  c.arrive(r);
+  assert.equal(a.all('roundOver').length, before, 'no new result for the others');
+  assert.deepEqual(c.last('roundOver'), over, 'the same result, unchanged');
+  assert.equal(over.standings.find((s) => s.id === c.c.id).score, 0);
   assert.equal(a.last('room').state, 'playing', 'room snapshot was not re-sent');
 });
 
@@ -300,12 +327,13 @@ test('runs after the relay cap are still checked, so a late correct run can win'
   const lvl = levelFor(r);
   tick(COUNTDOWN_MS + 60_000); // full token bucket
   const before = a.all('run').length;
-  for (let i = 0; i < MAX_RELAYED_RUNS + 5; i++) { b.say({ t: 'run', choices: ['S'], round: 1 }); tick(100); }
+  for (let i = 0; i < MAX_RELAYED_RUNS + 5; i++) { b.run(r, ['S']); tick(100); }
   assert.equal(a.all('run').length - before, MAX_RELAYED_RUNS, 'relay stops at the cap');
-  b.say({ t: 'run', choices: lvl.solution, round: 1 });
+  assert.equal(b.all('runAck').length, MAX_RELAYED_RUNS + 5, 'every launch is still acknowledged');
+  b.run(r, lvl.solution);
   assert.equal(a.all('run').length - before, MAX_RELAYED_RUNS, 'still not relayed');
   tick(travelFor(lvl));
-  b.say({ t: 'arrived', round: 1 });
+  b.arrive(r);
   assert.equal(a.last('roundOver').winnerId, b.c.id);
 });
 
@@ -374,27 +402,30 @@ test('arrived: the exact legal boundary is launch + the independent travel time 
   assert.ok(oldLooseMs(steps) < 1800);
   tick(COUNTDOWN_MS + 500);
 
-  b.say({ t: 'run', choices: lvl.solution, round: 1 });
+  b.run(r, lvl.solution);
   const launch = now();
   tick(Math.ceil(oldLooseMs(steps)));
-  b.say({ t: 'arrived', round: 1 });
+  b.arrive(r);
   assert.equal(b.last('rejected').reason, 'too-fast', 'the old 0.6 × top-speed bound is no longer enough');
   assert.equal(b.last('rejected').waitMs, launch + legal - now());
   tick(launch + legal - 1 - now());
-  b.say({ t: 'arrived', round: 1 });
-  assert.deepEqual(b.last('rejected'), { t: 'rejected', what: 'arrived', reason: 'too-fast', waitMs: 1 }, '1 ms before the boundary');
+  b.arrive(r);
+  assert.deepEqual(b.last('rejected'), { t: 'rejected', what: 'arrived', reason: 'too-fast', roundId: r.roundId, attempt: 1, eligibleAt: launch + legal, waitMs: 1 }, '1 ms before the boundary');
 
-  // a new launch restarts the clock: the eligible finish follows the latest accepted run
-  b.say({ t: 'run', choices: lvl.solution, round: 1 });
+  // a new launch (attempt 2) restarts the clock: the eligible finish follows that accepted run
+  b.run(r, lvl.solution);
   const relaunch = now();
   tick(legal - 1);
-  b.say({ t: 'arrived', round: 1 });
+  b.arrive(r);
   assert.equal(b.last('rejected').waitMs, 1, 'timed from the relaunch, not the first launch');
+  // ... and attempt 1's finish (whose eligible time has long passed) is not that attempt
+  b.arrive(r, 1);
+  assert.equal(b.last('rejected').reason, 'stale-attempt');
   assert.equal(a.last('roundOver'), undefined);
 
   tick(1); // exactly on the boundary
   assert.equal(now(), relaunch + legal);
-  b.say({ t: 'arrived', round: 1 });
+  b.arrive(r);
   const over = a.last('roundOver');
   assert.equal(over.winnerId, b.c.id);
   assert.equal(over.time, Math.round((now() - r.startAt) / 100) / 10);
@@ -426,9 +457,10 @@ test('generation failure (Adventure pick): no round starts, nothing can be won, 
   assert.equal(rooms._rooms.get(code).state, 'lobby');
   tick(COUNTDOWN_MS + 60_000);
   const lvl = generateLevel(campaignParams(12));
-  b.say({ t: 'run', choices: lvl.solution, round: 1 });
+  b.say({ t: 'run', roundId: null, attempt: 1, choices: lvl.solution });
   assert.equal(b.last('rejected').reason, 'not-playing');
-  b.say({ t: 'arrived', round: 1 });
+  b.say({ t: 'arrived', roundId: null, attempt: 1 });
+  assert.equal(b.last('rejected').reason, 'not-playing');
   assert.equal(a.last('roundOver'), undefined, 'no unverified win');
 
   // a broken generator that returns an unsolvable level is refused the same way
@@ -500,10 +532,10 @@ test('runs never count without a verified level (no "unknown" wins)', () => {
   const lvl = levelFor(r);
   tick(COUNTDOWN_MS);
   rooms._rooms.get(code).levelData = null; // simulate a lost level mid-round
-  b.say({ t: 'run', choices: lvl.solution, round: 1 });
+  b.run(r, lvl.solution);
   assert.equal(b.last('rejected').reason, 'no-level');
   tick(60_000);
-  b.say({ t: 'arrived', round: 1 });
+  b.arrive(r);
   assert.equal(b.last('rejected').reason, 'no-run');
   assert.equal(a.last('roundOver'), undefined);
 });
@@ -569,21 +601,23 @@ test('standings: progress and runs update the live board; a valid win scores and
   let r = a.last('round');
   tick(COUNTDOWN_MS);
 
-  // progress is relayed to the others (not back to the sender), clamped and filtered
+  // progress is relayed to the others (not back to the sender), clamped and filtered; the total is the board's
+  const lvl = levelFor(r);
+  const gaps = lvl.gapCount;
+  assert.ok(gaps >= 2, 'level 20 has at least 2 gaps');
   c.say({ t: 'progress', filled: 2, total: 5, status: 'build' });
-  assert.deepEqual(a.last('progress'), { t: 'progress', id: c.c.id, filled: 2, total: 5, status: 'build' });
+  assert.deepEqual(a.last('progress'), { t: 'progress', id: c.c.id, filled: 2, total: gaps, status: 'build' });
   assert.equal(c.last('progress'), undefined);
   c.say({ t: 'progress', filled: 999, total: -1, status: '<script>' });
-  assert.deepEqual(b.last('progress'), { t: 'progress', id: c.c.id, filled: 0, total: 5, status: '' });
+  assert.deepEqual(b.last('progress'), { t: 'progress', id: c.c.id, filled: 2, total: gaps, status: '' }, 'out-of-range filled keeps the last value');
   c.say({ t: 'progress', filled: 1, total: 5, status: 'build' });
 
   // a run broadcasts standings to everyone (including the runner)
-  const lvl = levelFor(r);
   const wrong = lvl.solution.map((x) => (x === 'S' ? 'L' : 'S'));
-  assert.ok(wrong.length >= 2, 'level 20 has at least 2 gaps');
-  a.say({ t: 'run', choices: wrong, round: 1 });
+  a.run(r, wrong);
   const st = a.last('standings');
   assert.equal(st.round, 1);
+  assert.equal(st.roundId, r.roundId);
   const rowA = st.standings.find((s) => s.id === a.c.id);
   assert.equal(rowA.status, 'crashed');
   assert.equal(rowA.filled, wrong.length);
@@ -707,7 +741,7 @@ test('host handoff between rounds: the snapshot includes the last result and the
 // ---------------------------------------------------------------- traffic limits, bad payloads
 
 test('bad WS payloads never throw and never change the room', () => {
-  const { ps, rooms } = party(2);
+  const { ps, rooms, mk } = party(2);
   const [a] = ps;
   const before = JSON.stringify(a.last('room'));
   const junk = ['', ' ', 'null', 'true', '0', '"create"', '[]', '[{"t":"create"}]', '{', '{"t":null}', '{"t":["start"]}', '{"t":"__proto__"}',
@@ -715,7 +749,12 @@ test('bad WS payloads never throw and never change the room', () => {
     '{"t":"profile","name":12,"avatar":{"x":1}}', '{"t":"progress","filled":"3","status":5}', '{"t":"ping","c":"x"}', '{"t":"run","choices":[{},[],null,7]}',
     '{"t":"join","code":"' + 'A'.repeat(100) + '"}', '\u0000\u0001', '{"t":"start"}\n{"t":"start"}'];
   for (const raw of junk) assert.doesNotThrow(() => a.say(raw), raw);
-  for (const v of [undefined, null, 42, {}, Buffer.from('{"t":"start"}'), ['{"t":"start"}']]) assert.doesNotThrow(() => rooms.message(a.c, v));
+  // non-text frames close that socket (see the flood test below); here: they never throw
+  for (const v of [undefined, null, 42, {}, Buffer.from('{"t":"start"}'), ['{"t":"start"}']]) {
+    const x = mk();
+    assert.doesNotThrow(() => rooms.message(x.c, v));
+    assert.doesNotThrow(() => rooms.frame(x.c, v));
+  }
   for (const c of [undefined, null, {}, { id: 'x' }]) assert.doesNotThrow(() => rooms.message(c, '{"t":"start"}'));
   assert.doesNotThrow(() => rooms.close(undefined));
   assert.doesNotThrow(() => rooms.close({}));
@@ -727,8 +766,7 @@ test('bad WS payloads never throw and never change the room', () => {
   assert.equal(a.last('pong').c, null);
 
   // a socket that throws on send does not break the others
-  const { mk } = harness();
-  const h = mk();
+  const h = harness().mk();
   h.say({ t: 'create', v: V });
   const bad = rooms.open({ send: () => { throw new Error('closed'); } });
   assert.doesNotThrow(() => rooms.message(bad, JSON.stringify({ t: 'join', v: V, code: ps[0].last('room').code })));
@@ -750,7 +788,7 @@ test('traffic limits: oversized messages, run/progress outside play, flood → d
   a.say({ t: 'progress', filled: 1, total: 3, status: 'build' });
   assert.equal(b.all('progress').length, progressBefore, 'progress in the lobby is not relayed');
   a.say({ t: 'run', choices: ['S'] });
-  assert.deepEqual(a.last('rejected'), { t: 'rejected', what: 'run', reason: 'not-playing' });
+  assert.deepEqual(a.last('rejected'), { t: 'rejected', what: 'run', reason: 'not-playing', roundId: null, attempt: null });
   const lone = mk();
   lone.say({ t: 'run', choices: ['S'] });
   assert.equal(lone.last('rejected').reason, 'not-playing', 'not in a room');
@@ -779,6 +817,472 @@ test('traffic limits: oversized messages, run/progress outside play, flood → d
   }
   assert.equal(q.closed.length, 0, '330 drops spread over calm periods do not disconnect');
   assert.equal(q.all('pong').length, 120);
+});
+
+test('flood accounting: binary and oversized frames are charged and close the socket; nothing bypasses the budget', () => {
+  const { ps, mk, rooms, tick } = party(2);
+  const [a, b] = ps;
+  // binary (anything that is not a text frame) → 1003, out of the room, later frames ignored
+  for (const bin of [Buffer.from('{"t":"ping"}'), new ArrayBuffer(8), new Uint8Array([1, 2])]) {
+    const x = mk();
+    x.say({ t: 'join', v: V, code: a.last('room').code, name: 'X' });
+    assert.equal(a.last('room').players.length, 3);
+    rooms.frame(x.c, bin);
+    assert.deepEqual(x.closed, [{ code: 1003, reason: 'text frames only' }]);
+    assert.equal(a.last('room').players.length, 2, 'left the room');
+    rooms.frame(x.c, JSON.stringify({ t: 'ping' }));
+    assert.equal(x.last('pong'), undefined, 'a closed client is not served');
+    rooms.frame(x.c, bin);
+    assert.equal(x.closed.length, 1, 'closed once');
+  }
+  // frames over MAX_FRAME_BYTES (UTF-8 bytes, like Node's ws maxPayload) → 1009; under it but over MAX_MESSAGE_CHARS → charged error
+  const big = ['x'.repeat(MAX_FRAME_BYTES + 1), '€'.repeat(Math.ceil(MAX_FRAME_BYTES / 3) + 1), '😀'.repeat(MAX_FRAME_BYTES / 4 + 1)];
+  for (const s of big) {
+    assert.ok(Buffer.byteLength(s) > MAX_FRAME_BYTES);
+    const x = mk();
+    rooms.frame(x.c, s);
+    assert.deepEqual(x.closed, [{ code: 1009, reason: 'message too big' }], `${s.length} chars, ${Buffer.byteLength(s)} bytes`);
+  }
+  const fits = '€'.repeat(Math.floor(MAX_FRAME_BYTES / 3)); // 4095 bytes: just within the limit
+  const y = mk();
+  rooms.frame(y.c, fits);
+  assert.equal(y.closed.length, 0, 'a frame within the byte limit is not closed');
+  // a flood of oversized-but-allowed text: charged like everything else → errors stop at the burst, then 1008
+  const z = mk();
+  const large = 'y'.repeat(MAX_MESSAGE_CHARS + 100);
+  for (let i = 0; i < 400 && !z.closed.length; i++) rooms.frame(z.c, large);
+  assert.equal(z.all('error').length, RATE.burst, 'one "Message too large." per token');
+  assert.deepEqual(z.closed, [{ code: 1008, reason: 'too many messages' }]);
+  // invalid JSON and unknown types are charged too
+  const j = mk();
+  for (let i = 0; i < 400 && !j.closed.length; i++) rooms.frame(j.c, i % 2 ? 'nope' : '{"t":"what"}');
+  assert.deepEqual(j.closed, [{ code: 1008, reason: 'too many messages' }]);
+  // b is untouched by all of this
+  tick(1000);
+  b.say({ t: 'ping', c: 1 });
+  assert.equal(b.last('pong').c, 1);
+});
+
+test('flood accounting: the Node adapter hands every frame (text or binary) to rooms.frame', () => {
+  const server = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  assert.match(server, /maxPayload: MAX_FRAME_BYTES/);
+  assert.match(server, /rooms\.frame\(client, isBinary \? raw : String\(raw\)\)/);
+  assert.doesNotMatch(server, /if \(isBinary[^)]*\) return/, 'no silent discard before the budget');
+  const worker = readFileSync(new URL('../worker.js', import.meta.url), 'utf8');
+  assert.match(worker, /this\.rooms\.frame\(client, ev\.data\)/);
+  assert.doesNotMatch(worker, /typeof ev\.data !== 'string'/, 'no silent discard before the budget');
+});
+
+test('progress cannot starve launches and finishes: it may not use the reserve kept for run / arrived', () => {
+  const { ps, tick } = party(2);
+  const [a, b] = ps;
+  a.say({ t: 'start' });
+  const r = a.last('round');
+  const lvl = levelFor(r);
+  tick(COUNTDOWN_MS + 60_000); // full bucket
+  const relayedBefore = a.all('progress').length;
+  for (let i = 0; i < 100; i++) b.say({ t: 'progress', filled: 1, status: 'build' });
+  assert.equal(a.all('progress').length - relayedBefore, RATE.burst - PROGRESS_RESERVE, 'progress stops at the reserve');
+  b.run(r, lvl.solution);
+  assert.equal(b.last('runAck').attempt, 1, 'the launch still gets through');
+  tick(travelFor(lvl));
+  b.arrive(r);
+  assert.equal(a.last('roundOver').winnerId, b.c.id, 'and so does the finish');
+});
+
+test('pending wins: clients can never publish won/done; only the server decides, with the board total', () => {
+  const { ps, tick, rooms, code } = party(3);
+  const [a, b, c] = ps;
+  a.say({ t: 'start' });
+  const r = a.last('round');
+  const lvl = levelFor(r);
+  tick(COUNTDOWN_MS);
+  // c claims a win through progress (like the old page did right before `arrived`), with a fake total
+  for (const status of ['won', 'done', 'lobby', 'arriving', 'WON']) {
+    c.say({ t: 'progress', filled: lvl.gapCount, total: 1, status });
+    assert.equal(a.last('progress').status, '', `"${status}" is not relayed`);
+  }
+  b.run(r, lvl.solution); // b's standings broadcast carries everyone's stored status
+  const row = (st, p) => st.standings.find((s) => s.id === p.c.id);
+  assert.equal(row(a.last('standings'), c).status, 'build', 'no terminal status from a client');
+  assert.equal(row(a.last('standings'), c).total, lvl.gapCount);
+  assert.equal(row(a.last('standings'), c).filled, lvl.gapCount);
+  // a crashed claimant who later reports progress stays non-terminal; then b wins → c is 'done' with no time
+  c.say({ t: 'progress', filled: 1, status: 'running' });
+  tick(travelFor(lvl));
+  b.arrive(r);
+  const over = a.last('roundOver');
+  assert.deepEqual([row(over, b).status, row(over, c).status, row(over, c).time], ['won', 'done', null]);
+  // progress after the round is decided changes nothing
+  c.say({ t: 'progress', filled: 0, status: 'build' });
+  assert.equal(rooms._rooms.get(code).players.find((p) => p.id === c.c.id).rs.status, 'done');
+  // the page never sends a terminal status (standings.js): an arriving train still reports 'running'
+  assert.equal(progressStatus('arriving'), 'running');
+  for (const s of ['won', 'done', 'lobby', undefined]) assert.equal(progressStatus(s), null, String(s));
+  for (const s of ['build', 'running', 'crashed']) assert.equal(progressStatus(s), s);
+  const main = readFileSync(new URL('../public/js/main.js', import.meta.url), 'utf8');
+  const arrivedFn = main.slice(main.indexOf('function arrived(p)'), main.indexOf('function singleResult'));
+  const onlinePart = arrivedFn.slice(arrivedFn.indexOf("if (game.mode === 'online')"), arrivedFn.indexOf('return;\n  }') + 8);
+  assert.match(onlinePart, /p\.state = 'arriving'/, 'online: a pending finish');
+  assert.doesNotMatch(onlinePart, /'won'|sfx\.win/, 'online: no local victory before roundOver');
+  assert.match(main, /status = progressStatus\(p\.state\)/);
+  assert.match(main, /if \(youWon\) \{\n\s+me\.state = 'won';/, 'won only from the server\'s roundOver');
+});
+
+test('round ids: unique per round, never reused when the match restarts; stale ids and attempts never count', () => {
+  const { ps, tick } = party(2);
+  const [a, b] = ps;
+  a.say({ t: 'settings', rounds: 3, pick: { type: 'level', level: 4 } });
+  a.say({ t: 'start' });
+  const r1 = a.last('round');
+  const lvl = levelFor(r1);
+  tick(COUNTDOWN_MS);
+  b.run(r1, lvl.solution); // b's launch in match 1, round 1
+  a.say({ t: 'start' }); // ignored mid-round
+  a.say({ t: 'lobby' });
+  a.say({ t: 'start' }); // match 2, round 1: same round number, same level
+  const r1b = a.last('round');
+  assert.deepEqual([r1b.round, r1b.level], [1, 4]);
+  assert.notEqual(r1b.roundId, r1.roundId, 'a restarted match gets a new round id');
+  assert.equal(a.last('room').roundId, r1b.roundId);
+  tick(COUNTDOWN_MS + travelFor(lvl));
+  // the old launch and its finish belong to the old round: refused, not counted in the new one
+  b.say({ t: 'arrived', roundId: r1.roundId, attempt: 1 });
+  assert.deepEqual([b.last('rejected').reason, b.last('rejected').roundId], ['wrong-round', r1.roundId]);
+  b.say({ t: 'arrived', roundId: r1b.roundId, attempt: 1 });
+  assert.equal(b.last('rejected').reason, 'no-run', 'match 1\'s run is not this round\'s run');
+  assert.equal(a.last('roundOver'), undefined);
+  // ids keep growing across rounds and rooms
+  const ids = new Set([r1.roundId, r1b.roundId]);
+  win({ tick }, b, r1b);
+  for (let k = 0; k < 2; k++) {
+    a.say({ t: 'next' });
+    const r = a.last('round');
+    ids.add(r.roundId);
+    tick(COUNTDOWN_MS);
+    win({ tick }, a, r);
+  }
+  assert.equal(ids.size, 4);
+  // retrying the same attempt is idempotent: same ack, same eligible time, no second relay
+  a.say({ t: 'start' });
+  const r = a.last('round');
+  tick(COUNTDOWN_MS);
+  const l = levelFor(r);
+  const relays = a.all('run').length;
+  b.run(r, l.solution, 1);
+  const ack = b.last('runAck');
+  tick(500);
+  b.run(r, l.solution, 1);
+  assert.deepEqual(b.last('runAck'), ack, 'the retry gets the same acknowledgement');
+  assert.equal(a.all('run').length, relays + 1, 'relayed once');
+  b.run(r, ['S'], 1); // even with other choices: the accepted launch stands
+  assert.deepEqual(b.last('runAck'), ack);
+});
+
+test('dropped launches and finishes: RaceLink acks, bounded retries and idempotent resends always settle the round', () => {
+  // the page's race link driving the real room over a lossy channel, on the room's clock
+  function rig({ dropOut = () => false } = {}) {
+    const p = party(2);
+    const [a, b] = p.ps;
+    const timers = [];
+    const fails = [];
+    const sent = [];
+    let seen = 0;
+    const link = new RaceLink({
+      send: (m) => { sent.push(m); if (!dropOut(m, sent)) b.say(m); pump(); },
+      serverNow: p.now,
+      onFail: (what, reason) => fails.push([what, reason]),
+      setTimer: (fn, ms) => { const t = { at: p.now() + ms, fn }; timers.push(t); return t; },
+      clearTimer: (t) => { const i = timers.indexOf(t); if (i >= 0) timers.splice(i, 1); },
+    });
+    function pump() {
+      while (seen < b.inbox.length) {
+        const m = b.inbox[seen++];
+        if (m.t === 'runAck') link.onAck(m);
+        else if (m.t === 'rejected') link.onRejected(m);
+        else if (m.t === 'roundOver') link.onRoundOver(m);
+      }
+    }
+    /** Advance the clock by `ms`, firing due timers in order. */
+    function advance(ms) {
+      const end = p.now() + ms;
+      for (;;) {
+        timers.sort((x, y) => x.at - y.at);
+        const t = timers[0];
+        if (!t || t.at > end) break;
+        timers.shift();
+        p.tick(Math.max(0, t.at - p.now()));
+        t.fn();
+        pump();
+      }
+      p.tick(end - p.now());
+    }
+    a.say({ t: 'settings', pick: { type: 'level', level: 6 } });
+    a.say({ t: 'start' });
+    const r = a.last('round');
+    pump();
+    link.begin(r.roundId);
+    const lvl = levelFor(r);
+    p.tick(COUNTDOWN_MS);
+    return { ...p, a, b, link, timers, fails, sent, advance, r, lvl, travel: travelFor(lvl) };
+  }
+
+  // 1) the first launch and the first finish are dropped (token bucket): both are resent, the win counts
+  {
+    const drops = { run: 1, arrived: 1 };
+    const g = rig({ dropOut: (m) => drops[m.t]-- > 0 });
+    const launchAt = g.now();
+    g.link.launch(g.lvl.solution);
+    g.advance(g.travel); // the local train drives the route
+    g.link.arrive();
+    g.advance(30_000);
+    const over = g.a.last('roundOver');
+    assert.ok(over, 'the round was decided');
+    assert.equal(over.winnerId, g.b.c.id);
+    assert.ok(g.now() >= launchAt + g.travel);
+    assert.deepEqual(g.fails, []);
+    const runs = g.sent.filter((m) => m.t === 'run');
+    assert.ok(runs.length === 2 && runs.every((m) => m.attempt === 1 && m.roundId === g.r.roundId), 'the same attempt, resent');
+    assert.ok(g.sent.filter((m) => m.t === 'arrived').every((m) => m.attempt === 1));
+    assert.equal(g.timers.length, 0, 'nothing left scheduled');
+  }
+  // 2) the finish waits for the acknowledged eligible time: no too-fast round trip on a slow launch
+  {
+    const g = rig();
+    g.link.launch(g.lvl.solution);
+    g.link.arrive(); // the local train "arrives" at once (e.g. a fast frame clock): the finish is held back
+    g.advance(g.travel - 1);
+    assert.equal(g.sent.filter((m) => m.t === 'arrived').length, 0, 'held until the server can count it');
+    g.advance(5000);
+    assert.equal(g.a.last('roundOver').winnerId, g.b.c.id);
+    assert.equal(g.b.all('rejected').length, 0, 'no rejection needed');
+  }
+  // 3) every finish is dropped: bounded sends, then onFail (the page goes back to building, not stuck)
+  {
+    const g = rig({ dropOut: (m) => m.t === 'arrived' });
+    g.link.launch(g.lvl.solution);
+    g.advance(g.travel);
+    g.link.arrive();
+    g.advance(60_000);
+    assert.equal(g.sent.filter((m) => m.t === 'arrived').length, MAX_SENDS);
+    assert.deepEqual(g.fails, [['arrived', 'no-ack']]);
+    assert.equal(g.timers.length, 0);
+    assert.equal(g.a.last('roundOver'), undefined);
+  }
+  // 4) defensive path: the server answers a finish with no-run (it has no accepted run for that attempt):
+  //    the same launch is resent and the finish follows its ack
+  {
+    let lost = true;
+    const g = rig({ dropOut: (m) => m.t === 'run' && lost });
+    g.link.launch(g.lvl.solution);
+    g.link.cur.acked = true; // the page believes the launch was accepted, but the server never got it
+    g.link.arrive();
+    lost = false;
+    g.advance(60_000);
+    assert.ok(g.b.all('rejected').some((m) => m.reason === 'no-run' && m.attempt === 1));
+    assert.equal(g.a.last('roundOver').winnerId, g.b.c.id);
+  }
+  // 5) answers for another attempt or round are ignored; a new launch cancels the old attempt's timers
+  {
+    const g = rig({ dropOut: (m) => m.t === 'run' && m.attempt === 1 });
+    g.link.launch(['S']);
+    assert.equal(g.timers.length, 1);
+    const second = g.link.launch(g.lvl.solution);
+    assert.equal(second, 2);
+    assert.equal(g.timers.length, 0, 'attempt 1 retry cancelled, attempt 2 acked');
+    assert.equal(g.link.onRejected({ t: 'rejected', what: 'arrived', reason: 'run-does-not-reach', roundId: g.r.roundId, attempt: 1 }), 'stale');
+    assert.equal(g.link.onRejected({ t: 'rejected', what: 'arrived', reason: 'run-does-not-reach', roundId: 'other-1', attempt: 2 }), 'stale');
+    assert.equal(g.link.onAck({ t: 'runAck', roundId: g.r.roundId, attempt: 1, result: 'win', eligibleAt: 0 }), false);
+    assert.deepEqual(g.fails, []);
+    g.advance(g.travel);
+    g.link.arrive();
+    g.advance(5000);
+    assert.equal(g.a.last('roundOver').winnerId, g.b.c.id);
+    // after the round: everything late is ignored and nothing is sent
+    const n = g.sent.length;
+    g.link.arrive();
+    g.link.launch(['S']);
+    assert.equal(g.sent.length, n);
+  }
+  // 6) a launch before the server's start: too-early carries startAt/waitMs; the same attempt is resent after it
+  {
+    const g = rig();
+    g.tick(-200); // the page's clock estimate was 200 ms ahead of the server: it launched 200 ms before startAt
+    g.link.launch(g.lvl.solution);
+    const early = g.b.last('rejected');
+    assert.deepEqual([early.reason, early.startAt, early.waitMs], ['too-early', g.r.startAt, 200]);
+    g.advance(250);
+    assert.equal(g.b.last('runAck').attempt, 1, 'accepted on the retry, before the 3-retry budget of old');
+    g.advance(g.travel);
+    g.link.arrive();
+    g.advance(5000);
+    assert.equal(g.a.last('roundOver').winnerId, g.b.c.id);
+  }
+});
+
+test('results: rendered from the finished round\'s frozen standings, not the live roster', () => {
+  const { ps, tick, mk, code } = party(3);
+  const [a, b, c] = ps;
+  a.say({ t: 'settings', rounds: 3 });
+  a.say({ t: 'start' });
+  for (let k = 0; k < 3; k++) {
+    const r = a.last('round');
+    tick(COUNTDOWN_MS);
+    win({ tick }, k < 2 ? c : b, r); // c wins twice: champion
+    if (k < 2) a.say({ t: 'next' });
+  }
+  const fin = a.last('roundOver');
+  assert.equal(fin.final, true);
+  // the champion leaves on the final results, and someone new joins
+  c.say({ t: 'leave' });
+  const late = mk();
+  late.say({ t: 'join', v: V, code, name: 'Late' });
+  const snap = a.last('room');
+  assert.deepEqual(snap.standings.map((s) => s.name).sort(), ['A', 'B', 'Late'], 'the live roster changed');
+  assert.deepEqual(snap.last, fin, 'the frozen result did not');
+  // what the page draws (standings.js resultRows): champion C first, marked as left; no late joiner
+  const rows = resultRows(snap.last, snap.players);
+  assert.deepEqual(rows.map((r) => [r.name, r.score, r.rank, r.left]), [['C', 2, 1, true], ['B', 1, 2, false], ['A', 0, 3, false]]);
+  assert.deepEqual(champions(rows).map((r) => r.name), ['C']);
+  // the old page ranked the live standings instead and crowned B
+  assert.equal(champions(resultRows({ standings: snap.standings })).map((r) => r.name)[0], 'B');
+  const main = readFileSync(new URL('../public/js/main.js', import.meta.url), 'utf8');
+  const render = main.slice(main.indexOf('function renderResults()'), main.indexOf('function hostSend'));
+  assert.match(render, /const rows = resultRows\(m, online\.players\)/);
+  assert.doesNotMatch(render, /online\.standings/, 'results never read the live standings');
+  assert.match(render, /champions\(rows\)/);
+});
+
+test('server clock: anchored to a monotonic clock, old samples expire, best fresh RTT wins', () => {
+  let mono = 1000;
+  const realNow = Date.now;
+  const clock = new ServerClock(() => mono);
+  try {
+    assert.equal(clock.age(), Infinity);
+    clock.add(50_000); // hello: no send time → a poor sample
+    assert.equal(clock.now(), 50_000);
+    // a ping sent at mono 1000, answered at server 50_100, received at mono 1040 (RTT 40)
+    mono = 1040;
+    clock.add(50_100, 1000);
+    assert.equal(clock.best().rtt, 40);
+    assert.equal(clock.now(), 50_100 + 20);
+    // the device wall clock jumps an hour: the estimate does not move
+    Date.now = () => realNow() + 3_600_000;
+    assert.equal(clock.now(), 50_120);
+    mono += 500;
+    assert.equal(clock.now(), 50_620, 'advances with the monotonic clock only');
+    // a later, noisier sample does not replace the better fresh one ...
+    clock.add(50_700, mono - 300);
+    assert.equal(clock.best().rtt, 40);
+    // ... until the good one is older than SAMPLE_TTL_MS: then the fresh one is used
+    mono += ServerClock.SAMPLE_TTL_MS;
+    assert.equal(clock.best().rtt, 300);
+    mono += ServerClock.SAMPLE_TTL_MS + 1;
+    assert.equal(clock.best().rtt, 300, 'all stale: the newest one until a ping lands');
+    clock.add(clock.now() + 250, mono - 10); // the server is 250 ms ahead of what the stale sample said
+    assert.equal(clock.best().rtt, 10);
+    assert.equal(Math.round(clock.toLocal(clock.now() + 700) - mono), 700);
+    // a pong whose send time is in the future is not from this clock
+    const before = clock.samples.length;
+    clock.add(1, mono + 5);
+    assert.equal(clock.samples.length, before);
+  } finally {
+    Date.now = realNow;
+  }
+  // the page pings with the monotonic time and rechecks GO against a fresh estimate before unlocking
+  const net = readFileSync(new URL('../public/js/net.js', import.meta.url), 'utf8');
+  assert.match(net, /ping\(\) \{ this\.send\(\{ t: 'ping', c: this\.clock\.mono\(\) \}\); \}/);
+  const main = readFileSync(new URL('../public/js/main.js', import.meta.url), 'utf8');
+  const cd = main.slice(main.indexOf('function countdownAt('), main.indexOf('// ---------------- actions'));
+  assert.match(cd, /const go = goAt\(\);/, 'GO recomputed at each step');
+  assert.match(cd, /if \(wait > 15\) \{ g\.countdownTimer = setTimeout\(\(\) => tick\(i\), wait\); return; \}\n\s+g\.startTime = go;/);
+});
+
+test('online attempts: request ids are echoed; cancelling Create/Join drops late answers and the socket', async () => {
+  // server: create / join echo the request id to the requester only; errors for that request too
+  const { ps, mk } = party(2);
+  const [a, b] = ps;
+  const x = mk();
+  x.say({ t: 'create', v: V, req: 7, name: 'X' });
+  assert.equal(x.last('room').req, 7);
+  const y = mk();
+  y.say({ t: 'join', v: V, req: 3, code: 'ZZZZ' });
+  assert.deepEqual([y.last('error').req, y.last('error').msg], [3, 'Room not found. Check the code.']);
+  y.say({ t: 'join', v: 2, req: 4, code: x.last('room').code });
+  assert.deepEqual([y.last('error').code, y.last('error').req], ['update', 4]);
+  y.say({ t: 'join', v: V, req: 5, code: x.last('room').code });
+  assert.equal(y.last('room').req, 5);
+  assert.equal(x.last('room').req, undefined, 'the others get the plain roster update');
+  assert.equal('req' in a.last('room'), false, 'no request id → none echoed');
+  void b;
+
+  // page: a fake WebSocket under the real Net
+  const realWS = globalThis.WebSocket, realLoc = globalThis.location;
+  const sockets = [];
+  class FakeWS {
+    constructor(url) { this.url = url; this.readyState = 0; this.sent = []; sockets.push(this); }
+    send(s) { this.sent.push(JSON.parse(s)); }
+    close() { if (this.readyState === 3) return; this.readyState = 3; setTimeout(() => this.onclose?.(), 0); }
+    open() { this.readyState = 1; this.onopen?.(); }
+    msg(m) { this.onmessage?.({ data: JSON.stringify(m) }); }
+  }
+  globalThis.WebSocket = FakeWS;
+  globalThis.location = { protocol: 'http:', host: 'test' };
+  try {
+    const net = new Net();
+    const rooms = [];
+    net.on('room', (m) => { if (net.claims(m)) { net.settle(); rooms.push(m); } });
+    // 1) cancelled while connecting: the connect rejects, a late hello is ignored, the socket is closed
+    let att = net.startAttempt();
+    const p1 = net.connect();
+    const s1 = sockets.at(-1);
+    assert.equal(net.cancelAttempt(), true);
+    await assert.rejects(p1, /Cancelled/);
+    assert.equal(net.isCurrent(att), false);
+    s1.msg({ t: 'hello', id: '9', v: CLIENT_PROTOCOL, minV: CLIENT_PROTOCOL, now: 1 });
+    assert.equal(net.id, null, 'late hello ignored');
+    assert.equal(s1.readyState, 3);
+    // 2) cancelled after the request went out: the late room never lands
+    att = net.startAttempt();
+    const p2 = net.connect();
+    const s2 = sockets.at(-1);
+    s2.open();
+    s2.msg({ t: 'hello', id: '10', v: CLIENT_PROTOCOL, minV: CLIENT_PROTOCOL, now: 1 });
+    await p2;
+    assert.equal(net.request(att, { t: 'create', v: CLIENT_PROTOCOL }), true);
+    assert.deepEqual(s2.sent.find((m) => m.t === 'create'), { t: 'create', v: CLIENT_PROTOCOL, req: att });
+    net.cancelAttempt();
+    s2.msg({ t: 'room', code: 'ABCD', req: att });
+    assert.equal(rooms.length, 0, 'the answer to a cancelled attempt is dropped');
+    assert.equal(net.request(att, { t: 'join' }), false, 'a cancelled attempt cannot send');
+    // 3) two requests on one socket: only the current one's answer is claimed
+    const a1 = net.startAttempt();
+    const p3 = net.connect();
+    const s3 = sockets.at(-1);
+    s3.open();
+    s3.msg({ t: 'hello', id: '11', v: CLIENT_PROTOCOL, minV: CLIENT_PROTOCOL, now: 1 });
+    await p3;
+    net.request(a1, { t: 'join', code: 'AAAA' });
+    const a2 = net.startAttempt();
+    net.request(a2, { t: 'join', code: 'BBBB' });
+    s3.msg({ t: 'room', code: 'AAAA', req: a1 });
+    s3.msg({ t: 'room', code: 'XXXX' });
+    assert.equal(rooms.length, 0);
+    s3.msg({ t: 'room', code: 'BBBB', req: a2 });
+    assert.deepEqual(rooms.map((m) => m.code), ['BBBB']);
+    assert.equal(net.cancelAttempt(), false, 'nothing in flight once in a room');
+    net.close();
+    await new Promise((r) => setTimeout(r, 5));
+  } finally {
+    globalThis.WebSocket = realWS;
+    globalThis.location = realLoc;
+  }
+  // the page cancels on leaving the Online screen and only accepts answers it claims
+  const main = readFileSync(new URL('../public/js/main.js', import.meta.url), 'utf8');
+  assert.match(main, /if \(name !== 'online' && name !== 'lobby'\) cancelOnlineAttempt\(\);/);
+  assert.match(main, /net\.on\('room', \(m\) => \{\n(.*\n){2}\s+if \(!online\) \{\n\s+if \(!net\.claims\(m\)\) return;/);
+  assert.match(main, /net\.request\(r\.attempt, \{ t: 'create', v: CLIENT_PROTOCOL/);
+  assert.match(main, /net\.request\(r\.attempt, \{ t: 'join', v: CLIENT_PROTOCOL/);
 });
 
 // ---------------------------------------------------------------- scores
@@ -848,6 +1352,30 @@ test('score API: bad board and bad player id → 4xx (never 200 with an error bo
   }
   assert.equal((await post({ board: 'rush', player: P1, solved: 0, time: 30 }))[0], 400);
   assert.equal((await post({ board: 'rush', player: P1, solved: 3, time: 500 }))[0], 400);
+  // malformed field types: 400 before anything is coerced. {"toString":1,"valueOf":1} makes String() /
+  // Number() throw, which used to escape as an exception (Worker) or a non-JSON 404 (Node).
+  const evil = JSON.parse('{"toString":1,"valueOf":1}');
+  assert.throws(() => String(evil), TypeError, 'the payload really does throw when coerced');
+  const ok = { board: 'L5', player: P1, name: 'Jo', time: 10, stars: 3 };
+  const okRush = { board: 'rush', player: P1, name: 'Jo', time: 10, solved: 3 };
+  for (const [base, field, v] of [
+    [ok, 'name', evil], [ok, 'name', 12], [ok, 'name', ['Jo']], [ok, 'name', true],
+    [ok, 'time', evil], [ok, 'time', '10'], [ok, 'time', null], [ok, 'time', [10]], [ok, 'time', undefined], [ok, 'time', true],
+    [ok, 'stars', evil], [ok, 'stars', '3'], [ok, 'stars', [3]],
+    [okRush, 'solved', evil], [okRush, 'solved', '3'], [okRush, 'time', evil],
+    [ok, 'board', evil], [ok, 'player', evil],
+  ]) {
+    const body = { ...base, [field]: v };
+    let res;
+    await assert.doesNotReject(async () => { res = await post(body); }, `${field}=${JSON.stringify(v)}`);
+    assert.equal(res[0], 400, `${field}=${JSON.stringify(v)}`);
+    assert.match(res[1].error, /^bad (request|field)/);
+  }
+  for (const body of [[], [ok], 'L5', 42, true, evil]) assert.equal((await post(body))[0], 400, JSON.stringify(body));
+  // well-formed bodies are still accepted (null name → Engineer)
+  assert.equal((await post(ok))[0], 200);
+  assert.equal((await post(okRush))[0], 200);
+  assert.equal((await post({ ...ok, player: P2, name: null }))[1].me.name, 'Engineer');
   // methods and paths
   assert.equal((await s.handle('POST', '/api/top', new URLSearchParams(), {}))[0], 405);
   assert.equal((await s.handle('GET', '/api/score', new URLSearchParams(), null))[0], 405);

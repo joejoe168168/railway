@@ -2,7 +2,7 @@
 //   npx wrangler dev      ->  http://localhost:8787
 //   npx wrangler deploy
 import { DurableObject } from 'cloudflare:workers';
-import { createRooms, MAX_MESSAGE_CHARS } from './rooms.js';
+import { createRooms } from './rooms.js';
 import { createScores } from './scores.js';
 
 export default {
@@ -72,11 +72,10 @@ export class Lobby extends DurableObject {
     serverSide.accept();
     const client = this.rooms.open(serverSide);
     serverSide.addEventListener('message', (ev) => {
-      // A bad frame must never throw out of the socket callback. Binary frames are ignored.
-      try {
-        if (typeof ev.data !== 'string' || ev.data.length > 2 * MAX_MESSAGE_CHARS) return;
-        this.rooms.message(client, ev.data);
-      } catch { /* ignore */ }
+      // A bad frame must never throw out of the socket callback. Every frame (text or binary, any size)
+      // goes to rooms.frame(): it is charged to the sender's budget, binary closes with 1003 and frames
+      // over MAX_FRAME_BYTES close with 1009, the same as the Node server.
+      try { this.rooms.frame(client, ev.data); } catch { /* ignore */ }
     });
     const drop = () => this.rooms.close(client);
     serverSide.addEventListener('close', drop);
@@ -91,10 +90,14 @@ export class Scores extends DurableObject {
     this.scores = createScores({ get: (k) => ctx.storage.get(k), put: (k, v) => ctx.storage.put(k, v) });
   }
 
+  /** Always a JSON answer: malformed bodies and fields are 400 (scores.js); anything unexpected is 500. */
   async fetch(request) {
-    const url = new URL(request.url);
-    const body = request.method === 'POST' ? await request.json().catch(() => null) : null;
-    const [status, json] = await this.scores.handle(request.method, url.pathname, url.searchParams, body);
+    let status = 500, json = { error: 'server error' };
+    try {
+      const url = new URL(request.url);
+      const body = request.method === 'POST' ? await request.json().catch(() => null) : null;
+      [status, json] = await this.scores.handle(request.method, url.pathname, url.searchParams, body);
+    } catch { /* keep the JSON 500 */ }
     return Response.json(json, { status, headers: { 'Cache-Control': 'no-store' } });
   }
 }
