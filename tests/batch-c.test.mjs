@@ -444,3 +444,131 @@ test('C4 Node server: the real en-cmd archive is served whole with the manifest 
   assert.equal(body[0], 0x1f, 'gzip magic');
   assert.equal(body[1], 0x8b);
 });
+
+// ---------------------------------------------------------------- C5 (review P1.1)
+
+// Wrong-shape envelopes (valid JSON): dropped before handle(), no answer, no state change.
+const BAD_ENVELOPES = ['null', '5', '-1e999', 'true', '"join"', '[]', '[{"t":"create"}]', '{}', '{"t":5}', '{"t":null}', '{"t":{}}', '{"t":["join"]}',
+  '{"t":"nope"}', '{"t":"__proto__"}', '{"t":"toString"}', '{"t":"constructor"}', '{"__proto__":{"t":"create","v":99}}'];
+
+/**
+ * Wrong-typed fields inside known commands, each with the answer the handler must give: a throw inside
+ * handle() (swallowed by frame()) would leave no answer, so each of these proves the command ran through.
+ */
+function badFieldCases(V, code) {
+  return [
+    // join: code of the wrong type → "Room not found" carrying the request id; never joins `code`
+    [`{"t":"join","v":${V},"req":3,"code":{}}`, (m) => m.t === 'error' && m.req === 3 && /Room not found/.test(m.msg)],
+    [`{"t":"join","v":${V},"req":4,"code":["${code}"]}`, (m) => m.t === 'error' && m.req === 4],
+    [`{"t":"join","v":${V},"req":5,"code":{"toUpperCase":1}}`, (m) => m.t === 'error' && m.req === 5],
+    [`{"t":"join","v":${V},"req":6,"code":5}`, (m) => m.t === 'error' && m.req === 6],
+    // join / create with a version of the wrong type → the update prompt
+    [`{"t":"join","v":"${V}","req":7,"code":"${code}"}`, (m) => m.t === 'error' && m.code === 'update' && m.req === 7],
+    [`{"t":"create","v":{},"req":8}`, (m) => m.t === 'error' && m.code === 'update' && m.req === 8],
+    // ping with a non-number stamp → pong with c: null
+    ['{"t":"ping","c":{}}', (m) => m.t === 'pong' && m.c === null],
+    ['{"t":"ping","c":"12"}', (m) => m.t === 'pong' && m.c === null],
+    // run / arrived outside a room → rejected, with junk ids normalised to null
+    ['{"t":"run","roundId":{},"attempt":"1","choices":{"length":1}}', (m) => m.t === 'rejected' && m.what === 'run' && m.roundId === null && m.attempt === null],
+    ['{"t":"arrived","roundId":[],"attempt":{}}', (m) => m.t === 'rejected' && m.what === 'arrived' && m.roundId === null && m.attempt === null],
+  ];
+}
+// Commands that need a room the sender is not in: ignored, no answer.
+const ROOMLESS = ['{"t":"settings","pick":5,"rounds":"5","difficulty":{}}', '{"t":"start"}', '{"t":"next"}', '{"t":"lobby"}',
+  '{"t":"progress","filled":{},"status":[]}', '{"t":"profile","name":5,"avatar":{}}', '{"t":"leave","code":{}}'];
+
+test('C5 shared handler: wrong-shape and wrong-typed messages are answered or ignored, other rooms untouched', async () => {
+  const { createRooms, PROTOCOL_VERSION: V } = await import('../rooms.js');
+  let t = 1_000_000;
+  const rooms = createRooms({ now: () => t });
+  const mk = () => {
+    const inbox = [], closed = [];
+    const c = rooms.open({ send: (s) => inbox.push(JSON.parse(s)), close: (code) => closed.push(code) });
+    return { c, inbox, closed, say: (raw) => rooms.frame(c, typeof raw === 'string' ? raw : JSON.stringify(raw)) };
+  };
+  const host = mk(), guest = mk();
+  host.say({ t: 'create', v: V, name: 'Ann', avatar: 'owl' });
+  const code = host.inbox.at(-1).code;
+  guest.say({ t: 'join', v: V, code, name: 'Bob' });
+  host.say({ t: 'settings', rounds: 3, pick: { type: 'level', level: 120 } });
+  const snapshot = () => JSON.stringify([...rooms._rooms.values()].map((r) => ({ code: r.code, state: r.state, rounds: r.rounds, pick: r.pick, players: r.players.map((p) => [p.id, p.name, p.avatar, p.score]) })));
+  const before = snapshot();
+  const hostSeen = host.inbox.length;
+
+  const send = (raw) => { t += 1000; const x = mk(); x.say(raw); return x; }; // a fresh socket (and full bucket) per message
+  for (const raw of [...BAD_ENVELOPES, ...ROOMLESS]) {
+    const x = send(raw);
+    assert.deepEqual(x.inbox.filter((m) => m.t !== 'hello'), [], raw);
+    assert.deepEqual(x.closed, [], raw);
+  }
+  for (const [raw, expected] of badFieldCases(V, code)) {
+    const x = send(raw);
+    const got = x.inbox.filter((m) => m.t !== 'hello');
+    assert.equal(got.length, 1, raw);
+    assert.ok(expected(got[0]), `${raw} → ${JSON.stringify(got[0])}`);
+  }
+  // junk fields on a valid create are cleaned, not thrown on: a new room with defaults
+  const junk = send(`{"t":"create","v":${V},"req":9,"name":{"toString":1},"avatar":[1],"code":{}}`);
+  const made = junk.inbox.find((m) => m.t === 'room');
+  assert.equal(made.req, 9);
+  assert.deepEqual([made.players[0].name, made.players[0].avatar], ['Player', null]);
+  // inside the room, wrong-typed settings / progress / profile change nothing
+  junk.say('{"t":"settings","rounds":"5","superSec":"3","difficulty":["hard"],"pick":{"type":"level","level":"7"}}');
+  assert.deepEqual([junk.inbox.at(-1).rounds, junk.inbox.at(-1).pick], [5, { type: 'random' }]);
+  junk.say('{"t":"profile","name":{},"avatar":5}');
+  assert.deepEqual([junk.inbox.at(-1).players[0].name, junk.inbox.at(-1).players[0].avatar], ['Player', null]);
+  junk.say('{"t":"leave"}');
+  // the other room never heard a thing and is exactly as it was
+  assert.equal(snapshot(), before);
+  assert.equal(host.inbox.length, hostSeen);
+  host.say({ t: 'ping', c: 1 });
+  assert.deepEqual([host.inbox.at(-1).t, host.inbox.at(-1).c], ['pong', 1]);
+});
+
+test('C5 Node server: wrong-shape messages from one socket; the server keeps serving other rooms', { timeout: 30000 }, async (t) => {
+  const { default: WebSocket } = await import('ws');
+  const { PROTOCOL_VERSION: V } = await import('../rooms.js');
+  const node = await startNode(t);
+  const open = () => new Promise((ok, bad) => {
+    const w = new WebSocket(`ws://localhost:${node.port}/ws`);
+    const inbox = [];
+    let wake = () => {};
+    w.on('message', (d) => { inbox.push(JSON.parse(d)); wake(); });
+    w.on('error', bad);
+    const next = (pred, ms = 2000) => new Promise((done, fail) => {
+      const timer = setTimeout(() => fail(new Error('no matching message')), ms);
+      const check = () => { const m = inbox.find(pred); if (m) { clearTimeout(timer); wake = () => {}; inbox.splice(inbox.indexOf(m), 1); done(m); } };
+      wake = check;
+      check();
+    });
+    w.on('open', () => ok({ w, inbox, next, send: (m) => w.send(typeof m === 'string' ? m : JSON.stringify(m)) }));
+  });
+  const host = await open();
+  host.send({ t: 'create', v: V, name: 'Ann' });
+  const code = (await host.next((m) => m.t === 'room')).code;
+  // one socket per few messages keeps each inside the flood budget
+  const all = [...BAD_ENVELOPES, ...ROOMLESS, ...badFieldCases(V, code).map(([raw]) => raw)];
+  for (let i = 0; i < all.length; i += 8) {
+    const x = await open();
+    for (const raw of all.slice(i, i + 8)) x.send(raw);
+    x.send({ t: 'ping', c: i });
+    assert.equal((await x.next((m) => m.t === 'pong' && m.c === i)).c, i, 'the sender itself is still served');
+    x.w.close();
+  }
+  // the junk join answers arrived in order with their request ids
+  const answers = await open();
+  for (const [raw, expected] of badFieldCases(V, code)) {
+    answers.send(raw);
+    const m = await answers.next((x) => x.t !== 'hello');
+    assert.ok(expected(m), `${raw} → ${JSON.stringify(m)}`);
+  }
+  // the process is alive and the other room still works
+  assert.equal(node.proc.exitCode, null);
+  const guest = await open();
+  guest.send({ t: 'join', v: V, code, name: 'Bob' });
+  assert.deepEqual((await guest.next((m) => m.t === 'room')).players.map((p) => p.name), ['Ann', 'Bob']);
+  host.send({ t: 'settings', rounds: 3 });
+  assert.equal((await guest.next((m) => m.t === 'room' && m.rounds === 3)).rounds, 3);
+  assert.equal((await fetch(node.base + '/api/top')).status, 200, 'HTTP is still served too');
+  for (const s of [host, guest, answers]) s.w.close();
+});
