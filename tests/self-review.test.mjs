@@ -82,3 +82,60 @@ test('self-review: a captured drag that moves behind the pause menu places nothi
   s.t.advance(1500);
   assert.equal(s.launches.length, 1);
 });
+
+/**
+ * A local race on the page: the real countdown, peek (super mode), pauseMenu / pauseGame / resumeGame, against
+ * stubs and fake time (setInterval on the fake timers).
+ */
+function countdownPage({ superSec = 5 } = {}) {
+  const t = fakeTimers();
+  const dom = fakeDom();
+  const modal = { open: false, buttons: [] };
+  const toasts = [];
+  const mk = (idx) => ({
+    idx, choices: [], state: 'build', autoTimer: null, peekTimer: null, peekLeft: 0,
+    panel: { querySelector: () => fakeEl() }, board: { setChoices() {} },
+    dimEl: { classList: fakeEl().classList, querySelector: () => fakeEl() },
+  });
+  const players = [mk(0), mk(1)];
+  const game = { mode: 'local', players, startTime: t.now(), locked: false, roundOver: false, level: { gapCount: 3 }, superSec, round: 1 };
+  const intervals = new Map();
+  let iseq = 0;
+  const scope = {
+    game, save: { settings: { autoGo: true } }, AUTO_MS: 1500, $: dom.$, document: dom.document, esc: (s) => s,
+    performance: { now: t.now }, setTimeout: t.setTimeout, clearTimeout: t.clearTimeout,
+    setInterval: (fn, ms) => { const id = ++iseq; const tick = () => { if (!intervals.has(id)) return; intervals.set(id, t.setTimeout(tick, ms)); fn(); }; intervals.set(id, t.setTimeout(tick, ms)); return id; },
+    clearInterval: (id) => { t.clearTimeout(intervals.get(id)); intervals.delete(id); },
+    renderPanel() {}, sendProgress() {}, launch() {}, sfx: { tick() {}, whistle() {} },
+    toast: (title) => { toasts.push([t.now(), title]); },
+    showModal: (html, buttons) => { modal.open = true; modal.buttons = buttons; },
+    hideModal: () => { modal.open = false; modal.buttons = []; },
+    modalOpen: () => modal.open,
+    startRush() {}, startSingle() {}, leaveOnline() {}, goMenu() {},
+  };
+  const names = ['countdown', 'peek', 'pauseMenu', 'pauseGame', 'resumeGame'];
+  const body = `${names.map((n) => extractFn(mainSrc, n)).join('\n')}
+return { ${names.join(', ')} };`;
+  const keys = Object.keys(scope);
+  const page = new Function(...keys, body)(...keys.map((k) => scope[k]));
+  return { t, game, players, page, modal, toasts };
+}
+
+test('self-review: a local race paused during its 3-2-1 countdown waits; GO and the super-mode peek come after the resume', () => {
+  const s = countdownPage({ superSec: 5 });
+  const peekAll = () => s.players.forEach((p) => s.page.peek(p));
+  s.page.countdown(peekAll); // "3" now, "2" at 700 ms, "1" at 1400 ms, GO at 2100 ms
+  s.t.advance(800); // "2" is showing
+  s.page.pauseMenu();
+  assert.ok(s.game.paused && s.modal.open);
+  const shown = s.toasts.length;
+  s.t.advance(30_000); // half a minute behind the pause menu
+  assert.equal(s.toasts.length, shown, 'no "1" or "GO!" behind the pause menu');
+  assert.ok(s.game.locked, 'the boards stay locked while paused');
+  assert.ok(s.players.every((p) => p.peekLeft === 0), 'the super-mode look at the map has not started');
+  s.modal.buttons[0].onClick(); // Resume
+  s.t.advance(2000); // the rest of the countdown ("1", GO)
+  assert.equal(s.toasts.at(-1)[1], 'GO! 🚂');
+  assert.ok(!s.game.locked);
+  assert.ok(s.players.every((p) => p.peekLeft === 5), 'every player gets the whole look at the map after GO');
+});

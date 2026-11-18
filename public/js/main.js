@@ -637,6 +637,8 @@ function countdown(after) {
   let i = 0;
   const tick = () => {
     if (game !== g) return;
+    // the pause menu holds a local countdown: no GO (and no super-mode peek) behind it
+    if (g.paused) { g.countdownTimer = setTimeout(tick, 100); return; }
     if (i < steps.length) {
       toast(steps[i], i === 0 ? `Round ${g.round}` : '', i === 3 ? 'good' : '', { life: 0.55 });
       if (i === 3) sfx.whistle(); else sfx.tick();
