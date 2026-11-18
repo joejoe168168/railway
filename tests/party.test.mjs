@@ -1636,5 +1636,6 @@ test('score API: valid submit and top still rank, keep best, rename, and fill th
   const [, rush] = await post({ board: 'rush', player: P2, name: 'Bob', solved: 7, time: 119 });
   assert.deepEqual(rush.top.map((e) => [e.name, e.solved]), [['Bob', 7], ['Ann', 5]]);
   // daily
-  assert.equal((await post({ board: 'D2026-11-18', player: P1, name: 'Ann', time: 33, stars: 3 }))[0], 200);
+  // (today's UTC date: Daily boards only take submits within a day of the server's date, see batch-c C3)
+  assert.equal((await post({ board: 'D' + new Date().toISOString().slice(0, 10), player: P1, name: 'Ann', time: 33, stars: 3 }))[0], 200);
 });

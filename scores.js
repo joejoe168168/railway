@@ -21,6 +21,20 @@ export function validBoard(board) {
   }
   return true;
 }
+/** How many days either side of the server's UTC date a Daily board takes new scores. */
+export const DAILY_WINDOW_DAYS = 1;
+const DAY_MS = 86_400_000;
+/**
+ * Whether Daily board `board` ("D<yyyy-mm-dd>", already validBoard) takes submits at time `now` (ms): its
+ * date is within DAILY_WINDOW_DAYS of the server's UTC date. The client names the Daily by its local date,
+ * which is never more than one day from the UTC date (UTC-12..UTC+14), so every real player is inside;
+ * an arbitrary date-shaped id cannot create a board. Reading any valid date stays allowed (reads store nothing).
+ */
+export function dailyOpen(board, now = Date.now()) {
+  const day = Date.parse(board.slice(1) + 'T00:00:00Z');
+  const today = Math.floor(now / DAY_MS) * DAY_MS;
+  return Math.abs(day - today) <= DAILY_WINDOW_DAYS * DAY_MS;
+}
 export const validPlayer = (player) => typeof player === 'string' && PLAYER.test(player);
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 /**
@@ -90,7 +104,8 @@ function batch(store) {
   };
 }
 
-export function createScores(store) {
+/** opts.now: the clock for the Daily submit window (ms; tests inject one). */
+export function createScores(store, { now = () => Date.now() } = {}) {
   const load = async (board) => (await store.get('b:' + board)) || [];
 
   async function top(board, player) {
@@ -108,6 +123,7 @@ export function createScores(store) {
     const bad = badFields(body);
     if (bad) return { error: bad };
     const { board, player } = body;
+    if (board[0] === 'D' && !dailyOpen(board, now())) return { error: 'daily closed' };
     const name = (body.name ?? '').replace(/[<>]/g, '').trim().slice(0, 16) || 'Engineer';
     const time = Math.round(body.time * 10) / 10;
     const { stars, solved } = body;

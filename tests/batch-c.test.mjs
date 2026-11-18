@@ -46,7 +46,7 @@ async function workerScores() {
   const scores = new Scores({ storage }, {});
   return {
     store,
-    post: (body, init = {}) => scores.fetch(new Request('http://x/api/score', { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body), ...init })),
+    post: (body, init = {}) => scores.fetch(new Request('http://x/api/score', { method: 'POST', body: typeof body === 'string' || body instanceof ReadableStream ? body : JSON.stringify(body), ...init })),
     get: (q) => scores.fetch(new Request(`http://x/api/top?${new URLSearchParams(q)}`)),
   };
 }
@@ -196,4 +196,105 @@ test('C2 Node: a score is on disk when it is acknowledged; failed saves are a lo
   assert.equal((await (await fresh.get({ board: 'L7' })).json()).count, 0);
   assert.equal((await fresh.post({ board: 'L7', player: P, name: 'Jo', time: 20, stars: 3 })).status, 200);
   assert.equal(JSON.parse(readFileSync(file, 'utf8'))['b:L7'].length, 1);
+});
+
+// ---------------------------------------------------------------- C3 (review P2.5)
+
+const DAY = 86_400_000;
+const dayId = (ms) => 'D' + new Date(ms).toISOString().slice(0, 10);
+
+test('C3 dailyOpen: only the server\'s UTC date ±1 day takes submits, all day long', async () => {
+  const { dailyOpen, createScores } = await import('../scores.js');
+  for (const now of [Date.parse('2026-11-18T00:00:00Z'), Date.parse('2026-11-18T12:00:00Z'), Date.parse('2026-11-18T23:59:59.999Z')]) {
+    for (const b of ['D2026-11-17', 'D2026-11-18', 'D2026-11-19']) assert.ok(dailyOpen(b, now), `${b} at ${new Date(now).toISOString()}`);
+    for (const b of ['D2026-11-16', 'D2026-11-20', 'D2099-01-01', 'D1970-01-01', 'D2025-11-18']) assert.equal(dailyOpen(b, now), false, b);
+  }
+  // across a month / year boundary
+  assert.ok(dailyOpen('D2026-12-31', Date.parse('2027-01-01T05:00:00Z')));
+  assert.ok(dailyOpen('D2028-03-01', Date.parse('2028-02-29T23:00:00Z')));
+  // submit() refuses a closed Daily with a 400 and writes nothing; reading any valid date is still allowed
+  const data = {};
+  let clock = Date.parse('2026-11-18T10:00:00Z');
+  const s = createScores({ get: async (k) => data[k], put: async (k, v) => { data[k] = v; } }, { now: () => clock });
+  const post = (board) => s.handle('POST', '/api/score', null, { board, player: P, name: 'Jo', time: 30, stars: 3 });
+  assert.equal((await post('D2026-11-19'))[0], 200);
+  assert.deepEqual(await post('D2026-11-20'), [400, { error: 'daily closed' }]);
+  assert.deepEqual(Object.keys(data), ['b:D2026-11-19']);
+  assert.equal((await s.handle('GET', '/api/top', new URLSearchParams({ board: 'D2026-11-20' }), null))[0], 200);
+  assert.deepEqual(Object.keys(data), ['b:D2026-11-19'], 'a read stores nothing');
+  clock += 2 * DAY; // on the 20th the 19th is still open; on the 21st it is closed
+  assert.equal((await post('D2026-11-19'))[0], 200);
+  clock += DAY;
+  assert.deepEqual(await post('D2026-11-19'), [400, { error: 'daily closed' }]);
+});
+
+test('C3 per-player aggregate: at most one entry per real Adventure level', async () => {
+  const { createScores } = await import('../scores.js');
+  const data = {};
+  const s = createScores({ get: async (k) => structuredClone(data[k]), put: async (k, v) => { data[k] = structuredClone(v); } });
+  for (let n = 0; n <= 150; n++) await s.submit({ board: 'L' + n, player: P, name: 'Jo', time: 20, stars: 2 });
+  for (let n = 1; n <= 140; n++) await s.submit({ board: 'L' + n, player: P, name: 'Jo', time: 19, stars: 3 });
+  const keys = Object.keys(data['p:' + P]);
+  assert.equal(keys.length, 140);
+  assert.ok(keys.every((k) => Number(k) >= 1 && Number(k) <= 140));
+  assert.equal(data['b:game'][0].levels, 140);
+  assert.equal(data['b:game'][0].stars, 420);
+});
+
+async function checkInputLimits(api, storedKeys) {
+  const today = Date.now();
+  // Daily: today ±1 is accepted; further out is a 400 that creates no board, on either adapter
+  for (const d of [-1, 0, 1]) assert.equal((await api.post({ board: dayId(today + d * DAY), player: P, name: 'Jo', time: 30, stars: 3 })).status, 200, `day ${d}`);
+  for (const id of [dayId(today + 3 * DAY), dayId(today - 3 * DAY), 'D2099-12-31', 'D2000-01-01']) {
+    const res = await api.post({ board: id, player: P, name: 'Jo', time: 30, stars: 3 });
+    assert.equal(res.status, 400, id);
+    assert.deepEqual(await res.json(), { error: 'daily closed' });
+    assert.ok(!(await storedKeys()).includes('b:' + id), `${id} created no board`);
+    assert.equal((await api.get({ board: id })).status, 200, `reading ${id} is still allowed`);
+  }
+  // exact field types: no coercion, no throwing, nothing stored
+  for (const body of [
+    { board: 'L3', player: P, time: '30', stars: 3 }, { board: 'L3', player: P, time: 30, stars: '3' },
+    { board: 'L3', player: P, time: 30, stars: 3, name: 5 }, { board: 'L3', player: P, time: 30, stars: 3, name: ['Jo'] },
+    { board: 'L3', player: P, time: null, stars: 3 }, { board: 'L3', player: P, time: true, stars: 3 },
+    { board: 'rush', player: P, time: 30, solved: '4' }, { board: 'rush', player: P, time: 30, solved: true },
+    { board: 3, player: P, time: 30, stars: 3 }, { board: 'L3', player: [P], time: 30, stars: 3 },
+    { board: 'L3', player: P, time: 30, stars: 2.5 }, { board: 'rush', player: P, time: 30, solved: 1.5 },
+    [], null, 'L3', 7,
+  ]) {
+    const res = await api.post(JSON.stringify(body));
+    assert.equal(res.status, 400, JSON.stringify(body));
+    assert.ok((await res.json()).error);
+  }
+  assert.ok(!(await storedKeys()).includes('b:L3'), 'no malformed score was stored');
+  // body size: a declared Content-Length over the limit and an undeclared oversized body are both 413
+  const { MAX_BODY_BYTES } = await import('../scores.js');
+  const big = JSON.stringify({ board: 'L4', player: P, name: 'x'.repeat(MAX_BODY_BYTES), time: 30, stars: 3 });
+  const declared = await api.postDeclared(big);
+  assert.equal(declared.status, 413);
+  assert.deepEqual(await declared.json(), { error: 'body too large' });
+  // no Content-Length (chunked / a stream): the limit applies while reading
+  const streamed = await api.postStream([...Array(8)].map((_, i) => big.slice(i * 1000, (i + 1) * 1000)));
+  assert.equal(streamed.status, 413);
+  assert.deepEqual(await streamed.json(), { error: 'body too large' });
+  assert.ok(!(await storedKeys()).includes('b:L4'));
+}
+
+const streamOf = (chunks) => new ReadableStream({
+  start(c) { for (const s of chunks) c.enqueue(new TextEncoder().encode(s)); c.close(); },
+});
+
+test('C3 Worker: Daily window, exact field types and body size limit', async () => {
+  const api = await workerScores();
+  api.postDeclared = (s) => api.post(s, { headers: { 'content-length': String(Buffer.byteLength(s)) } });
+  api.postStream = (chunks) => api.post(streamOf(chunks), { duplex: 'half' });
+  await checkInputLimits(api, async () => [...api.store.keys()]);
+});
+
+test('C3 Node: Daily window, exact field types and body size limit', { timeout: 30000 }, async (t) => {
+  const node = await startNode(t);
+  const file = join(node.dir, 'scores.json');
+  node.postDeclared = (s) => node.post(s); // fetch sends Content-Length for a string body
+  node.postStream = (chunks) => fetch(node.base + '/api/score', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: streamOf(chunks), duplex: 'half' });
+  await checkInputLimits(node, async () => (existsSync(file) ? Object.keys(JSON.parse(readFileSync(file, 'utf8'))) : []));
 });
