@@ -46,26 +46,62 @@ class FakeSocket {
 }
 
 /**
+ * Point Date.now and performance.now at one function (coupled, as on deployed Workers); returns restore().
+ * Node 18's Performance.prototype.now is non-writable, so plain assignment from an ES module (strict mode)
+ * throws there: the mock is an own, configurable `now` property shadowing the
+ * prototype, and restore() puts back the original own descriptor or deletes the shadow. If installing fails
+ * half-way, everything already replaced is restored before the error propagates.
+ */
+function stubClocks(fn) {
+  const saved = { date: Date.now, perf: Object.getOwnPropertyDescriptor(performance, 'now') };
+  const restore = () => {
+    Date.now = saved.date;
+    if (saved.perf) Object.defineProperty(performance, 'now', saved.perf);
+    else delete performance.now;
+  };
+  try {
+    Date.now = fn;
+    Object.defineProperty(performance, 'now', { value: fn, configurable: true, writable: true, enumerable: true });
+  } catch (e) {
+    restore();
+    throw e;
+  }
+  return restore;
+}
+
+/**
  * The Workers runtime as far as the Lobby can see it: Date.now() and performance.now() are ONE source (the
  * last-I/O timestamp), so a wall-clock jump moves both; setInterval is captured so the test fires the
  * heartbeat as real time passes. advance(ms) is real time (source + heartbeat); jump(ms) moves only the
- * source (a wall-clock adjustment, seen by both APIs at once).
+ * source (a wall-clock adjustment, seen by both APIs at once); delayNextBeat(ms) makes the next heartbeat
+ * callback run ms late (a busy isolate).
  */
 async function workerRig() {
   const { Lobby } = await loadWorker();
-  const saved = { now: Date.now, perf: performance.now, si: globalThis.setInterval, ci: globalThis.clearInterval, Response: globalThis.Response, pair: globalThis.WebSocketPair };
-  let src = 1_700_000_000_000, real = 0;
-  Date.now = () => src;
-  performance.now = () => src; // coupled, as on deployed Workers
-  const intervals = [];
-  globalThis.setInterval = (fn, ms) => { const h = { fn, ms, next: real + ms, cleared: false, unref() {} }; intervals.push(h); return h; };
-  globalThis.clearInterval = (h) => { if (h) h.cleared = true; };
-  globalThis.Response = class extends saved.Response {
-    constructor(body, init) { if (init?.status === 101) return { status: 101, webSocket: init.webSocket }; super(body, init); }
+  const saved = { si: globalThis.setInterval, ci: globalThis.clearInterval, Response: globalThis.Response, pair: globalThis.WebSocketPair };
+  let restoreClocks = () => {};
+  const restore = () => {
+    restoreClocks();
+    globalThis.setInterval = saved.si; globalThis.clearInterval = saved.ci;
+    globalThis.Response = saved.Response; globalThis.WebSocketPair = saved.pair;
   };
+  let src = 1_700_000_000_000, real = 0;
+  const intervals = [];
   let server = null;
-  globalThis.WebSocketPair = function WebSocketPair() { server = new FakeSocket(); return { 0: new FakeSocket(), 1: server }; };
-  const lobby = new Lobby({}, {});
+  let lobby;
+  try {
+    restoreClocks = stubClocks(() => src);
+    globalThis.setInterval = (fn, ms) => { const h = { fn, ms, next: real + ms, cleared: false, unref() {} }; intervals.push(h); return h; };
+    globalThis.clearInterval = (h) => { if (h) h.cleared = true; };
+    globalThis.Response = class extends saved.Response {
+      constructor(body, init) { if (init?.status === 101) return { status: 101, webSocket: init.webSocket }; super(body, init); }
+    };
+    globalThis.WebSocketPair = function WebSocketPair() { server = new FakeSocket(); return { 0: new FakeSocket(), 1: server }; };
+    lobby = new Lobby({}, {});
+  } catch (e) {
+    restore();
+    throw e;
+  }
   const connect = () => {
     lobby.fetch();
     const s = server;
@@ -90,11 +126,9 @@ async function workerRig() {
       real = end;
     },
     jump(ms) { src += ms; },
-    restore() {
-      Date.now = saved.now; performance.now = saved.perf;
-      globalThis.setInterval = saved.si; globalThis.clearInterval = saved.ci;
-      globalThis.Response = saved.Response; globalThis.WebSocketPair = saved.pair;
-    },
+    delayNextBeat(ms) { for (const h of live()) h.next += ms; },
+    get real() { return real; },
+    restore,
   };
 }
 
@@ -156,6 +190,45 @@ test('P2-1 workerClock: quiet rooms are not starved, late beats are credited up 
   for (let i = 0; i < 50; i++) { src += HEARTBEAT_MS; clock.beat(); }
   assert.equal(src - clock(), lag);
   // resync (the Lobby calls it only when no socket is connected, so no deadline exists) takes everything
+  clock.resync();
+  assert.equal(clock(), src);
+});
+
+test('P2-1 workerClock: a late beat never credits time a reading withheld (one budget per beat and its readings)', () => {
+  let src = 0, real = 0;
+  const clock = workerClock({ source: () => src });
+  const pass = (ms) => { src += ms; real += ms; };
+  for (let i = 0; i < 10; i++) { pass(HEARTBEAT_MS); clock.beat(); }
+  assert.equal(clock(), 1000);
+  // the next beat runs a heartbeat late; a launch is read 199 ms after the last beat (capped at +100)
+  pass(MAX_BEAT_MS - 1);
+  const issued = clock(), issuedReal = real;
+  assert.equal(issued, 1000 + HEARTBEAT_MS, 'a reading shows at most one heartbeat past the last beat');
+  pass(1); clock.beat(); // the delayed beat, 1 ms after the launch
+  assert.equal(clock() - issued, 1, 'the late beat adds the 1 ms after that reading, not the 99 ms the reading withheld');
+  // So the clock never gains on real time since the launch: a deadline issued then is not shortened ...
+  const behind = () => (real - issuedReal) - (clock() - issued); // > 0: the deadline comes later, never earlier
+  assert.equal(behind(), 0);
+  for (let i = 0; i < 30; i++) { pass(HEARTBEAT_MS); clock.beat(); }
+  assert.equal(behind(), 0, 'and from then on the clock keeps real pace');
+  // ... and a forward jump afterwards (both APIs together) still gains at most one heartbeat, in total
+  pass(30); src += HOUR; // nobody reads until the (on-time) beat: the jump's largest possible gain
+  pass(HEARTBEAT_MS - 30); clock.beat();
+  for (let i = 0; i < 30; i++) {
+    for (let j = 0; j < 4; j++) { pass(HEARTBEAT_MS / 4); assert.ok(behind() >= -HEARTBEAT_MS, `ahead ${-behind()} ms`); }
+    clock.beat();
+  }
+  assert.equal(behind(), -HEARTBEAT_MS, 'exactly one heartbeat ahead, once');
+  // a late beat with no reading in between still gets its full (up to MAX_BEAT_MS) credit, as before
+  const t = clock();
+  pass(MAX_BEAT_MS); clock.beat();
+  assert.equal(clock() - t, MAX_BEAT_MS);
+  // a reading under the cap withholds nothing: the late beat after it is credited in full too
+  pass(HEARTBEAT_MS - 10);
+  const u = clock();
+  pass(MAX_BEAT_MS - HEARTBEAT_MS + 10); clock.beat();
+  assert.equal(clock() - u, MAX_BEAT_MS - HEARTBEAT_MS + 10);
+  // what the readings withheld is not lost for good: resync (no socket, so no deadline) takes it
   clock.resync();
   assert.equal(clock(), src);
 });
@@ -255,11 +328,82 @@ test('P2-1 Worker Lobby: a coupled backward jump holds the clock, then GO and th
   }
 });
 
+// A launch read while the clock is capped (199 ms after the last beat, the next beat a heartbeat late), then
+// the delayed beat 1 ms later. Before this fix the beat credited the full 200 ms, so the clock leapt 100 ms
+// in that 1 ms and the drive came 99 ms short (199 ms with a later forward jump).
+for (const withJump of [false, true]) {
+  test(`P2-1 Worker Lobby: a launch just before a delayed beat keeps its drive (${withJump ? 'then a coupled forward jump: at most one heartbeat short' : 'no jump: never short'})`, async () => {
+    const rig = await workerRig();
+    try {
+      const { a, b, r, lvl, legal } = race(rig);
+      rig.advance(COUNTDOWN_MS); // real GO, on a beat
+      rig.delayNextBeat(HEARTBEAT_MS); // the next heartbeat callback runs a full heartbeat late
+      rig.advance(MAX_BEAT_MS - 1);
+      b.say({ t: 'ping', c: 1 });
+      const atLaunch = b.last('pong').now;
+      b.say({ t: 'run', roundId: r.roundId, attempt: 1, choices: lvl.solution });
+      const ack = b.last('runAck');
+      assert.equal(ack?.result, 'win');
+      assert.equal(ack.eligibleAt, atLaunch + legal, 'the deadline is issued at the capped reading');
+      const launch = rig.real;
+      const beats = rig.live()[0].next;
+      rig.advance(1); // the delayed beat runs 1 ms after the launch
+      assert.ok(rig.live()[0].next > beats, 'the delayed beat ran');
+      b.say({ t: 'ping', c: 2 });
+      assert.equal(b.last('pong').now - atLaunch, 1, 'the clock moved 1 ms in 1 ms, not a withheld heartbeat');
+      // how much shorter than the real drive the finish may come: none, or one heartbeat for the jump
+      const slack = withJump ? HEARTBEAT_MS : 0;
+      if (withJump) {
+        rig.advance(legal - 2000);
+        rig.jump(HOUR); // Date.now and performance.now together
+      }
+      rig.advance(launch + legal - slack - 1 - rig.real);
+      b.say({ t: 'arrived', roundId: r.roundId, attempt: 1 });
+      const fast = b.last('rejected');
+      assert.equal(fast?.reason, 'too-fast', `${slack + 1} ms before the real drive time: too fast`);
+      assert.equal(fast.eligibleAt, ack.eligibleAt);
+      assert.equal(a.last('roundOver'), undefined);
+      rig.advance(slack + 1); // the real drive time
+      b.say({ t: 'arrived', roundId: r.roundId, attempt: 1 });
+      const over = a.last('roundOver');
+      assert.ok(over, 'the valid finish counts at the real drive time');
+      assert.equal(over.winnerId, b.s.sent.find((m) => m.t === 'hello').id);
+    } finally {
+      rig.restore();
+    }
+  });
+}
+
+test('P3 Node 18: the clock mocks install over a non-writable Performance.prototype.now and restore cleanly', () => {
+  // Node 18's Performance.prototype.now is non-writable; simulate it here (Node 20+ has it writable).
+  const proto = Object.getPrototypeOf(performance);
+  const protoDesc = Object.getOwnPropertyDescriptor(proto, 'now');
+  const ownBefore = Object.getOwnPropertyDescriptor(performance, 'now');
+  const dateNow = Date.now;
+  if (!protoDesc?.configurable) return; // cannot simulate on this runtime (nothing to restore either)
+  Object.defineProperty(proto, 'now', { ...protoDesc, writable: false });
+  try {
+    assert.throws(() => { performance.now = () => 1; }, TypeError, 'plain assignment throws (strict ES module), as on Node 18');
+    assert.equal(Date.now, dateNow);
+    const restore = stubClocks(() => 42);
+    try {
+      assert.equal(performance.now(), 42);
+      assert.equal(Date.now(), 42);
+    } finally {
+      restore();
+    }
+    assert.deepEqual(Object.getOwnPropertyDescriptor(performance, 'now'), ownBefore, 'the shadow is gone (or the own property is back)');
+    assert.equal(Date.now, dateNow);
+    assert.notEqual(performance.now(), 42);
+  } finally {
+    Object.defineProperty(proto, 'now', protoDesc);
+    if (Date.now !== dateNow) Date.now = dateNow;
+  }
+});
+
 test('P2-1 what this catches: the Node default clock on coupled Worker sources follows the jumps', () => {
   let src = 1_700_000_000_000;
-  const saved = { now: Date.now, perf: performance.now };
-  Date.now = () => src;
-  performance.now = () => src;
+  const restoreClocks = stubClocks(() => src); // restores itself if installing fails
   try {
     const rooms = createRooms(); // the default authorityClock, as the Lobby used it
     const mk = () => {
@@ -291,8 +435,7 @@ test('P2-1 what this catches: the Node default clock on coupled Worker sources f
     b.say({ t: 'run', roundId: r2.roundId, attempt: 1, choices: levelFor(r2).solution });
     assert.deepEqual([b.last('rejected').reason, b.last('rejected').waitMs], ['too-early', COUNTDOWN_MS], 'the countdown has not moved at all');
   } finally {
-    Date.now = saved.now;
-    performance.now = saved.perf;
+    restoreClocks();
   }
   // worker.js wires the heartbeat clock, not the default
   const worker = readFileSync(new URL('../worker.js', import.meta.url), 'utf8');

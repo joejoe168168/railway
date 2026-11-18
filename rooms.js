@@ -189,7 +189,8 @@ export function authorityClock({ wall = Date.now, mono = () => performance.now()
 
 // workerClock heartbeat: the Lobby calls beat() every HEARTBEAT_MS while any socket is connected.
 export const HEARTBEAT_MS = 100;
-// Most a heartbeat may credit (a beat that fires late, by up to HEARTBEAT_MS, is still counted in full).
+// Most a heartbeat may credit (a beat that fires late, by up to HEARTBEAT_MS, is still counted in full
+// unless a reading before it was capped: see workerClock).
 export const MAX_BEAT_MS = 2 * HEARTBEAT_MS;
 
 /**
@@ -198,26 +199,35 @@ export const MAX_BEAT_MS = 2 * HEARTBEAT_MS;
  * monotonic or independent of wall-clock adjustments. So this clock does not trust a single reading of it
  * for more time than could really have passed. Evidence of elapsed time is the heartbeat: the Lobby calls
  * beat() from a timer every HEARTBEAT_MS while someone is connected, and a timer fires no earlier than its
- * delay. Rules:
+ * delay. Rules, for each beat interval (a beat and the readings before it share one budget):
  *   - between beats a reading may advance the clock by at most HEARTBEAT_MS past its value at the last beat
  *     (the source supplies the sub-beat resolution);
- *   - a beat credits what the source says passed since the previous beat, at most MAX_BEAT_MS;
+ *   - a beat keeps what the readings since the previous beat already showed and adds only the source time
+ *     after the latest of them, at most MAX_BEAT_MS in all. So a late beat with no capped reading before it
+ *     is credited in full, but time a capped reading withheld is never paid out by the beat: a deadline
+ *     issued at a capped reading (the clock already behind real time) is not shortened when the late beat
+ *     arrives;
  *   - a backward jump re-anchors the source: the clock holds (never runs backwards), then keeps advancing
  *     with real time at once (it does not wait an hour for the source to catch up).
  * So a forward jump of any size gains the room at most HEARTBEAT_MS, once: after the next beat the clock
- * follows the source's normal pace again. A quiet room (no messages) is not starved: the heartbeat keeps
- * crediting real time. A beat delayed by more than HEARTBEAT_MS loses the excess: the clock only ever lags
- * (deadlines get a little later, never earlier), and clients always map server times through fresh ping
- * samples (net.js ServerClock). resync() takes everything the source says passed that beats did not credit
- * (the idle time without a heartbeat, late beats, jumps); the Lobby calls it only while no socket (so no
- * room, no deadline) exists, when the first one connects.
+ * follows the source's normal pace again, and a late beat cannot add to that gain. A quiet room (no
+ * messages) is not starved: the heartbeat keeps crediting real time, HEARTBEAT_MS per on-time beat. Time
+ * that is not credited (a beat more than HEARTBEAT_MS late, a capped reading before a late beat) leaves the
+ * clock behind the source: that only makes later deadlines later. It does not move a deadline already
+ * issued earlier, and clients always map server times through fresh ping samples (net.js ServerClock).
+ * These bounds rest on heartbeat timers not firing early and on the source being honest apart from jumps;
+ * Cloudflare documents no monotonic clock for Workers, and this does not assume one. resync() takes
+ * everything the source says passed that beats did not credit (the idle time without a heartbeat, late
+ * beats, withheld readings, jumps); the Lobby calls it only while no socket (so no room, no deadline)
+ * exists, when the first one connects.
  */
 export function workerClock({ source = () => Date.now() } = {}) {
   let srcLast = source();
   let srcAtBeat = srcLast; // source reading at the last beat (moved with srcLast on a backward jump)
   let base = srcLast; // clock value at the last beat
   let value = srcLast; // last value returned (the clock never runs backwards)
-  let uncredited = 0; // source time beats did not credit (late beats, forward jumps): only resync() takes it
+  let read = 0; // source time since the last beat at the latest reading (0: none since the beat)
+  let uncredited = 0; // source time beats did not credit (late beats, withheld readings, jumps): only resync() takes it
   /** Read the source; a backward jump re-anchors it. Returns the source time elapsed since the last beat. */
   const since = () => {
     const s = source();
@@ -228,18 +238,24 @@ export function workerClock({ source = () => Date.now() } = {}) {
     return Math.max(0, srcLast - srcAtBeat);
   };
   const now = () => {
-    value = Math.max(value, base + Math.min(since(), HEARTBEAT_MS));
+    const s = since();
+    read = Math.max(read, s);
+    value = Math.max(value, base + Math.min(s, HEARTBEAT_MS));
     return value;
   };
   const rebase = (credit) => {
     base = value = Math.max(value, base + credit);
     srcAtBeat = srcLast;
+    read = 0;
     return value;
   };
   now.beat = () => {
     const s = since();
-    uncredited += Math.max(0, s - MAX_BEAT_MS);
-    return rebase(Math.min(s, MAX_BEAT_MS));
+    // What the readings since the last beat showed (value - base, at most HEARTBEAT_MS) plus only the source
+    // time after the latest reading: a reading's withheld time (read - shown) is not paid out late.
+    const credit = Math.min(MAX_BEAT_MS, (value - base) + Math.max(0, s - read));
+    uncredited += Math.max(0, s - credit);
+    return rebase(credit);
   };
   now.resync = () => {
     const s = since() + uncredited;
