@@ -237,8 +237,9 @@ export class OfflineVoice {
         for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, wake, { once: true, capture: true });
       }
       const rec = new model.KaldiRecognizer(ctx.sampleRate, JSON.stringify(WORDS));
-      rec.on('partialresult', (m) => this._heard(m.result.partial, false));
-      rec.on('result', (m) => this._heard(m.result.text, true));
+      // A recognizer that was stopped or replaced can still post results from its worker: drop them.
+      rec.on('partialresult', (m) => { if (this.rec === rec) this._heard(m.result.partial, false); });
+      rec.on('result', (m) => { if (this.rec === rec) this._heard(m.result.text, true); });
       const src = ctx.createMediaStreamSource(stream);
       const proc = ctx.createScriptProcessor(4096, 1, 1);
       proc.onaudioprocess = (e) => { try { rec.acceptWaveform(e.inputBuffer); } catch { /* recognizer removed */ } };

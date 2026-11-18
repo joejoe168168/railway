@@ -503,7 +503,10 @@ function flashButton(p, a) {
 }
 
 // ---------------- game lifecycle ----------------
-function endGame() {
+// keepMic: a new game or round follows at once (beginMatch), so the microphone keeps listening. Anything
+// else (menu, lobby, leaving a room) turns capture off but keeps save.settings.micOn, so the next game
+// turns it back on (resumeMic).
+function endGame({ keepMic = false } = {}) {
   race.end(); // no launch / finish retries outlive the board they belong to
   if (game) {
     for (const p of game.players) { clearTimeout(p.autoTimer); clearInterval(p.peekTimer); p.board?.settleRuns(); }
@@ -517,12 +520,13 @@ function endGame() {
   document.body.classList.remove('rushing', 'online-race');
   $('#topbar').hidden = true;
   $('#opponents').hidden = true;
+  if (!keepMic && voice.active) voice.stop();
   $('#voice-bubble').hidden = !voice.active;
 }
 
 function beginMatch({ mode, level, players, title, roundLabel, campaign = null, difficulty, superSec = 0 }) {
   demoToken++;
-  endGame();
+  endGame({ keepMic: true });
   hideScreens();
   hideModal();
   disposeViews();
@@ -1781,25 +1785,30 @@ async function resumeMic() {
   if (state !== 'denied' && !voice.active && game) startMic();
 }
 // Tap = mic on/off. Press and hold = talk while held (push-to-talk), mic goes off when released.
+// The press ends however the pointer goes: lifted (on or off the button: the button captures the pointer),
+// cancelled by the browser, capture lost, or (where capture is not available) dragged off the button.
 function bindMicButton(btn) {
   let downAt = 0;
+  let pointer = null;
   let pressStarted = false;
   btn.addEventListener('pointerdown', (e) => {
     e.preventDefault();
+    if (pointer !== null) return; // a second finger while held
     downAt = performance.now();
+    pointer = e.pointerId;
+    try { btn.setPointerCapture?.(e.pointerId); } catch { /* the pointer is already gone */ }
     pressStarted = !voice.active;
     if (pressStarted) startMic();
   });
-  const release = () => {
-    if (!downAt) return;
+  const release = (e) => {
+    if (pointer === null || e.pointerId !== pointer) return;
     const held = performance.now() - downAt;
-    downAt = 0;
+    pointer = null;
     if (!pressStarted) stopMic();
     // Let the last word finish before stopping.
     else if (held > 600) setTimeout(() => { if (voice.active) stopMic(); }, 700);
   };
-  btn.addEventListener('pointerup', release);
-  btn.addEventListener('pointercancel', release);
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture', 'pointerleave']) btn.addEventListener(ev, release);
   btn.addEventListener('contextmenu', (e) => e.preventDefault()); // long-press menu on phones
   btn.addEventListener('click', (e) => { e.preventDefault(); if (e.detail === 0) toggleMic(); btn.blur(); }); // keyboard Enter
 }

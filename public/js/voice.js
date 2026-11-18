@@ -193,14 +193,16 @@ export class Voice {
     this.applied = new Map(); // result index -> number of direction commands already applied
     this.local = new Map();   // lang -> on-device recognition is installed (Chrome 139+)
     this.noPhrases = false;
+    this.session = 0; // grows on every start / stop: work begun for an older session is dropped
   }
 
   start(lang = this.lang) {
     if (!this.supported) { this.onState('unsupported'); return false; }
     this.lang = lang;
     this.active = true;
+    const session = ++this.session;
     if (this.local.has(lang)) this._spawn();
-    else this._checkLocal(lang).then(() => this.active && this._spawn());
+    else this._checkLocal(lang).then(() => this.active && this.session === session && this._spawn());
     return true;
   }
 
@@ -220,10 +222,13 @@ export class Voice {
     this.local.set(lang, ok);
   }
 
+  /** Stop listening. The recognizer is dropped at once: results, errors or an end it still delivers are ignored. */
   stop() {
     this.active = false;
-    try { this.rec?.stop(); } catch { /* already stopped */ }
+    this.session++;
+    const rec = this.rec;
     this.rec = null;
+    try { rec?.abort(); } catch { /* already stopped */ }
     this.onState('off');
   }
 
@@ -249,8 +254,12 @@ export class Voice {
       try { rec.phrases = PHRASES[this.lang.startsWith('zh') ? 'zh' : 'en'].map((p) => new window.SpeechRecognitionPhrase(p, 5)); } catch { /* ignore */ }
     }
     this.applied = new Map();
-    rec.onstart = () => this.onState('listening');
+    // Only the current recognizer may reach the game: once it is replaced (_spawn, setLang) or stopped, its
+    // late events (a final result that stop() flushes, an error, its end) belong to an obsolete session.
+    const live = () => this.rec === rec;
+    rec.onstart = () => { if (live()) this.onState('listening'); };
     rec.onerror = (e) => {
+      if (!live()) return;
       if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { this.active = false; this.onState('denied'); }
       else if (e.error === 'no-speech' || e.error === 'aborted') { /* restart in onend */ }
       else if (e.error === 'phrases-not-supported') this.noPhrases = true; // retry without hints in onend
@@ -258,11 +267,13 @@ export class Voice {
       else this.onState('error', e.error);
     };
     rec.onend = () => {
-      if (this.active && this.rec === rec) setTimeout(() => this.active && this._spawn(), 150);
-      else if (!this.active) this.onState('off');
+      if (!live()) return;
+      if (this.active) setTimeout(() => this.active && live() && this._spawn(), 150);
+      else this.onState('off');
     };
     rec.onresult = (ev) => {
-      for (let i = ev.resultIndex; i < ev.results.length; i++) {
+      if (!live()) return;
+      for (let i = ev.resultIndex; i < ev.results.length && live(); i++) {
         const r = ev.results[i];
         const alts = [];
         for (let a = 0; a < r.length; a++) alts.push(r[a].transcript);
