@@ -7,7 +7,7 @@ import { createRooms, cleanPick, verifiedLevel, COUNTDOWN_MS, MAX_PLAYERS, MAX_M
 import { createScores, validBoard } from '../scores.js';
 import { generateLevel, campaignParams, randomParams, simulate, TOTAL_LEVELS } from '../public/js/level.js';
 import { winTravelMs, winRouteLength, stepTrain, TRAVEL_STEP, TILE_LEN } from '../public/js/travel.js';
-import { CLIENT_PROTOCOL, protocolMismatch, ServerClock, Net } from '../public/js/net.js';
+import { CLIENT_PROTOCOL, protocolMismatch, ServerClock, Net, runCountdown, NET_STEP_MS, NET_STEPS } from '../public/js/net.js';
 import { RaceLink, MAX_SENDS } from '../public/js/racelink.js';
 import { resultRows, champions, progressStatus } from '../public/js/standings.js';
 import { expectedTravelMs, expectedRouteLength, continuousTravelMs, oldLooseMs } from './expected-travel.mjs';
@@ -173,9 +173,86 @@ test('start: host only; round carries startAt = now + COUNTDOWN_MS and the share
   tick(1000);
   a.say({ t: 'start' });
   assert.equal(a.all('round').length, 1, 'start is ignored mid-round');
-  // NET_STEP_MS × 3 in the client must equal the server countdown, or early runs get "too-early"
+});
+
+test('online countdown: the page unlocks on GO at the server startAt (behaviour, fake clocks), not before', () => {
+  // the server's countdown is the client's (one constant, imported by rooms.js)
+  assert.equal(COUNTDOWN_MS, NET_STEPS * NET_STEP_MS);
+  // a fake device: monotonic clock + timer queue; the server clock runs `skew` ms ahead of it
+  function device({ skew = 0, rtt = 40 } = {}) {
+    let mono = 1000;
+    const timers = [];
+    const clock = new ServerClock(() => mono);
+    const serverAt = (m) => m + 9_000_000 + skew;
+    const sample = (err = 0) => { const sent = mono; mono += rtt; clock.add(serverAt(sent + rtt / 2) + err, sent); };
+    const run = (startAt, opts = {}) => {
+      const seen = [];
+      let goAt = null;
+      runCountdown({
+        startAt, serverNow: () => clock.now(), mono: () => mono,
+        setTimer: (fn, ms) => timers.push({ at: mono + ms, fn }),
+        alive: opts.alive, onStep: (i, show) => seen.push([i, show, serverAt(mono)]), onGo: () => { goAt = serverAt(mono); },
+      });
+      // play the timers in time order; `during(mono)` may change the estimate mid-countdown
+      for (let k = 0; k < 100 && timers.length; k++) {
+        timers.sort((x, y) => x.at - y.at);
+        const t = timers.shift();
+        mono = Math.max(mono, t.at);
+        opts.during?.(mono);
+        t.fn();
+      }
+      return { seen, goAt };
+    };
+    return { sample, run, serverNow: () => serverAt(mono), get mono() { return mono; } };
+  }
+  // an accurate estimate: 3, 2, 1 a step apart, GO right at startAt (a timer may fire up to 15 ms early)
+  for (const skew of [0, -123456, 98765]) {
+    const d = device({ skew });
+    d.sample();
+    const startAt = d.serverNow() + COUNTDOWN_MS;
+    const { seen, goAt } = d.run(startAt);
+    assert.deepEqual(seen.map(([i, show]) => [i, show]), [[0, true], [1, true], [2, true], [3, true]]);
+    assert.ok(goAt >= startAt - 15 && goAt <= startAt + 1, `GO at ${goAt - startAt} ms from startAt (skew ${skew})`);
+    for (let i = 1; i < 4; i++) assert.ok(Math.abs(seen[i][2] - seen[i - 1][2] - NET_STEP_MS) <= 16, `step ${i} spacing`);
+  }
+  // the estimate moves the start later mid-countdown (a fresher, better sample): GO is rechecked and waits
+  {
+    const d = device({ rtt: 400 });
+    d.sample(-300); // a poor first sample: the estimate reads 300 ms behind the server clock...
+    const startAt = d.serverNow() + COUNTDOWN_MS;
+    let fixed = false;
+    const { goAt } = d.run(startAt, { during: () => { if (!fixed) { fixed = true; d.sample(); } } });
+    assert.ok(goAt >= startAt - 15, `GO ${goAt - startAt} ms from startAt`);
+  }
+  {
+    const d = device({ rtt: 400 });
+    d.sample(+300); // ...or 300 ms ahead of it: the better sample keeps the board locked until startAt
+    const startAt = d.serverNow() + COUNTDOWN_MS;
+    let fixed = false;
+    const { goAt } = d.run(startAt, { during: () => { if (!fixed) { fixed = true; d.sample(); } } });
+    assert.ok(goAt >= startAt - 15, `GO ${goAt - startAt} ms from startAt, not 300 ms early`);
+  }
+  // joining mid-round (startAt already passed): the old steps are skipped, GO fires at once
+  {
+    const d = device();
+    d.sample();
+    const { seen, goAt } = d.run(d.serverNow() - 5000);
+    assert.deepEqual(seen.map(([i, show]) => [i, show]), [[0, false], [1, false], [2, false], [3, true]]);
+    assert.ok(goAt !== null);
+  }
+  // the page moved on: nothing more fires
+  {
+    const d = device();
+    d.sample();
+    let on = true;
+    const { goAt, seen } = d.run(d.serverNow() + COUNTDOWN_MS, { alive: () => on, during: () => { on = false; } });
+    assert.equal(goAt, null);
+    assert.equal(seen.length, 1);
+  }
+  // main.js draws this countdown (the scheduling is not duplicated there)
   const main = readFileSync(new URL('../public/js/main.js', import.meta.url), 'utf8');
-  assert.equal(Number(main.match(/const NET_STEP_MS = (\d+);/)[1]) * 3, COUNTDOWN_MS);
+  assert.match(main, /runCountdown\(\{/);
+  assert.doesNotMatch(main, /const NET_STEP_MS/);
 });
 
 test('pick random: a fresh seed at the room difficulty each round; the server level is what clients build', () => {
@@ -319,19 +396,40 @@ test('arrived: rejects no run, wrong round, too early, too fast, crashing runs; 
   assert.equal(a.last('room').state, 'playing', 'room snapshot was not re-sent');
 });
 
-test('runs after the relay cap are still checked, so a late correct run can win', () => {
-  const { ps, tick } = party(2);
-  const [a, b] = ps;
+test('relay cap: ghost trains stop at the cap, standings keep coming after it (only on a change), a late correct run wins', () => {
+  const { ps, tick } = party(3);
+  const [a, b, c] = ps;
+  a.say({ t: 'settings', pick: { type: 'level', level: 30 } });
   a.say({ t: 'start' });
   const r = a.last('round');
   const lvl = levelFor(r);
+  const wrong = lvl.solution.map((x) => (x === 'S' ? 'L' : 'S'));
+  assert.ok(lvl.gapCount >= 2, 'a one-piece crash and a full-board crash show different rows');
+  assert.notEqual(simulate(lvl, ['S']).result, 'win');
+  assert.notEqual(simulate(lvl, wrong).result, 'win');
+  const rowOf = (m) => { const s = m.standings.find((x) => x.id === b.c.id); return [s.status, s.filled]; };
   tick(COUNTDOWN_MS + 60_000); // full token bucket
-  const before = a.all('run').length;
+  const runs0 = a.all('run').length, st0 = a.all('standings').length;
   for (let i = 0; i < MAX_RELAYED_RUNS + 5; i++) { b.run(r, ['S']); tick(100); }
-  assert.equal(a.all('run').length - before, MAX_RELAYED_RUNS, 'relay stops at the cap');
+  assert.equal(a.all('run').length - runs0, MAX_RELAYED_RUNS, 'the ghost relay stops at the cap');
   assert.equal(b.all('runAck').length, MAX_RELAYED_RUNS + 5, 'every launch is still acknowledged');
+  // bounded: past the cap, a launch that leaves B's row as it was publishes nothing
+  assert.equal(a.all('standings').length - st0, MAX_RELAYED_RUNS, 'no standings for the same row again');
+
+  // past the cap, a launch that changes B's row is published to everyone (no ghost)
+  b.run(r, wrong);
+  for (const p of [a, c]) assert.deepEqual(rowOf(p.last('standings')), ['crashed', lvl.gapCount], 'the new row reaches everyone');
+  assert.equal(a.last('standings').roundId, r.roundId);
+  // B goes back to building (cosmetic progress), then crashes the same way: the row changed back, so it is sent again
+  b.say({ t: 'progress', filled: 0, status: 'build' });
+  const st1 = a.all('standings').length;
+  b.run(r, wrong);
+  assert.equal(a.all('standings').length, st1 + 1);
+  assert.deepEqual(rowOf(a.last('standings')), ['crashed', lvl.gapCount]);
+  // the correct run: everyone sees B's server-checked "running" status, though no ghost is drawn
   b.run(r, lvl.solution);
-  assert.equal(a.all('run').length - before, MAX_RELAYED_RUNS, 'still not relayed');
+  for (const p of [a, c]) assert.deepEqual(rowOf(p.last('standings')), ['running', lvl.gapCount]);
+  assert.equal(a.all('run').length - runs0, MAX_RELAYED_RUNS, 'still no ghost after the cap');
   tick(travelFor(lvl));
   b.arrive(r);
   assert.equal(a.last('roundOver').winnerId, b.c.id);
@@ -429,6 +527,55 @@ test('arrived: the exact legal boundary is launch + the independent travel time 
   const over = a.last('roundOver');
   assert.equal(over.winnerId, b.c.id);
   assert.equal(over.time, Math.round((now() - r.startAt) / 100) / 10);
+});
+
+test('arrived: on short, long and random levels the first legal millisecond is launch + the independent travel time', () => {
+  for (const [pick, difficulty] of [[{ type: 'level', level: 1 }], [{ type: 'level', level: 77 }], [{ type: 'level', level: 140 }], [{ type: 'random' }, 'easy'], [{ type: 'random' }, 'ultimate']]) {
+    const name = pick.level ? `L${pick.level}` : `random ${difficulty}`;
+    const { ps, tick, now } = party(2);
+    const [a, b] = ps;
+    a.say({ t: 'settings', pick, ...(difficulty ? { difficulty } : {}) });
+    a.say({ t: 'start' });
+    const r = a.last('round');
+    const lvl = levelFor(r);
+    const steps = simulate(lvl, lvl.solution).steps;
+    // the oracle: literal geometry and motion (expected-travel.mjs), not the production helper
+    const legal = expectedTravelMs(steps);
+    assert.ok(Number.isInteger(legal) && legal > oldLooseMs(steps) * 2, `${name}: ${legal} ms`);
+    tick(COUNTDOWN_MS + 250);
+    b.run(r, lvl.solution);
+    const launch = now();
+    assert.equal(b.last('runAck').eligibleAt, launch + legal, name);
+    tick(legal - 1);
+    b.arrive(r);
+    assert.deepEqual(b.last('rejected'), { t: 'rejected', what: 'arrived', reason: 'too-fast', roundId: r.roundId, attempt: 1, eligibleAt: launch + legal, waitMs: 1 }, `${name}: the last illegal millisecond`);
+    tick(1);
+    b.arrive(r);
+    assert.equal(a.last('roundOver')?.winnerId, b.c.id, `${name}: the first legal millisecond wins`);
+    assert.equal(a.last('roundOver').time, Math.round((250 + legal) / 100) / 10);
+  }
+});
+
+test('compact online HUD: phones (≤640 px) hide the clock except in Rush and online races (static check)', () => {
+  // The browser check (tests/smoke.test.mjs, needs Chromium) looks at the rendered HUD with four players;
+  // this one reads the rules, so it also runs where no browser is installed.
+  const css = readFileSync(new URL('../public/css/style.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const blocks = [];
+  for (let i = css.indexOf('@media'); i >= 0; i = css.indexOf('@media', i + 1)) {
+    const open = css.indexOf('{', i);
+    let depth = 1, j = open + 1;
+    for (; depth && j < css.length; j++) depth += css[j] === '{' ? 1 : css[j] === '}' ? -1 : 0;
+    blocks.push({ cond: css.slice(i + 6, open).trim(), body: css.slice(open + 1, j - 1) });
+  }
+  const phone = blocks.filter((b) => /\(max-width:\s*640px\)/.test(b.cond));
+  const rule = (sel) => phone.flatMap((b) => [...b.body.matchAll(/([^{}]+)\{([^{}]*)\}/g)]).filter(([, s]) => s.split(',').map((x) => x.trim()).includes(sel)).map(([, , d]) => d);
+  assert.ok(rule('.tb-timer').some((d) => /display:\s*none/.test(d)), 'phones hide the solo clock (unchanged)');
+  assert.ok(rule('body.rushing .tb-timer').some((d) => /display:\s*inline-block/.test(d)), 'Rush keeps its countdown');
+  assert.ok(rule('body.online-race .tb-timer').some((d) => /display:\s*inline-block/.test(d)), 'online races keep the shared race clock');
+  // the page marks online races (and only them) for these rules
+  const main = readFileSync(new URL('../public/js/main.js', import.meta.url), 'utf8');
+  assert.match(main, /document\.body\.classList\.toggle\('online-race', mode === 'online'\)/);
+  assert.match(main, /document\.body\.classList\.remove\('rushing', 'online-race'\)/);
 });
 
 // ---------------------------------------------------------------- level generation must be verified first
@@ -765,13 +912,48 @@ test('bad WS payloads never throw and never change the room', () => {
   assert.deepEqual(JSON.parse(before).players.map((p) => p.id), after.players.map((p) => p.id));
   assert.equal(a.last('pong').c, null);
 
-  // a socket that throws on send does not break the others
-  const h = harness().mk();
-  h.say({ t: 'create', v: V });
-  const bad = rooms.open({ send: () => { throw new Error('closed'); } });
-  assert.doesNotThrow(() => rooms.message(bad, JSON.stringify({ t: 'join', v: V, code: ps[0].last('room').code })));
-  assert.doesNotThrow(() => a.say({ t: 'settings', rounds: 3 }));
-  assert.equal(a.last('room').rounds, 3);
+});
+
+test('a socket that throws on send does not break delivery to the healthy players in the same room', () => {
+  // one harness (one rooms instance): host, a socket that throws on every send, and a healthy guest after it
+  const h = harness();
+  const host = h.mk();
+  host.say({ t: 'create', v: V, name: 'Host' });
+  const code = host.last('room').code;
+  let throws = 0;
+  const bad = h.rooms.open({ send: () => { throws++; throw new Error('closed'); } });
+  assert.doesNotThrow(() => h.rooms.message(bad, JSON.stringify({ t: 'join', v: V, code, name: 'Bad' })));
+  const peer = h.mk();
+  peer.say({ t: 'join', v: V, code, name: 'Peer' });
+  // the broken socket really is in the room, after the host and before the healthy peer in send order
+  assert.deepEqual(peer.last('room').players.map((p) => p.name), ['Host', 'Bad', 'Peer']);
+  assert.ok(throws > 0, 'its sends really threw');
+
+  // a room broadcast from the host reaches the healthy peer after the throw
+  const t0 = throws;
+  assert.doesNotThrow(() => host.say({ t: 'settings', rounds: 3 }));
+  assert.ok(throws > t0, 'the broadcast tried the broken socket');
+  for (const p of [host, peer]) assert.equal(p.last('room').rounds, 3);
+  // so does a round: start, the ghost relay and standings of a run, and the result
+  host.say({ t: 'start' });
+  const r = peer.last('round');
+  assert.ok(r, 'the healthy peer got the round');
+  assert.deepEqual(host.last('round'), r);
+  h.tick(COUNTDOWN_MS);
+  const lvl = levelFor(r);
+  host.run(r, lvl.solution);
+  assert.equal(peer.last('run').id, host.c.id);
+  assert.equal(peer.last('standings').roundId, r.roundId);
+  h.tick(travelFor(lvl));
+  host.arrive(r);
+  assert.equal(peer.last('roundOver').winnerId, host.c.id);
+  // the broken socket's own messages still work for everyone else (its progress is relayed)
+  host.say({ t: 'next' });
+  const r2 = peer.last('round');
+  h.tick(COUNTDOWN_MS);
+  assert.doesNotThrow(() => h.rooms.message(bad, JSON.stringify({ t: 'progress', filled: 1, status: 'build' })));
+  assert.equal(peer.last('progress').id, bad.id);
+  assert.equal(r2.round, 2);
 });
 
 test('traffic limits: oversized messages, run/progress outside play, flood → drop → disconnect, and recovery', () => {
@@ -1194,8 +1376,10 @@ test('server clock: anchored to a monotonic clock, old samples expire, best fres
   assert.match(net, /ping\(\) \{ this\.send\(\{ t: 'ping', c: this\.clock\.mono\(\) \}\); \}/);
   const main = readFileSync(new URL('../public/js/main.js', import.meta.url), 'utf8');
   const cd = main.slice(main.indexOf('function countdownAt('), main.indexOf('// ---------------- actions'));
-  assert.match(cd, /const go = goAt\(\);/, 'GO recomputed at each step');
-  assert.match(cd, /if \(wait > 15\) \{ g\.countdownTimer = setTimeout\(\(\) => tick\(i\), wait\); return; \}\n\s+g\.startTime = go;/);
+  // the recheck itself is tested as behaviour ('online countdown: ...'); here: the page uses it with this clock
+  assert.match(cd, /runCountdown\(\{/);
+  assert.match(cd, /serverNow: \(\) => net\.serverNow\(\)/);
+  assert.match(cd, /mono: \(\) => performance\.now\(\)/);
 });
 
 test('online attempts: request ids are echoed; cancelling Create/Join drops late answers and the socket', async () => {
@@ -1328,10 +1512,9 @@ test('score API: L100–L140 accepted on POST and GET; L141 rejected with 400 on
 
 test('score API: bad board and bad player id → 4xx (never 200 with an error body)', async () => {
   const { get, post, s } = scoreApi();
-  for (const board of ['L0', 'L141', 'X1', 'D2026-02-30', '../etc', 'b:game', '']) {
+  for (const board of ['L0', 'L141', 'X1', 'D2026-02-30', '../etc', 'b:game', '', ' ', 'game ']) {
     const [st, body] = await get({ board, player: P1 });
-    if (board === '') { assert.equal(st, 200, 'missing board → whole-game board'); continue; }
-    assert.ok(st >= 400 && st < 500, `${board} → ${st}`);
+    assert.ok(st >= 400 && st < 500, `${JSON.stringify(board)} → ${st}`);
     assert.ok(body.error);
     const [pst] = await post({ board, player: P1, time: 10, stars: 1 });
     assert.ok(pst >= 400 && pst < 500, `POST ${board} → ${pst}`);
@@ -1382,6 +1565,34 @@ test('score API: bad board and bad player id → 4xx (never 200 with an error bo
   assert.equal((await s.handle('GET', '/api/nope', new URLSearchParams(), null))[0], 404);
   // a GET without a player is fine
   assert.equal((await get({ board: 'L5' }))[0], 200);
+});
+
+test('score API: an absent board means the whole-game board; an explicit empty board is a 400 (GET and POST apart)', async () => {
+  const { s, get, post } = scoreApi();
+  assert.equal((await post({ board: 'L3', player: P1, name: 'Ann', time: 30, stars: 2 }))[0], 200);
+  const top = (q) => s.handle('GET', '/api/top', new URLSearchParams(q), null);
+  // absent GET: the default board, with and without a player
+  for (const q of ['', `player=${P1}`]) {
+    const [st, body] = await top(q);
+    assert.equal(st, 200, `GET ?${q}`);
+    assert.equal(body.board, 'game');
+    assert.equal(body.top[0].name, 'Ann');
+  }
+  assert.equal((await top(`player=${P1}`))[1].me.levels, 1);
+  // empty GET: `board=` (also `board` with no "=", and after a player) is a bad request, not the default
+  for (const q of ['board=', 'board', `player=${P1}&board=`, `board=&player=${P1}`]) {
+    const [st, body] = await top(q);
+    assert.equal(st, 400, `GET ?${q}`);
+    assert.equal(body.error, 'bad board');
+  }
+  assert.equal((await get({ board: '' }))[0], 400);
+  // empty POST: board "" (or missing) is a 400 too, never a write to some default board
+  for (const body of [{ board: '', player: P1, name: 'Ann', time: 10, stars: 3 }, { player: P1, name: 'Ann', time: 10, stars: 3 }]) {
+    const [st, res] = await post(body);
+    assert.equal(st, 400, JSON.stringify(body));
+    assert.equal(res.error, 'bad request');
+  }
+  assert.equal((await top(`player=${P1}`))[1].me.levels, 1, 'nothing was written by the bad posts');
 });
 
 test('score API: valid submit and top still rank, keep best, rename, and fill the game and rush boards', async () => {

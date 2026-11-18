@@ -38,7 +38,8 @@
 //     run      { id, choices, round, roundId }       another player's launch (ghost train)
 //     runAck   { roundId, attempt, result, eligibleAt? }   your launch was accepted. result: the server
 //              simulation ('win', 'crash', ...); eligibleAt (server epoch ms): earliest moment its arrival counts
-//     standings{ round, roundId, standings, now }
+//     standings{ round, roundId, standings, now }   after each launch that is relayed as a ghost, and after
+//                                                 each later launch (past MAX_RELAYED_RUNS) that changes a row
 //     roundOver{ roundId, winnerId, winnerName, winnerAvatar, time, round, rounds, final, players, standings }
 //              `standings` is the frozen result of that round: clients draw results from it, never from the
 //              live roster (a champion who leaves afterwards stays the champion of that game).
@@ -70,6 +71,8 @@
 // only ever set here, when the round is decided.
 import { generateLevel as realGenerateLevel, campaignParams, randomParams, simulate, TOTAL_LEVELS } from './public/js/level.js';
 import { winTravelMs } from './public/js/travel.js';
+import { cleanAvatar } from './public/js/avatar.js';
+import { COUNTDOWN_MS } from './public/js/net.js';
 
 const COLORS = ['#e8453c', '#2f7fe0', '#2fb36b', '#f2a516'];
 export const MAX_PLAYERS = 4;
@@ -79,9 +82,9 @@ export const PROTOCOL_VERSION = 4;
 export const MIN_CLIENT_VERSION = 4;
 export const UPDATE_MSG = 'Rail Quest has been updated. Please reload the page to play online.';
 export const MAX_GEN_TRIES = 5; // random picks: seeds tried before the round is refused
-// The client counts 3-2-1-GO at 700 ms a step (main.js NET_STEP_MS) and unlocks on GO at `startAt`
-// (server clock, net.serverNow()). Keep the two in step: 3 × 700 ms.
-export const COUNTDOWN_MS = 2100;
+// The client counts 3-2-1-GO (net.js runCountdown: NET_STEPS × NET_STEP_MS) and unlocks on GO at `startAt`
+// (server clock). Both sides use the one constant from net.js.
+export { COUNTDOWN_MS };
 export const MAX_MESSAGE_CHARS = 2048; // longer text frames are charged, then answered "Message too large."
 // Frames over this many bytes close the socket (1009) on both hosts: Node's ws `maxPayload` and frame().
 export const MAX_FRAME_BYTES = 2 * MAX_MESSAGE_CHARS;
@@ -119,13 +122,10 @@ export function cleanName(v, fallback = 'Player') {
   return s || fallback;
 }
 
-/** Avatar: an id like "fox" / "engine-3", or a short emoji. Anything else is dropped (null). */
-export function cleanAvatar(v) {
-  if (typeof v !== 'string') return null;
-  if (/^[a-z0-9][a-z0-9_-]{0,23}$/i.test(v)) return v;
-  if (v.length <= 16 && /^[\p{Extended_Pictographic}\p{Emoji_Component}‍️]+$/u.test(v)) return v;
-  return null;
-}
+// Avatar: an id like "fox" / "engine-tram", or a short visible emoji; anything else is dropped (null).
+// The same check the browser draws with (public/js/avatar.js). Avatars are cosmetic: an engine id is the
+// player's own claim about their local Garage and is not checked here (there is no trusted progression).
+export { cleanAvatar };
 
 /** Host pick: { type: 'random' } or { type: 'level', level: 1..TOTAL_LEVELS }. null when invalid. */
 export function cleanPick(v) {
@@ -218,6 +218,8 @@ export function createRooms(opts = {}) {
     };
   }
 
+  /** What the live board shows of a player's round (standings rows: status and pieces placed). */
+  const rowKey = (rs) => `${rs.status}|${rs.filled}`;
   const broadcastStandings = (room) => broadcast(room, { t: 'standings', round: room.round, roundId: room.roundId, standings: standings(room), now: now() });
 
   /**
@@ -470,17 +472,23 @@ export function createRooms(opts = {}) {
         rs.runs += 1;
         const sim = simulate(room.levelData, choices);
         const result = sim.result;
+        const shown = rowKey(rs);
         // a winning run can count from at + travelMs: the shared model's drive time from this launch
         rs.run = { attempt, at: t, result, travelMs: result === 'win' ? winTravelMs(sim.steps) : null };
         rs.status = result === 'win' ? 'running' : 'crashed';
         rs.filled = choices.filter(Boolean).length;
         send(client, runAck(room, rs.run));
+        // Ghost trains (an animation on every other screen) are capped per player per round. The standings
+        // are not: they are the authoritative run-derived status, so they go out after the cap too, bounded
+        // to launches that change what the board shows for this player (and by the sender's token bucket).
         if (rs.relayed < MAX_RELAYED_RUNS) {
           rs.relayed += 1;
           // old clients expect a dense list; trim trailing blanks, keep holes as null
           let n = choices.length;
           while (n && !choices[n - 1]) n--;
           broadcast(room, { t: 'run', id: client.id, choices: choices.slice(0, n), round: room.round, roundId: room.roundId }, client);
+          broadcastStandings(room);
+        } else if (rowKey(rs) !== shown) {
           broadcastStandings(room);
         }
         break;

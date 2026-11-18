@@ -12,6 +12,7 @@ export function protocolMismatch(serverV, serverMinV) {
 }
 
 const mono = () => (globalThis.performance?.now ? performance.now() : Date.now());
+const monoNow = mono; // runCountdown's default (its own `mono` option shadows the name)
 
 /**
  * Server clock estimate, anchored to a monotonic local clock (performance.now), so a device clock that
@@ -63,6 +64,46 @@ export class ServerClock {
 
   /** Local mono time (performance.now) at which the server clock reads `serverMs`. */
   toLocal(serverMs) { return this.mono() + (serverMs - this.now()); }
+}
+
+// Online 3-2-1-GO. The server sends startAt = now + COUNTDOWN_MS (rooms.js imports this value) and refuses
+// launches before it; the page counts NET_STEPS steps of NET_STEP_MS that end on GO at startAt.
+export const NET_STEP_MS = 700;
+export const NET_STEPS = 3; // 3, 2, 1 (then GO)
+export const COUNTDOWN_MS = NET_STEPS * NET_STEP_MS;
+const GO_EARLY_MS = 15; // a timer this close to its step fires it (timers are never that exact)
+
+/**
+ * Run the online countdown lined up with the server's `startAt` (no DOM; main.js draws it). GO (the unlock)
+ * is recomputed from the current clock estimate at every step and rechecked right before it fires, so a
+ * fresher estimate that moves the start later keeps the board locked. Steps that are long gone (a slow
+ * message, joining mid-round) are skipped; GO always fires. The local wait is capped in case the estimate
+ * is badly off.
+ *   startAt                 server epoch ms of GO
+ *   serverNow()             server clock estimate (epoch ms)
+ *   mono()                  local monotonic ms (performance.now)
+ *   setTimer(fn, ms)        timers (injectable for tests)
+ *   alive()                 false once the page moved on (no more callbacks)
+ *   onStep(i, show, goMono) step i of 0..NET_STEPS (NET_STEPS = GO); show: draw it (false: skipped);
+ *                           goMono: the local mono time of GO by the current estimate
+ *   onGo(goMono)            the unlock, never before startAt - GO_EARLY_MS by the current estimate
+ * Returns goMono() (the current local estimate of GO).
+ */
+export function runCountdown({ startAt, serverNow, mono = monoNow, setTimer = (fn, ms) => setTimeout(fn, ms), alive = () => true, onStep = () => {}, onGo = () => {} }) {
+  const latest = mono() + (NET_STEPS + 1) * NET_STEP_MS + 1500;
+  const goMono = () => Math.min(mono() + (startAt - serverNow()), latest);
+  const tick = (i) => {
+    if (!alive()) return;
+    const last = i === NET_STEPS;
+    const go = goMono();
+    const wait = go - (NET_STEPS - i) * NET_STEP_MS - mono();
+    if (wait > GO_EARLY_MS) { setTimer(() => tick(i), wait); return; }
+    onStep(i, last || wait > -NET_STEP_MS / 2, go);
+    if (!last) { tick(i + 1); return; }
+    onGo(go);
+  };
+  tick(0);
+  return goMono;
 }
 
 export class Net {

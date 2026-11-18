@@ -13,6 +13,7 @@ import WebSocket from 'ws';
 import { generateLevel, campaignParams, simulate } from '../public/js/level.js';
 import { PROTOCOL_VERSION as V } from '../rooms.js';
 import { expectedTravelMs } from './expected-travel.mjs';
+import { RaceLink } from '../public/js/racelink.js';
 
 const freePort = () => new Promise((ok, bad) => {
   const s = createServer();
@@ -53,7 +54,7 @@ function client(url) {
   });
 }
 
-test('two WebSocket clients: create, join, pick, play live, leaderboard, host handoff, score API', { timeout: 60000 }, async () => {
+test('two WebSocket clients: create, join, pick, play live, leaderboard, host handoff, score API', { timeout: 60000 }, async (t) => {
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
   const server = spawn(process.execPath, ['server.js'], {
@@ -61,6 +62,10 @@ test('two WebSocket clients: create, join, pick, play live, leaderboard, host ha
     env: { ...process.env, PORT: String(port), SCORES_FILE: join(tmpdir(), `rq-party-smoke-${process.pid}.json`) },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+  // a timed-out test never reaches its `finally`: the server is killed from the after hook (and on exit) too
+  const kill = () => { if (server.exitCode === null && !server.signalCode) server.kill(); };
+  t.after(kill);
+  process.once('exit', kill);
   const clients = [];
   try {
     await new Promise((ok, bad) => {
@@ -184,6 +189,32 @@ test('two WebSocket clients: create, join, pick, play live, leaderboard, host ha
     assert.deepEqual([r2.round, r2.level], [2, 3]);
     assert.notEqual(r2.roundId, id);
     assert.equal(r2.standings[0].score, 1, 'score carries into round 2');
+
+    // round 2 is raced the way the page races it: racelink.js (the browser's launch / finish retries, real
+    // timers) over this real socket. The local train "arrives" at once, so the link itself has to hold the
+    // finish until the server's eligible time.
+    const lvl2 = generateLevel(campaignParams(r2.level));
+    const travel2 = expectedTravelMs(simulate(lvl2, lvl2.solution).steps);
+    const fails = [];
+    const link = new RaceLink({ send: (m) => guest.send(m), serverNow: () => Date.now() + guest.offset, onFail: (what, reason) => fails.push([what, reason]) });
+    guest.w.on('message', (d) => {
+      const m = JSON.parse(String(d));
+      if (m.t === 'runAck') link.onAck(m);
+      else if (m.t === 'rejected') link.onRejected(m);
+      else if (m.t === 'roundOver') link.onRoundOver(m);
+    });
+    link.begin(r2.roundId);
+    await sleep(r2.startAt - r2.now + 50); // the shared GO
+    const launchedAt = Date.now();
+    assert.equal(link.launch(lvl2.solution), 1);
+    link.arrive();
+    const over2 = await guest.wait('roundOver', (m) => m.roundId === r2.roundId, { ms: travel2 + 10000 });
+    assert.deepEqual(fails, []);
+    assert.equal(over2.winnerId, guest.id);
+    assert.ok(Date.now() - launchedAt >= travel2, `held until the drive time (${travel2} ms) had passed`);
+    assert.ok(over2.time >= travel2 / 1000 - 0.05);
+    assert.equal(link.attempt, 0, 'the round is over: no timers or attempts left');
+    assert.equal(guest.inbox.filter((m) => m.t === 'run' && m.roundId === r2.roundId).length, 0, 'own launches are not echoed');
 
     // ping/pong for the client clock
     guest.send({ t: 'ping', c: 7 });

@@ -54,6 +54,48 @@ for (const [name, viewport, mobile] of [['portrait phone', { width: 390, height:
   });
 }
 
+test('online race on phones: the shared race clock shows in the compact HUD beside a four-player leaderboard', { timeout: 240000 }, async () => {
+  for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }]) {
+    const tabs = [];
+    try {
+      for (let i = 0; i < 4; i++) tabs.push(await open(viewport, true));
+      const [host, ...guests] = tabs;
+      await host.page.evaluate(() => window.__rq.show('online'));
+      await host.page.fill('#online-name', 'Hana');
+      await host.page.click('#online-create');
+      await host.page.waitForFunction(() => /^[A-Z]{4}$/.test(document.querySelector('#lobby-code').textContent), null, { timeout: 20000 });
+      const code = await host.page.textContent('#lobby-code');
+      for (const [i, g] of guests.entries()) {
+        await g.page.evaluate(() => window.__rq.show('online'));
+        await g.page.fill('#online-name', `Guest ${i + 1}`);
+        await g.page.fill('#online-code', code);
+        await g.page.click('#online-join');
+      }
+      await host.page.waitForFunction(() => document.querySelectorAll('#lobby-players li').length === 4, null, { timeout: 20000 });
+      await host.page.click('#lobby-start');
+      for (const { page } of tabs) {
+        // after the shared GO the clock counts up, on a phone too (it used to be hidden there except in Rush)
+        await page.waitForFunction(() => window.__rq.game?.mode === 'online' && !window.__rq.game.locked, null, { timeout: 20000 });
+        await page.waitForFunction(() => parseFloat(document.querySelector('#tb-timer').textContent.replace(/[^\d.]/g, '')) >= 0.5, null, { timeout: 10000 });
+        const hud = await page.evaluate(() => {
+          const t = document.querySelector('#tb-timer'), o = document.querySelector('#opponents');
+          const r = t.getBoundingClientRect(), q = o.getBoundingClientRect();
+          return {
+            shown: getComputedStyle(t).display !== 'none' && r.width > 0 && r.height > 0,
+            inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1,
+            rows: o.hidden ? 0 : o.querySelectorAll('.opp').length,
+            apart: r.bottom <= q.top || r.top >= q.bottom || r.right <= q.left || r.left >= q.right,
+          };
+        });
+        assert.deepEqual(hud, { shown: true, inside: true, rows: 4, apart: true }, `${viewport.width}×${viewport.height}`);
+      }
+      for (const t of tabs) assert.deepEqual(t.errors, []);
+    } finally {
+      for (const t of tabs) await t.ctx.close();
+    }
+  }
+});
+
 test('swipe-to-draw: dragging from a gap towards the next tile lays the right pieces', { timeout: 180000 }, async () => {
   const { ctx, page, errors } = await open({ width: 900, height: 700 }, false);
   await page.evaluate(() => { window.__rq.timeScale = 4; window.__rq.save.settings.autoGo = false; window.__rq.startSingle({ campaign: 12 }); });

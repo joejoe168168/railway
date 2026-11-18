@@ -336,6 +336,7 @@ kbd { display: inline-block; min-width: 24px; padding: 0 6px; border-radius: 6px
   .lvl { font-size: 22px; }
   .tb-title { font-size: 16px; }
   .tb-timer { display: none; }
+  /* Rush keeps its countdown; online races keep the shared race clock (see the compact online HUD below) */
   body.rushing .tb-timer { display: inline-block; }
   .panel { padding: 8px; }
   .btns { flex-wrap: wrap; gap: 6px; }
@@ -477,6 +478,10 @@ body.land-short .tb-right { gap: 6px; }
   body.solo #btn-mic { display: none; }
   .tb-title { padding: 6px 12px; }
   .tb-chip, .tb-round { font-size: 14px; padding: 6px 9px; }
+}
+/* compact online HUD (phones, portrait and short landscape): the shared race clock sits beside the round chip */
+@media (max-width: 640px), (orientation: landscape) and (max-height: 560px) {
+  body.online-race .tb-timer { display: inline-block; font-size: 15px; padding: 6px 9px; min-width: 0; }
 }
 
 /* picture coach: the fingertip sits at (--x, --y); swipes go to (--x1, --y1) */

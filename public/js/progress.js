@@ -1,6 +1,7 @@
 // Progression: par times and stars, coins, daily check-in, the garage (paints, patterns, add-ons),
 // train repairs, gadgets, daily missions and the sticker book. Pure logic on the saved data object; the UI lives in main.js.
 import { TOTAL_LEVELS, WORLDS, LEVELS_PER_WORLD, mulberry32 } from './level.js';
+import { isEmojiAvatar } from './avatar.js';
 
 export const PAINTS = [
   { id: 'red', color: '#e8453c', price: 0 },
@@ -41,8 +42,10 @@ export const ENGINES = [
 ];
 const levelsDone = (s, first) => { let n = 0; for (let l = first; l < first + 10; l++) if (s.stars[l]) n++; return n; }; // levels finished in the world starting at `first`
 const toyTownDone = (s) => levelsDone(s, 121);
-// Avatars for online rooms. The id goes over the wire (rooms.js accepts short ids); every client maps it back here.
-// Animals are free; the engine avatars reuse the Garage engines and unlock with them.
+// Avatars for online rooms. The id goes over the wire (rooms.js accepts short ids, the same check as
+// avatar.js); every client maps it back here. Animals are free; the engine avatars reuse the Garage engines
+// and the picker offers them once unlocked on this device. They are cosmetic: the Garage is local, so the
+// server shows whatever avatar a player picks and an engine badge is not proof of an unlock.
 export const AVATARS = [
   { id: 'fox', icon: '🦊', name: 'Fox' },
   { id: 'panda', icon: '🐼', name: 'Panda' },
@@ -61,12 +64,15 @@ export const AVATARS = [
 AVATARS.unshift(...ENGINES.map((e) => ({ id: 'engine-' + e.id, icon: e.icon, name: e.name, engine: e.id, how: e.earn || 'Buy it in the Garage' })));
 export const DEFAULT_AVATAR = 'engine-steam';
 const avatarById = (id) => AVATARS.find((a) => a.id === id);
-/** The picture for an avatar value: a known id, or a short emoji from another client; null → draw the colour dot. */
+/**
+ * The picture for an avatar value: a known id, or a short visible emoji from another client (avatar.js, the
+ * server's own check); null → draw the colour dot (unknown ids from a newer client, invisible or junk values).
+ */
 export function avatarIcon(v) {
   if (typeof v !== 'string' || !v) return null;
   const a = avatarById(v);
   if (a) return a.icon;
-  return /^[\x20-\x7e]*$/.test(v) || v.length > 16 ? null : v; // unknown ascii ids (a newer client) fall back to the dot
+  return isEmojiAvatar(v) ? v : null;
 }
 export const avatarName = (v) => avatarById(v)?.name || 'Avatar';
 export const hasAvatar = (s, id) => { const a = avatarById(id); return !!a && (!a.engine || hasEngine(s, a.engine)); };

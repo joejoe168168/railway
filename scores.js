@@ -99,7 +99,9 @@ export function createScores(store) {
   async function handle(method, path, params, body) {
     if (path === '/api/top') {
       if (method !== 'GET') return [405, { error: 'method not allowed' }];
-      const r = await top(params.get('board') || 'game', params.get('player'));
+      // the whole-game board only when `board` is absent; an explicit empty (or any invalid) board is a 400
+      const board = params.has('board') ? params.get('board') : 'game';
+      const r = await top(board, params.get('player'));
       return [r.error ? 400 : 200, r];
     }
     if (path === '/api/score') {

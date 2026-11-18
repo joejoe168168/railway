@@ -7,6 +7,7 @@ import { createScores } from '../scores.js';
 import { generateLevel, campaignParams, randomParams, simulate } from '../public/js/level.js';
 import { expectedTravelMs } from './expected-travel.mjs';
 import { AVATARS, DEFAULT_AVATAR, avatarIcon, avatarOf, hasAvatar, upgradeSave } from '../public/js/progress.js';
+import { cleanAvatar as sharedCleanAvatar, isEmojiAvatar, AVATAR_ID } from '../public/js/avatar.js';
 
 function harness(opts = {}) {
   let t = 1_000_000;
@@ -142,12 +143,16 @@ test('traffic limits: flooding is dropped, relayed runs are capped per round', (
   assert.equal(a.inbox.filter((m) => m.t === 'pong').length, pongsBefore, 'bucket is empty after the flood');
 });
 
-test('Node server: junk, binary and oversized frames do not crash it; score API statuses over HTTP', { timeout: 30000 }, async () => {
+test('Node server: junk, binary and oversized frames do not crash it; score API statuses over HTTP', { timeout: 30000 }, async (t) => {
   const { spawn } = await import('node:child_process');
   const { default: WebSocket } = await import('ws');
   const { tmpdir } = await import('node:os');
   const PORT = 4100 + Math.floor(Math.random() * 500);
   const server = spawn(process.execPath, ['server.js'], { cwd: new URL('..', import.meta.url), env: { ...process.env, PORT: String(PORT), SCORES_FILE: `${tmpdir()}/rq-rooms-test-scores.json` }, stdio: 'pipe' });
+  // a test that times out never reaches its `finally`: kill the server from the test's after hook and on exit too
+  const kill = () => { if (server.exitCode === null && !server.signalCode) server.kill(); };
+  t.after(kill);
+  process.once('exit', kill);
   try {
     await new Promise((ok, bad) => { server.stdout.on('data', (d) => String(d).includes('running') && ok()); server.on('exit', bad); });
     const open = () => new Promise((ok) => {
@@ -180,6 +185,13 @@ test('Node server: junk, binary and oversized frames do not crash it; score API 
     assert.equal(await status('board=L140'), 200);
     assert.equal(await status('board=L141'), 400);
     assert.equal(await status('board=game&player=x'), 400);
+    // absent board → the whole-game board; an explicit empty board → 400 (it used to fall back to the default)
+    assert.equal(await status(''), 200);
+    assert.equal(await status('player=abcdefgh12'), 200);
+    assert.equal(await status('board='), 400);
+    assert.equal(await status('board=&player=abcdefgh12'), 400);
+    const emptyPost = await fetch(`http://localhost:${PORT}/api/score`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"board":"","player":"abcdefgh12","time":10,"stars":3}' });
+    assert.equal(emptyPost.status, 400);
     // malformed score fields: a JSON 400 (they used to throw in String() and come back as a text 404)
     for (const body of [
       '{"board":"L5","player":"abcdefgh12","name":{"toString":1,"valueOf":1},"time":10,"stars":3}',
@@ -274,6 +286,18 @@ test('Worker adapter: binary, oversized and junk frames go through the same budg
     const ok = await post('{"board":"L5","player":"abcdefgh12","name":"Jo","time":10,"stars":3}');
     assert.equal(ok.status, 200);
     assert.equal((await ok.json()).me.rank, 1);
+    // GET on the Worker: absent board → the whole-game board, explicit empty board → 400, empty POST → 400
+    const top = (q) => scores.fetch(new Request(`http://x/api/top${q}`));
+    const absent = await top('?player=abcdefgh12');
+    assert.equal(absent.status, 200);
+    assert.equal((await absent.json()).board, 'game');
+    assert.equal((await top('')).status, 200);
+    for (const q of ['?board=', '?board=&player=abcdefgh12']) {
+      const res = await top(q);
+      assert.equal(res.status, 400, q);
+      assert.equal((await res.json()).error, 'bad board');
+    }
+    assert.equal((await post('{"board":"","player":"abcdefgh12","time":10,"stars":3}')).status, 400);
   } finally {
     globalThis.Response = RealResponse;
     globalThis.WebSocketPair = realPair;
@@ -330,4 +354,51 @@ test('avatars: presets pass the server filter, persist in the save, and update m
   assert.equal(a.last('room').players[1].name, 'Bob'); // profile without a name keeps the name
   a.say({ t: 'start' });
   assert.deepEqual(c.last('round').standings.map((r) => r.avatar).sort(), ['engine-steam', 'unicorn', null].sort());
+});
+
+test('avatars: one shared check on server and browser; a raw emoji must be visible (no lone joiners or selectors)', () => {
+  assert.equal(cleanAvatar, sharedCleanAvatar, 'rooms.js uses the shared avatar.js check');
+  const family = '\u{1F468}‍\u{1F469}‍\u{1F467}‍\u{1F466}';
+  const scotland = '\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}';
+  const visible = ['\u{1F98A}', '\u{1F44D}\u{1F3FD}', family, '\u{1F1ED}\u{1F1F0}', '1️⃣', '#️⃣', '❤️', '☺', scotland, '\u{1F98A}'.repeat(8)];
+  const invisible = [
+    '‍', '️', '‍️', '‍'.repeat(16), '️‍️', // joiners / selectors only
+    '\u{1F3FB}', '\u{1F3FB}\u{1F3FF}', '\u{E0067}\u{E007F}', '⃣', '\u{1F1ED}', // lone modifiers, tags, keycap mark, half a flag
+    '#', '*', '#*', '​', '⁠', '­', '　', ' ', '', // not emoji at all / invisible formatting
+    '\u{1F98A} ', 'a\u{1F98A}', '\u{1F98A}​', '<\u{1F98A}>', '\u{1F98A}'.repeat(9), '\u{1FC00}', // mixed, too long, unassigned
+  ];
+  for (const v of visible) {
+    assert.ok(isEmojiAvatar(v), `visible ${JSON.stringify(v)}`);
+    assert.equal(cleanAvatar(v), v, `server keeps ${JSON.stringify(v)}`);
+    assert.equal(avatarIcon(v), v, `browser draws ${JSON.stringify(v)}`);
+  }
+  for (const v of invisible) {
+    assert.equal(cleanAvatar(v), null, `server drops ${JSON.stringify(v)}`);
+    assert.equal(avatarIcon(v), null, `browser draws the dot for ${JSON.stringify(v)}`);
+  }
+  // the same verdict on both sides: a non-id value the server keeps is exactly one the browser draws
+  for (const v of [...visible, ...invisible, 'fox', 'engine-tram', 'some-new-id', '42']) {
+    const known = AVATARS.some((a) => a.id === v);
+    const serverEmoji = cleanAvatar(v) !== null && !AVATAR_ID.test(v);
+    assert.equal(serverEmoji, !known && avatarIcon(v) !== null, JSON.stringify(v));
+  }
+
+  // over the wire: invisible values are dropped on create, join and profile
+  const { mk } = harness();
+  const a = mk(), b = mk();
+  a.say({ t: 'create', v: V, name: 'Ann', avatar: '‍' });
+  b.say({ t: 'join', v: V, code: a.last('room').code, name: 'Bob', avatar: '\u{1F98A}' });
+  assert.deepEqual(a.last('room').players.map((p) => p.avatar), [null, '\u{1F98A}']);
+  b.say({ t: 'profile', avatar: '‍️' });
+  assert.deepEqual(a.last('room').players.map((p) => p.avatar), [null, null]);
+  b.say({ t: 'profile', avatar: '\u{1F44D}\u{1F3FD}' });
+  assert.deepEqual(a.last('room').players.map((p) => p.avatar), [null, '\u{1F44D}\u{1F3FD}']);
+
+  // avatars are cosmetic: an engine badge is the player's own claim (the Garage is local, there is no trusted
+  // progression), so the room shows it as sent. Only this device's picker keeps a locked engine out of its own save.
+  const fresh = upgradeSave({ stars: {} }, {});
+  assert.equal(hasAvatar(fresh, 'engine-bullet'), false);
+  a.say({ t: 'profile', avatar: 'engine-bullet' });
+  assert.equal(b.last('room').players[0].avatar, 'engine-bullet');
+  assert.equal(avatarIcon('engine-bullet'), '\u{1F684}');
 });

@@ -7,7 +7,7 @@ import { quality, detectTier, fpsWatch } from './quality.js';
 import { horn, sfx, setSound, unlockAudio } from './audio.js';
 import { Voice, VOICE_LANGS } from './voice.js';
 import { OfflineVoice, prepareOfflineModel, preloadOfflineModel, connectionIsCheap, onModelProgress, getModelProgress, modelSaved } from './voice-offline.js';
-import { Net, CLIENT_PROTOCOL } from './net.js';
+import { Net, CLIENT_PROTOCOL, runCountdown } from './net.js';
 import { RaceLink } from './racelink.js';
 import { rankRows, resultRows, champions, progressStatus } from './standings.js';
 import { makeTrain, patternTexture, trackGeoms, M } from './models.js';
@@ -514,7 +514,7 @@ function endGame() {
   $('#dimmers').innerHTML = '';
   $('#tb-par').hidden = $('#tb-cond').hidden = true;
   $('#tb-timer').classList.remove('late', 'later', 'penalty');
-  document.body.classList.remove('rushing');
+  document.body.classList.remove('rushing', 'online-race');
   $('#topbar').hidden = true;
   $('#opponents').hidden = true;
   $('#voice-bubble').hidden = !voice.active;
@@ -556,6 +556,8 @@ function beginMatch({ mode, level, players, title, roundLabel, campaign = null, 
   const [head, ...rest] = String(title).split(' · ');
   $('#tb-level').innerHTML = `<b>${esc(head)}</b>${rest.length ? `<span class="tb-sub"> · ${esc(rest.join(' · '))}</span>` : ''}`;
   document.body.classList.toggle('solo', players.length === 1);
+  // phones hide the clock (style.css ≤640 px) except in Rush and online races, where it is the shared race clock
+  document.body.classList.toggle('online-race', mode === 'online');
   const badge = $('#tb-diff');
   badge.textContent = DIFFICULTY[difficulty]?.label || '';
   badge.className = 'badge ' + difficulty;
@@ -647,42 +649,40 @@ function countdown(after) {
 
 // Online races: the same 3-2-1-GO, but lined up with the server's `startAt` (server clock via
 // net.serverNow()), so every player starts at the same moment. The server sends startAt = now +
-// COUNTDOWN_MS (rooms.js: 2100 ms = 3 steps of NET_STEP_MS) and refuses runs before it.
+// COUNTDOWN_MS (net.js: NET_STEPS × NET_STEP_MS, imported by rooms.js) and refuses runs before it.
 // net.serverNow() is anchored to performance.now() (a device clock change can't move it) and its samples
 // expire, so GO is recomputed from the current estimate at every step and checked once more right
 // before the board unlocks.
-const NET_STEP_MS = 700;
+// The scheduling (steps of NET_STEP_MS, the GO recheck, skipped steps) is net.js runCountdown, tested
+// against a fake clock; this draws it.
 function countdownAt(startAt, after) {
   const g = game;
   g.locked = true;
   g.players.forEach(renderPanel);
-  // local performance.now() time of GO from the current estimate, capped in case it is badly off
-  const latest = performance.now() + 4 * NET_STEP_MS + 1500;
-  const goAt = () => Math.min(performance.now() + (startAt - net.serverNow()), latest);
-  // the race clock counts from the shared start (also when joining mid-round), like the server's finish times
-  g.startTime = goAt();
   const steps = ['3', '2', '1', 'GO! 🚂'];
   let shown = false;
-  const tick = (i) => {
-    if (game !== g) return;
-    const last = i === steps.length - 1;
-    const go = goAt();
-    const wait = go - (steps.length - 1 - i) * NET_STEP_MS - performance.now();
-    // for GO this is the recheck: a fresher estimate that moved the start later keeps the board locked
-    if (wait > 15) { g.countdownTimer = setTimeout(() => tick(i), wait); return; }
-    g.startTime = go;
-    // steps that are long gone (a slow message, or joining mid-round) are skipped; GO always shows
-    if (last || wait > -NET_STEP_MS / 2) {
+  const goMono = runCountdown({
+    startAt,
+    serverNow: () => net.serverNow(),
+    mono: () => performance.now(),
+    setTimer: (fn, ms) => { g.countdownTimer = setTimeout(fn, ms); },
+    alive: () => game === g,
+    onStep: (i, show, go) => {
+      // the race clock counts from the shared start (also when joining mid-round), like the server's finish times
+      g.startTime = go;
+      if (!show) return;
+      const last = i === steps.length - 1;
       toast(steps[i], shown ? '' : `Round ${g.round}`, last ? 'good' : '', { life: 0.55 });
       if (last) sfx.whistle(); else sfx.tick();
       shown = true;
-    }
-    if (!last) { tick(i + 1); return; }
-    g.locked = false;
-    g.players.forEach(renderPanel);
-    after?.();
-  };
-  tick(0);
+    },
+    onGo: () => {
+      g.locked = false;
+      g.players.forEach(renderPanel);
+      after?.();
+    },
+  });
+  if (g.locked) g.startTime = goMono();
 }
 
 // ---------------- actions ----------------
