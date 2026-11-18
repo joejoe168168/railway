@@ -51,49 +51,101 @@ test('P2 workerClock: a beat interval that saw the source step back credits noth
   assert.equal(clock(), a + 30 + HEARTBEAT_MS, 'the next interval is credited normally');
 });
 
-// A deterministic randomized check of the documented guarantee: beats at least HEARTBEAT_MS apart (on time
-// or late, now and then far too late), readings at any moment, the source stepping back or forward by
-// anything from a few ms to an hour. Between any two moments (readings or beats) the clock advances at most
-// the real time between them plus HEARTBEAT_MS for each beat interval in which the source stepped forward
-// at or after the first moment (a recovery from a backward step counts as stepping forward). With no
-// forward step it never gains; with an honest source and on-time beats it is exactly real time at each beat.
-test('P2 workerClock property: clock advance <= real elapsed + HEARTBEAT_MS per interval with a forward step', () => {
-  let seed = 20261118;
+// A deterministic randomized check of the documented guarantee (rooms.js workerClock): beats at least
+// HEARTBEAT_MS apart (on time or late, now and then far too late), readings at any moment, the source
+// stepping back or forward by anything from a few ms to an hour. Between any two moments (readings or
+// beats) the clock advances at most the real time between them plus HEARTBEAT_MS for each beat interval in
+// which the source stepped forward strictly after the first moment and before the second (event order, not
+// timestamps: two events can share a millisecond). A recovery from a backward step counts as stepping
+// forward, except the case the clock suppresses: the step back was seen (a reading found the source below
+// its previous sample) and the recovery is first sampled by the beat closing that interval (no reading
+// between the recovery and that beat). Each trial mixes unlabeled random steps (every forward one counts)
+// with labeled backward/recovery pairs, sampled by a reading or not, so the suppression is checked rather
+// than covered by the allowance. With an honest source and on-time beats it is exactly real time.
+// Removing the `back` guard in workerClock's beat makes this test fail (mutation-checked).
+function clockProperty({ trials = 4000, seed = 20261118 } = {}) {
   const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
-  let checked = 0;
-  for (let trial = 0; trial < 4000; trial++) {
-    let real = 0, off = 0;
-    const clock = workerClock({ source: () => 1_700_000_000_000 + real + off });
+  let checked = 0, suppressed = 0, labeled = 0;
+  for (let trial = 0; trial < trials; trial++) {
+    let real = 0, off = 0, seq = 0, lastSample = null;
+    const src = () => 1_700_000_000_000 + real + off;
+    const clock = workerClock({ source: src });
+    lastSample = src();
     const moments = [], steps = [];
+    const read = (kind) => { const value = kind === 'beat' ? clock.beat() : clock(); lastSample = src(); moments.push({ seq: ++seq, real, value, kind }); };
+    const step = (d, k, pair = null) => { off += d; steps.push({ seq: ++seq, real, interval: k, forward: d > 0, pair }); };
     let lastBeat = 0;
     const honest = trial % 10 === 0; // no steps, on-time beats
     const beats = 3 + Math.floor(rnd() * 8);
     for (let k = 0; k < beats; k++) {
       const gap = honest || rnd() < 0.5 ? HEARTBEAT_MS : HEARTBEAT_MS + Math.floor(rnd() * (rnd() < 0.9 ? HEARTBEAT_MS + 1 : 5 * HEARTBEAT_MS));
-      const events = Array.from({ length: Math.floor(rnd() * 5) }, () => ({ at: Math.floor(rnd() * (gap + 1)), read: honest || rnd() < 0.5 }));
-      events.sort((x, y) => x.at - y.at);
+      const at = () => Math.floor(rnd() * (gap + 1));
+      // unlabeled events: readings and steps either way (ord breaks ties at one timestamp, at random)
+      const events = Array.from({ length: Math.floor(rnd() * 5) }, () => ({ at: at(), ord: rnd(), kind: honest || rnd() < 0.5 ? 'read' : 'step' }));
+      if (!honest && rnd() < 0.6) {
+        // a labeled pair: a step back seen at once by a reading, then a recovery later in the same interval,
+        // and (half the time) a reading that samples the recovery before the closing beat
+        const tBack = at(), tRec = tBack + Math.floor(rnd() * (gap - tBack + 1));
+        const pair = { extra: rnd() < 0.5 ? Math.floor(rnd() * 3 * HEARTBEAT_MS) : Math.floor(rnd() * HOUR), part: rnd() < 0.7 ? 1 : rnd() };
+        events.push({ at: tBack, ord: -1, kind: 'backRead', pair }, { at: tRec, ord: 2, kind: 'recover', pair });
+        if (rnd() < 0.5) events.push({ at: tRec + Math.floor(rnd() * (gap - tRec + 1)), ord: 3, kind: 'read' });
+      }
+      events.sort((x, y) => x.at - y.at || x.ord - y.ord);
       for (const e of events) {
         real = lastBeat + e.at;
-        if (e.read) { moments.push({ real, value: clock() }); continue; }
-        const d = Math.round((rnd() - 0.5) * 2 * (rnd() < 0.5 ? 3 * HEARTBEAT_MS : HOUR));
-        if (d) { off += d; steps.push({ real, interval: k, forward: d > 0 }); }
+        if (e.kind === 'read') read('read');
+        else if (e.kind === 'step') {
+          const d = Math.round((rnd() - 0.5) * 2 * (rnd() < 0.5 ? 3 * HEARTBEAT_MS : HOUR));
+          if (d) step(d, k);
+        } else if (e.kind === 'backRead') {
+          // below the last sample, so the reading right after it sees the step back. The magnitude is at
+          // least 1 relative to the current source: an earlier unsampled step back may already have taken
+          // the source below lastSample, and then (src - lastSample) + 1 + extra can be zero or negative,
+          // which would make this "backward" step a forward one.
+          const before = src();
+          e.pair.d = Math.max(1, (before - lastSample) + 1 + e.pair.extra);
+          step(-e.pair.d, k, e.pair);
+          assert.ok(src() < before && !steps.at(-1).forward, `trial ${trial}: the labeled step moves the source back`);
+          assert.ok(src() < lastSample, `trial ${trial}: the reading after it observes a drop below the last sample`);
+          read('read');
+          labeled++;
+        } else {
+          step(Math.max(1, Math.round(e.pair.d * e.pair.part)), k, e.pair);
+        }
       }
       real = lastBeat = lastBeat + gap;
-      moments.push({ real, value: clock.beat() });
+      read('beat');
       if (honest) assert.equal(moments.at(-1).value - moments[0].value, real - moments[0].real, 'honest source, on-time beats: real time');
+    }
+    // which forward steps count: all but recoveries of a seen step back first sampled by the closing beat
+    const beatsAt = moments.filter((m) => m.kind === 'beat');
+    for (const s of steps) {
+      s.counts = s.forward;
+      if (s.forward && s.pair) {
+        const close = beatsAt[s.interval];
+        const sampled = moments.some((m) => m.kind === 'read' && m.seq > s.seq && m.seq < close.seq);
+        if (!sampled) { s.counts = false; suppressed++; }
+      }
     }
     for (let i = 0; i < moments.length; i++) {
       for (let j = i + 1; j < moments.length; j++) {
         const [m1, m2] = [moments[i], moments[j]];
-        const forward = new Set(steps.filter((s) => s.forward && s.real >= m1.real && s.real <= m2.real).map((s) => s.interval)).size;
+        const forward = new Set(steps.filter((s) => s.counts && s.seq > m1.seq && s.seq < m2.seq).map((s) => s.interval)).size;
         const gain = (m2.value - m1.value) - (m2.real - m1.real);
-        assert.ok(gain <= HEARTBEAT_MS * forward, `trial ${trial}: gain ${gain} ms with ${forward} forward-step interval(s) ${JSON.stringify({ m1, m2, steps })}`);
+        assert.ok(gain <= HEARTBEAT_MS * forward, `trial ${trial}: gain ${gain} ms with ${forward} counted forward-step interval(s) ${JSON.stringify({ m1, m2, steps })}`);
         assert.ok(m2.value >= m1.value, 'never backwards');
         checked++;
       }
     }
   }
+  return { checked, suppressed, labeled };
+}
+
+test('P2 workerClock property: clock advance <= real elapsed + HEARTBEAT_MS per interval with a counted forward step', () => {
+  const { checked, suppressed, labeled } = clockProperty();
   assert.ok(checked > 50_000, `${checked} pairs checked`);
+  assert.ok(labeled > 5000, `${labeled} labeled backward steps, each checked to move the source back below the last sample`);
+  assert.ok(suppressed > 500, `${suppressed} suppressed recoveries exercised`);
 });
 
 // The exact Lobby sequence from the re-review: GO on a beat, the next heartbeat delayed a full heartbeat,
