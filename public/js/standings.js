@@ -22,6 +22,22 @@ export function resultRows(last, players = null) {
   return rankRows(src).map((r) => ({ ...r, left: here ? !here.has(r.id) : false }));
 }
 
+/**
+ * The one gate for a round result on the page, whichever message brings it: the `roundOver` broadcast
+ * (from: 'roundOver', also its replay answering a retried finish) or a `room` snapshot taken between
+ * rounds (from: 'room': its `last`, e.g. after a host handoff when the broadcast was missed). Returns the
+ * result the page must apply now (settle that round's board, show the results) exactly once per roundId,
+ * else null. It is keyed to the result this page has applied (`state.applied`, set only here), never to
+ * the result it has merely stored (`state.last`, which a snapshot also fills in).
+ */
+export function resultToApply(state, msg, from) {
+  if (!state || !msg) return null;
+  const m = from === 'room' ? (msg.state === 'roundOver' || msg.state === 'over' ? msg.last : null) : msg;
+  if (!m || typeof m !== 'object' || typeof m.roundId !== 'string' || state.applied === m.roundId) return null;
+  state.applied = m.roundId;
+  return m;
+}
+
 /** Everyone sharing the top score of `rows`. */
 export function champions(rows) {
   const best = rows[0]?.score ?? 0;

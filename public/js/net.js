@@ -106,8 +106,11 @@ export function runCountdown({ startAt, serverNow, mono = monoNow, setTimer = (f
   return goMono;
 }
 
+export const REQUEST_TIMEOUT_MS = 10000; // a create / join with no answer by then has an unknown outcome
+
 export class Net {
-  constructor() {
+  /** opts (tests): setTimer / clearTimer, requestTimeoutMs */
+  constructor({ setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (t) => clearTimeout(t), requestTimeoutMs = REQUEST_TIMEOUT_MS } = {}) {
     this.ws = null;
     this.handlers = new Map();
     this.id = null;
@@ -115,12 +118,15 @@ export class Net {
     this.clock = new ServerClock();
     this.serverV = null; // hello.v / hello.minV of the current socket
     this.serverMinV = null;
+    Object.assign(this, { setTimer, clearTimer, requestTimeoutMs });
     // Online attempts: every Create / Join gets an attempt id; leaving the Online screen cancels it.
     // The room request carries `req` = that id and the server echoes it, so only the answer to the
-    // current attempt can put this page into a room (see claims()).
+    // current attempt can put this page into a room (see claims()). One attempt at a time: a second
+    // Create / Join is refused until the first one is answered (room or error), times out or is cancelled.
     this.attemptSeq = 0;
     this.attempt = 0; // the attempt in flight (0: none)
     this.req = 0; // the room request waiting for its answer (0: none)
+    this.reqTimer = null;
   }
 
   /** See protocolMismatch(); only meaningful once connected. */
@@ -128,8 +134,16 @@ export class Net {
 
   get connected() { return this.ws?.readyState === 1; }
 
-  /** Start a new online attempt (Create / Join click). Returns its id. */
+  /** Is a Create / Join (connecting, or its room request) still waiting for its outcome? */
+  get busy() { return this.attempt !== 0; }
+
+  /**
+   * Start a new online attempt (Create / Join click). Returns its id, or 0 while another attempt is in
+   * flight: a second request could be acted on by the server too, and its answer would then not say
+   * which room this socket is in.
+   */
   startAttempt() {
+    if (this.attempt) return 0;
     this.attempt = ++this.attemptSeq;
     this.req = 0;
     return this.attempt;
@@ -144,16 +158,21 @@ export class Net {
    */
   cancelAttempt() {
     if (!this.attempt) return false;
-    this.attempt = 0;
-    this.req = 0;
+    this.settle();
     this.close();
     return true;
   }
 
-  /** Send a create / join for attempt `a`, tagged with its request id. false when `a` is no longer current. */
+  /**
+   * Send a create / join for attempt `a`, tagged with its request id. false when `a` is no longer current
+   * or its request already went out. With no answer within requestTimeoutMs the outcome is unknown (the
+   * server may have put this socket in a room): the socket is closed, which takes it out of any room, and
+   * `requestLost` fires with { reason: 'timeout' }.
+   */
   request(a, msg) {
-    if (!this.isCurrent(a) || !this.connected) return false;
+    if (!this.isCurrent(a) || this.req !== 0 || !this.connected) return false;
     this.req = a;
+    this.reqTimer = this.setTimer(() => { this.reqTimer = null; if (this.req === a) this.lose('timeout'); }, this.requestTimeoutMs);
     this.send({ ...msg, req: a });
     return true;
   }
@@ -161,8 +180,20 @@ export class Net {
   /** Is `m` (a room / error message) the answer to the request in flight? */
   claims(m) { return this.req !== 0 && m?.req === this.req; }
 
-  /** The request was answered with a room: the attempt is over (the page is in a room now). */
-  settle() { this.attempt = 0; this.req = 0; }
+  /** The attempt is over: answered (room or error) or abandoned. Another Create / Join may start. */
+  settle() {
+    if (this.reqTimer !== null) this.clearTimer(this.reqTimer);
+    this.reqTimer = null;
+    this.attempt = 0;
+    this.req = 0;
+  }
+
+  /** The room request's outcome is unknown (no answer, or the socket closed first): drop the socket and say so. */
+  lose(reason) {
+    this.settle();
+    this.close();
+    for (const fn of this.handlers.get('requestLost') || []) { try { fn({ reason }); } catch (e) { console.error(e); } }
+  }
 
   connect() {
     if (this.connected && this.id) return Promise.resolve();
@@ -221,6 +252,8 @@ export class Net {
         clearInterval(ws.keepalive);
         fail(); // close before hello: reject (no-op once resolved)
         if (!live()) return;
+        // closed while a room request was waiting: no answer will come (the server dropped any membership)
+        if (this.req) { this.lose('closed'); return; }
         this.ws = null;
         this.id = null;
         for (const fn of this.handlers.get('close') || []) { try { fn(); } catch (e) { console.error(e); } }

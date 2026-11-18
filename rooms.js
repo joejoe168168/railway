@@ -62,6 +62,10 @@
 // was and the host gets error { code: 'level' }. Nothing is ever played on an unverified level. Every
 // round gets a roundId that is never reused (not even when the match restarts from round 1).
 //
+// Clock: every server time (startAt, eligibleAt, `now` stamps, finish times) is read from one monotonic
+// authority clock anchored to the wall clock once at startup (authorityClock), so a server clock step
+// never moves a deadline. Clients only ever compare server times with server times (net.js ServerClock).
+//
 // Win checks (server-authoritative): each round has a server `startAt` (epoch ms, after the shared
 // countdown). A `run` is only accepted while playing, after startAt, for the current roundId; the server
 // simulates the choices on its level. `arrived` only counts for the attempt the server accepted last, if
@@ -145,15 +149,35 @@ export function verifiedLevel(level) {
 }
 
 /**
+ * The room authority clock: epoch ms read once from the wall clock (`wall`, Date.now) and from then on
+ * advanced only by a monotonic clock (`mono`, performance.now), so an NTP step or a manual clock change on
+ * the server can neither shorten nor stretch a countdown, a drive or a finish time. It never runs
+ * backwards, even if the monotonic source misbehaves. Every timestamp sent to clients (hello / pong / room
+ * / round `now`, startAt, eligibleAt) comes from this one clock.
+ */
+export function authorityClock({ wall = Date.now, mono = () => performance.now() } = {}) {
+  const wall0 = wall();
+  const mono0 = mono();
+  let last = mono0;
+  return () => {
+    const m = mono();
+    if (m > last) last = m;
+    return wall0 + (last - mono0);
+  };
+}
+
+/**
  * opts (all optional, mainly for tests):
- *   now()            clock in epoch ms (Date.now)
+ *   now()            authority clock in epoch ms; default authorityClock({ wall, mono }) (monotonic). A test
+ *                    that passes `now` owns the clock outright.
+ *   wall(), mono()   the default clock's sources (Date.now, performance.now): tests step the wall clock
  *   random()         0..1 (Math.random)
  *   countdownMs      time from `round` to startAt (COUNTDOWN_MS)
  *   generateLevel()  level builder (level.js generateLevel); tests inject failures
  *   instance         prefix of every roundId (default: random per process, so ids differ across restarts)
  */
 export function createRooms(opts = {}) {
-  const now = opts.now || Date.now;
+  const now = opts.now || authorityClock({ wall: opts.wall, mono: opts.mono });
   const random = opts.random || Math.random;
   const countdownMs = opts.countdownMs ?? COUNTDOWN_MS;
   const generateLevel = opts.generateLevel || realGenerateLevel;

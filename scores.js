@@ -39,6 +39,57 @@ export function badFields(body) {
 // sort: more puzzles (Rush), more stars, then faster
 const better = (a, b) => (b.solved || 0) - (a.solved || 0) || (b.stars || 0) - (a.stars || 0) || a.time - b.time;
 
+// ---------------- POST bodies (shared by server.js and worker.js) ----------------
+/** Largest POST /api/score body, in bytes (a real score is ~100 bytes). Both adapters enforce it while reading. */
+export const MAX_BODY_BYTES = 4096;
+/** The answer to a body over MAX_BODY_BYTES, on both adapters. */
+export const TOO_LARGE = [413, { error: 'body too large' }];
+
+/**
+ * Collects a request body's bytes, at most `limit` of them, and decodes UTF-8 once at the end (a character
+ * split across chunks stays whole). add(chunk) → false once the body is over the limit (stop reading; the
+ * answer is TOO_LARGE). json() → the parsed body, or null when it is not valid UTF-8 JSON (a 400 later).
+ */
+export function bodyReader(limit = MAX_BODY_BYTES) {
+  let parts = [], size = 0, over = false;
+  return {
+    get over() { return over; },
+    /** A declared Content-Length over the limit is refused before any byte is read. */
+    declare(length) { if (Number(length) > limit) { over = true; parts = []; } return !over; },
+    add(chunk) {
+      if (over) return false;
+      const bytes = typeof chunk === 'string' ? new TextEncoder().encode(chunk) : chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk);
+      size += bytes.byteLength;
+      if (size > limit) { over = true; parts = []; return false; }
+      parts.push(bytes);
+      return true;
+    },
+    json() {
+      if (over) return null;
+      const all = new Uint8Array(size);
+      let at = 0;
+      for (const p of parts) { all.set(p, at); at += p.byteLength; }
+      try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(all)); } catch { return null; }
+    },
+  };
+}
+
+/**
+ * Batches a submit's writes. With store.putAll (the Durable Object: one atomic multi-key put) they land
+ * together or not at all; otherwise they are written in order (level board, player record, game board).
+ */
+function batch(store) {
+  const writes = new Map();
+  return {
+    put: (k, v) => { writes.set(k, v); },
+    async commit() {
+      if (!writes.size) return;
+      if (store.putAll) { await store.putAll(Object.fromEntries(writes)); return; }
+      for (const [k, v] of writes) await store.put(k, v);
+    },
+  };
+}
+
 export function createScores(store) {
   const load = async (board) => (await store.get('b:' + board)) || [];
 
@@ -67,32 +118,45 @@ export function createScores(store) {
     const list = await load(board);
     const old = list.find((e) => e.player === player);
     const entry = rush ? { player, name, time, solved } : { player, name, time, stars };
+    const w = batch(store);
+    let best = entry; // this player's best on the board once this submit is stored
     if (!old || better(entry, old) < 0) {
       const next = list.filter((e) => e.player !== player);
       next.push(entry);
       next.sort(better);
-      await store.put('b:' + board, next.slice(0, KEEP));
-      if (board.startsWith('L')) await updateGame(player, name, Number(board.slice(1)), entry);
-    } else if (old.name !== name) {
-      old.name = name;
-      await store.put('b:' + board, list);
+      w.put('b:' + board, next.slice(0, KEEP));
+    } else {
+      best = old;
+      if (old.name !== name) {
+        old.name = name;
+        w.put('b:' + board, list);
+      }
     }
+    // Every Adventure submit reconciles the player's record and the whole-game board from the best level
+    // score, not only an improving one: if an earlier submit stored its level entry and then failed before
+    // the aggregates (a 500), resending the same score repairs them instead of finding "nothing new".
+    if (board.startsWith('L')) await reconcileGame(w, player, name, Number(board.slice(1)), best);
+    await w.commit();
     return top(board, player);
   }
 
-  // Whole-game board: each player's best stars and time on every level, added up.
-  async function updateGame(player, name, level, entry) {
+  // Whole-game board: each player's best stars and time on every level, added up. Writes only what changed.
+  async function reconcileGame(w, player, name, level, best) {
     const key = 'p:' + player;
     const mine = (await store.get(key)) || {};
     const prev = mine[level];
-    if (!prev || better(entry, prev) < 0) mine[level] = { time: entry.time, stars: entry.stars };
-    await store.put(key, mine);
+    if (!prev || better(best, prev) < 0) {
+      mine[level] = { time: best.time, stars: best.stars };
+      w.put(key, mine);
+    }
     const vals = Object.values(mine);
     const sum = { player, name, stars: vals.reduce((a, v) => a + v.stars, 0), time: Math.round(vals.reduce((a, v) => a + v.time, 0) * 10) / 10, levels: vals.length };
-    const list = (await load('game')).filter((e) => e.player !== player);
-    list.push(sum);
-    list.sort(better);
-    await store.put('b:game', list.slice(0, KEEP));
+    const list = await load('game');
+    const next = list.filter((e) => e.player !== player);
+    next.push(sum);
+    next.sort(better);
+    const kept = next.slice(0, KEEP);
+    if (JSON.stringify(kept) !== JSON.stringify(list)) w.put('b:game', kept);
   }
 
   /** Handle GET /api/top?board=..&player=.. and POST /api/score. Returns [status, json]; errors are 4xx. */

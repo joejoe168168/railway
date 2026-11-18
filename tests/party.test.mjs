@@ -1439,21 +1439,24 @@ test('online attempts: request ids are echoed; cancelling Create/Join drops late
     s2.msg({ t: 'room', code: 'ABCD', req: att });
     assert.equal(rooms.length, 0, 'the answer to a cancelled attempt is dropped');
     assert.equal(net.request(att, { t: 'join' }), false, 'a cancelled attempt cannot send');
-    // 3) two requests on one socket: only the current one's answer is claimed
+    // 3) one room request at a time: while the first is in flight a second Create / Join is refused (the
+    // server could act on both, and the page would no longer know which room its socket is in)
     const a1 = net.startAttempt();
     const p3 = net.connect();
     const s3 = sockets.at(-1);
     s3.open();
     s3.msg({ t: 'hello', id: '11', v: CLIENT_PROTOCOL, minV: CLIENT_PROTOCOL, now: 1 });
     await p3;
-    net.request(a1, { t: 'join', code: 'AAAA' });
-    const a2 = net.startAttempt();
-    net.request(a2, { t: 'join', code: 'BBBB' });
-    s3.msg({ t: 'room', code: 'AAAA', req: a1 });
+    assert.equal(net.request(a1, { t: 'join', code: 'AAAA' }), true);
+    assert.equal(net.busy, true);
+    assert.equal(net.startAttempt(), 0, 'no second attempt while the first is in flight');
+    assert.equal(net.request(a1, { t: 'join', code: 'BBBB' }), false, 'no second request for the same attempt');
+    assert.deepEqual(s3.sent.filter((m) => m.t === 'join').map((m) => m.code), ['AAAA']);
     s3.msg({ t: 'room', code: 'XXXX' });
-    assert.equal(rooms.length, 0);
-    s3.msg({ t: 'room', code: 'BBBB', req: a2 });
-    assert.deepEqual(rooms.map((m) => m.code), ['BBBB']);
+    assert.equal(rooms.length, 0, 'an unrelated snapshot is not the answer');
+    s3.msg({ t: 'room', code: 'AAAA', req: a1 });
+    assert.deepEqual(rooms.map((m) => m.code), ['AAAA']);
+    assert.equal(net.busy, false);
     assert.equal(net.cancelAttempt(), false, 'nothing in flight once in a room');
     net.close();
     await new Promise((r) => setTimeout(r, 5));
@@ -1465,8 +1468,9 @@ test('online attempts: request ids are echoed; cancelling Create/Join drops late
   const main = readFileSync(new URL('../public/js/main.js', import.meta.url), 'utf8');
   assert.match(main, /if \(name !== 'online' && name !== 'lobby'\) cancelOnlineAttempt\(\);/);
   assert.match(main, /net\.on\('room', \(m\) => \{\n(.*\n){2}\s+if \(!online\) \{\n\s+if \(!net\.claims\(m\)\) return;/);
-  assert.match(main, /net\.request\(r\.attempt, \{ t: 'create', v: CLIENT_PROTOCOL/);
-  assert.match(main, /net\.request\(r\.attempt, \{ t: 'join', v: CLIENT_PROTOCOL/);
+  assert.match(main, /roomRequest\(r, \{ t: 'create', v: CLIENT_PROTOCOL/);
+  assert.match(main, /roomRequest\(r, \{ t: 'join', v: CLIENT_PROTOCOL/);
+  assert.match(main, /if \(net\.request\(r\.attempt, msg\)\) return;/);
 });
 
 // ---------------------------------------------------------------- scores

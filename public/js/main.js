@@ -9,7 +9,7 @@ import { Voice, VOICE_LANGS } from './voice.js';
 import { OfflineVoice, prepareOfflineModel, preloadOfflineModel, connectionIsCheap, onModelProgress, getModelProgress, modelSaved } from './voice-offline.js';
 import { Net, CLIENT_PROTOCOL, runCountdown } from './net.js';
 import { RaceLink } from './racelink.js';
-import { rankRows, resultRows, champions, progressStatus } from './standings.js';
+import { rankRows, resultRows, champions, progressStatus, resultToApply } from './standings.js';
 import { makeTrain, patternTexture, trackGeoms, M } from './models.js';
 import { PAINTS, PATTERN_SHOP, ENGINES, hasEngine, ADDONS, CHECKIN_REWARDS, REPAIR_PRICE, upgradeSave, maxCondition, turboSpeed, skinOf, hasPattern, parTimes, starsFor, checkIn, checkInDue, dailyChallenge, totalStars, today,
   GADGETS, GADGET_PACK, todaysTrip, skillUpdate, TRIP_BONUS, MISSION_COINS, MISSION_BONUS, todaysMissions, missionEvent, swapMission, STICKERS, STICKER_GROUPS, STICKER_COINS, stickerEvent,
@@ -773,6 +773,9 @@ function launch(p) {
   const single = g.mode === 'single';
   p.board.run(p.choices, {
     speed: single ? turboSpeed(save) : 1, // add-ons only in single player
+    // online: the drive (and so the finish sent to the server) follows real time since this launch, not
+    // the frame rate; the server allows the same drive time whatever the device
+    clock: g.mode === 'online' ? () => performance.now() : undefined,
     onChuff: () => sfx.chuff(),
     onCrash: (reason) => {
       if (game !== g) return;
@@ -1264,6 +1267,8 @@ function versionPrompt(kind) {
 // Create / Join is one online attempt (net.startAttempt): connect, send the room request tagged with the
 // attempt id, wait for the room that echoes it. Leaving the Online screen first cancels the attempt
 // (cancelOnlineAttempt, called from show()): its socket closes and nothing late from it is accepted.
+// Both buttons stay disabled for the whole attempt, until its own answer (room or error), its timeout
+// (net.js `requestLost`: the socket is closed, so the server drops any room it joined) or a cancel.
 let connecting = false;
 function setConnecting(on) {
   connecting = on;
@@ -1276,11 +1281,12 @@ function cancelOnlineAttempt() {
   $('#online-status').textContent = '';
 }
 async function onlineConnect() {
-  if (connecting) return null; // Create/Join already in progress: one room request at a time
+  if (connecting || net.busy) return null; // Create/Join already in progress: one room request at a time
   const name = ($('#online-name').value.trim() || 'Engineer').slice(0, 16);
   save.name = name;
   persist();
   const attempt = net.startAttempt();
+  if (!attempt) return null;
   $('#online-status').textContent = 'Connecting…';
   setConnecting(true);
   try {
@@ -1297,21 +1303,37 @@ async function onlineConnect() {
     net.settle();
     return null;
   } finally {
-    if (net.isCurrent(attempt) || !net.attempt) setConnecting(false);
+    // connected: the buttons stay locked while the room request is in flight (see roomRequest)
+    if (!net.isCurrent(attempt)) setConnecting(net.busy);
   }
 }
+/** Send the Create / Join for a connected attempt. If it cannot go out, the attempt ends here. */
+function roomRequest(r, msg) {
+  if (!r) return;
+  if (net.request(r.attempt, msg)) return; // locked until its answer, timeout or cancel
+  if (!net.isCurrent(r.attempt)) return; // cancelled meanwhile
+  net.settle();
+  setConnecting(false);
+  $('#online-status').textContent = '⚠️ Could not reach the game server. Try again.';
+}
+net.on('requestLost', ({ reason }) => {
+  if (online) return;
+  setConnecting(false);
+  $('#online-status').textContent = reason === 'timeout' ? '⚠️ The game server did not answer. Try again.' : '⚠️ Lost the connection to the game server. Try again.';
+});
 
 $('#online-create').addEventListener('click', async () => {
   sfx.click();
   const r = await onlineConnect();
-  if (r) net.request(r.attempt, { t: 'create', v: CLIENT_PROTOCOL, name: r.name, avatar: avatarOf(save) });
+  roomRequest(r, { t: 'create', v: CLIENT_PROTOCOL, name: r?.name, avatar: avatarOf(save) });
 });
 $('#online-join').addEventListener('click', async () => {
   sfx.click();
+  if (connecting || net.busy) return;
   const code = $('#online-code').value.trim().toUpperCase();
   if (!/^[A-Z]{4}$/.test(code)) { $('#online-status').textContent = 'Type the 4-letter room code.'; return; }
   const r = await onlineConnect();
-  if (r) net.request(r.attempt, { t: 'join', v: CLIENT_PROTOCOL, code, name: r.name, avatar: avatarOf(save) });
+  roomRequest(r, { t: 'join', v: CLIENT_PROTOCOL, code, name: r?.name, avatar: avatarOf(save) });
 });
 $('#online-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#online-join').click(); });
 $('#lobby-leave').addEventListener('click', () => leaveOnline());
@@ -1384,9 +1406,12 @@ net.on('room', (m) => {
     }
     renderLobby();
   } else if (results) {
-    // joined between rounds (no board yet), or the results are already up: (re)draw them from this snapshot
     if (!game) hideScreens();
-    if (!game || game.mode !== 'online' || online.resultsKey !== null) renderResults();
+    // a result this page has not applied yet (its roundOver was missed): settle the board and show it, the
+    // same path as roundOver; else, joined between rounds or results already up: redraw from this snapshot
+    const fresh = resultToApply(online, m, 'room');
+    if (fresh) applyResult(fresh, true);
+    else if (!game || game.mode !== 'online' || online.resultsKey !== null) renderResults();
   }
   renderLiveBoard();
 });
@@ -1445,11 +1470,22 @@ net.on('round', (m) => {
 });
 net.on('roundOver', (m) => {
   if (!online) return;
-  // the same result again (the answer to a retried finish) changes nothing
-  if (online.last && online.last.roundId === m.roundId) return;
+  // the same result again (the answer to a retried finish, or one a snapshot already applied) changes nothing
+  const fresh = resultToApply(online, m, 'roundOver');
+  if (fresh) applyResult(fresh, false);
+});
+/**
+ * Apply a round result, once per round (resultToApply decides): from the roundOver broadcast, or from a
+ * room snapshot's `last` when the broadcast was missed (snapshot: true; the snapshot already set the live
+ * roster, state and standings, which are newer than the result's).
+ */
+function applyResult(m, snapshot) {
   race.onRoundOver(m);
-  Object.assign(online, { players: m.players, state: m.final ? 'over' : 'roundOver', last: m, resultsKey: null, opp: {} });
-  if (Array.isArray(m.standings)) online.standings = m.standings;
+  if (!snapshot) {
+    Object.assign(online, { players: m.players, state: m.final ? 'over' : 'roundOver' });
+    if (Array.isArray(m.standings)) online.standings = m.standings;
+  }
+  Object.assign(online, { last: m, resultsKey: null, opp: {} });
   const youWon = m.winnerId === net.id;
   if (game?.mode === 'online' && game.roundId === m.roundId) {
     game.roundOver = true;
@@ -1469,8 +1505,9 @@ net.on('roundOver', (m) => {
   renderLiveBoard();
   // a short pause so the winning train is seen arriving, then the standings
   const roundId = m.roundId;
-  setTimeout(() => { if (online?.last?.roundId === roundId) renderResults(); }, game?.mode === 'online' ? (youWon ? 1600 : 1100) : 0);
-});
+  if (game?.mode !== 'online') { renderResults(); return; }
+  setTimeout(() => { if (online?.last?.roundId === roundId) renderResults(); }, youWon ? 1600 : 1100);
+}
 // The server did not accept a run or a finish (rooms.js `rejected`). RaceLink matches it to the attempt it
 // belongs to, retries where waiting fixes it (too-early, too-fast, a dropped launch) and otherwise calls
 // raceFailed() below.

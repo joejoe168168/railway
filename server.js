@@ -6,7 +6,7 @@ import { extname, join, normalize, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { createRooms, MAX_FRAME_BYTES } from './rooms.js';
-import { createScores } from './scores.js';
+import { createScores, bodyReader, TOO_LARGE } from './scores.js';
 
 const PORT = Number(process.env.PORT) || 3000;
 const ROOT = dirname(fileURLToPath(import.meta.url));
@@ -28,19 +28,35 @@ const scores = createScores({
     saveTimer = setTimeout(() => mkdir(dirname(SCORES_FILE), { recursive: true }).then(() => writeFile(SCORES_FILE, JSON.stringify(scoreData))).catch(() => {}), 500);
   },
 });
-/** /api/*: always a JSON answer. Malformed bodies and fields are 400 (scores.js); anything unexpected is 500. */
+/**
+ * A POST body, read with the shared byte limit (scores.js bodyReader, the same rules as worker.js): raw
+ * bytes are collected and decoded once, and reading stops as soon as the body is over MAX_BODY_BYTES.
+ */
+function readBody(req) {
+  const body = bodyReader();
+  if (!body.declare(req.headers['content-length'])) { req.resume(); return Promise.resolve(body); }
+  return new Promise((resolve, reject) => {
+    // past the limit the rest is drained unread (add() refuses it), and the answer goes out at once
+    req.on('data', (chunk) => { if (!body.add(chunk)) resolve(body); });
+    req.on('end', () => resolve(body));
+    req.on('error', reject);
+  });
+}
+
+/** /api/*: always a JSON answer. Malformed bodies and fields are 400 (scores.js); oversized bodies 413; anything unexpected is 500. */
 async function api(req, res, url) {
-  let status = 500, json = { error: 'server error' };
+  let status = 500, json = { error: 'server error' }, close = false;
   try {
-    let body = null;
+    let body = null, over = false;
     if (req.method === 'POST') {
-      let raw = '';
-      for await (const chunk of req) { raw += chunk; if (raw.length > 4000) break; }
-      try { body = JSON.parse(raw); } catch { /* bad json → 400 below */ }
+      const read = await readBody(req);
+      over = read.over;
+      body = read.json(); // null (not JSON, or not UTF-8) → 400 below
     }
-    [status, json] = await scores.handle(req.method, url.pathname, url.searchParams, body);
+    if (over) { [status, json] = TOO_LARGE; close = true; }
+    else [status, json] = await scores.handle(req.method, url.pathname, url.searchParams, body);
   } catch { /* keep the JSON 500 */ }
-  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...(close ? { Connection: 'close' } : {}) });
   res.end(JSON.stringify(json));
 }
 

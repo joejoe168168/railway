@@ -270,7 +270,8 @@ test('Worker adapter: binary, oversized and junk frames go through the same budg
 
     // Scores: malformed fields are a JSON 400 (they used to throw out of fetch)
     const store = new Map();
-    const scores = new Scores({ storage: { get: async (k) => store.get(k), put: async (k, v) => { store.set(k, v); } } }, {});
+    // Durable Object storage: put(key, value) or put({ key: value, ... }) (one atomic multi-key write)
+    const scores = new Scores({ storage: { get: async (k) => store.get(k), put: async (k, v) => { if (typeof k === 'object') for (const [kk, vv] of Object.entries(k)) store.set(kk, vv); else store.set(k, v); } } }, {});
     globalThis.Response = RealResponse;
     const post = (body) => scores.fetch(new Request('http://x/api/score', { method: 'POST', body }));
     for (const body of [
