@@ -8,11 +8,21 @@
 // ignored, and every timer belongs to the current attempt: a new launch or the end of the round
 // cancels it. When the server keeps quiet or refuses for good, onFail(what, reason) lets the page put
 // the player back to building instead of leaving them on a finished-looking board.
+//
+// A finish answered `too-fast` is not an unanswered send: the server is alive and says "wait". Those
+// answers have their own schedule (TOO_FAST_*): the retry waits at least the server's waitMs and at least
+// TOO_FAST_MIN_MS, doubling up to TOO_FAST_MAX_GAP_MS, and the attempt is given up as too-fast only once
+// the retries have waited TOO_FAST_EXPIRY_MS past the first answer's waitMs. The Worker room clock can hold
+// for a beat or more (rooms.js workerClock) and keep answering a small waitMs; a valid winning run must
+// outlast that. Each answer also restarts the MAX_SENDS budget for unanswered sends.
 
 export const ACK_MS = 1200; // no answer within this (doubling, capped at MAX_GAP_MS) → send again
 export const MAX_GAP_MS = 4000;
-export const MAX_SENDS = 5; // per attempt, for the launch and for the finish
+export const MAX_SENDS = 5; // per attempt, for the launch and for the finish (sends nobody answered)
 export const SLACK_MS = 30; // added to the server's wait so the retry lands just after the boundary
+export const TOO_FAST_MIN_MS = 100; // one Worker heartbeat (rooms.js HEARTBEAT_MS): a held clock moves at the next beat
+export const TOO_FAST_MAX_GAP_MS = 1000;
+export const TOO_FAST_EXPIRY_MS = 6000; // retrying too-fast answers this long past the first answer's waitMs
 
 export class RaceLink {
   /**
@@ -63,7 +73,7 @@ export class RaceLink {
   launch(choices) {
     if (!this.roundId) return 0;
     this.clear();
-    this.cur = { attempt: ++this.seq, choices: [...choices], acked: false, gaveUp: false, result: null, eligibleAt: null, arrived: false, runSends: 0, arriveSends: 0, failed: false };
+    this.cur = { attempt: ++this.seq, choices: [...choices], acked: false, gaveUp: false, result: null, eligibleAt: null, arrived: false, runSends: 0, arriveSends: 0, failed: false, fastTries: 0, fastWaited: 0, fastBudget: null };
     this.sendRun();
     return this.cur.attempt;
   }
@@ -158,11 +168,22 @@ export class RaceLink {
         if (c.arriveSends >= this.maxSends) { this.fail('arrived', m.reason); return 'fail'; }
         this.after(wait + SLACK_MS, () => this.sendArrived());
         return 'retry';
-      case 'too-fast':
+      case 'too-fast': {
         if (Number.isFinite(m.eligibleAt)) c.eligibleAt = m.eligibleAt;
-        if (c.arriveSends >= this.maxSends) { this.fail('arrived', m.reason); return 'fail'; }
-        this.after(wait + SLACK_MS, () => this.sendArrived());
+        // Answered: the send got through, so it does not count against the unanswered budget. Wait at least
+        // the server's waitMs and a backed-off minimum (a held Worker clock answers a small waitMs until its
+        // next beat), and give up only after TOO_FAST_EXPIRY_MS of retries past the first answer's wait.
+        c.arriveSends = 0;
+        if (c.fastBudget === null) c.fastBudget = wait + TOO_FAST_EXPIRY_MS;
+        const left = c.fastBudget - c.fastWaited;
+        if (left <= 0) { this.fail('arrived', m.reason); return 'fail'; }
+        const backoff = Math.min(TOO_FAST_MIN_MS * 2 ** c.fastTries, TOO_FAST_MAX_GAP_MS);
+        const delay = Math.min(Math.max(wait, backoff) + SLACK_MS, left);
+        c.fastTries += 1;
+        c.fastWaited += delay;
+        this.after(delay, () => this.sendArrived());
         return 'retry';
+      }
       case 'no-run':
         // the server never got this launch (dropped): send it again; its runAck sends the finish
         if (c.runSends >= this.maxSends) { this.fail('arrived', m.reason); return 'fail'; }

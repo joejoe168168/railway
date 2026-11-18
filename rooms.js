@@ -214,26 +214,36 @@ export const MAX_BEAT_MS = 2 * HEARTBEAT_MS;
  *   - a backward jump re-anchors the source: the clock holds (never runs backwards), and readings after it
  *     keep advancing with real time at once (it does not wait an hour for the source to catch up). But the
  *     beat ending an interval in which the source was seen to step back adds nothing past the latest
- *     reading: the source time after it may be the step being undone. So a launch read right after a step
- *     back gets no drive from a recovery before the next beat (before this rule a launch read 1 ms before a
- *     delayed beat on such a source got up to MAX_BEAT_MS of drive in that 1 ms). The cost is a hold: on
- *     time beats, at most one heartbeat per backward step, then real pace again.
+ *     reading: the source time after it may be the step being undone. This suppression applies only when
+ *     the recovery is first sampled by the beat closing the same interval as the observed backward step. A
+ *     reading that samples the recovery first (a ping or any message after the source recovers and before
+ *     that beat) cannot tell it from real time and can credit up to one heartbeat (HEARTBEAT_MS past the
+ *     clock at the last beat): the documented per-interval bound below, not more. So a launch read right
+ *     after a step back gets no drive from a recovery first seen by the next beat (before this rule a launch
+ *     read 1 ms before a delayed beat on such a source got up to MAX_BEAT_MS of drive in that 1 ms), and at
+ *     most HEARTBEAT_MS of drive if a reading in between saw the recovery. The cost is a hold: on time
+ *     beats, at most one heartbeat per backward step, then real pace again.
  * Guarantee (beats at least HEARTBEAT_MS apart, the source keeping real pace apart from steps): between any
  * two moments (readings or beats) the clock advances by at most the real time between them plus
- * HEARTBEAT_MS for each beat interval in which the source stepped forward at or after the first moment. A
+ * HEARTBEAT_MS for each beat interval in which the source stepped forward after the first moment. A
  * source recovering from a backward step counts as stepping forward (nothing tells the two apart) unless
- * the step back was seen and the recovery comes after the latest reading of that interval; backward steps
- * on their own never gain. So a deadline issued at any reading comes no earlier than its real duration, or
- * at most HEARTBEAT_MS early per interval with a forward step during it; with no forward step the clock
- * never gains on real time, and a late beat cannot add to a jump's gain. (tests/leftover-r3.test.mjs checks
- * this over random sequences of readings, on-time and late beats and steps either way.) A quiet room (no
+ * the step back was seen (a reading in that interval found the source below its previous sample) and the
+ * recovery is first sampled by the beat closing that interval (no reading between the recovery and that
+ * beat; tests/leftover-r4.test.mjs pins the intervening-ping case); backward steps on their own never gain.
+ * So a deadline issued at any reading comes no earlier than its real duration, or at most HEARTBEAT_MS
+ * early per interval with a forward step during it; with no forward step the clock never gains on real
+ * time, and a late beat cannot add to a jump's gain. (tests/leftover-r3.test.mjs checks this over random
+ * sequences of readings, on-time and late beats, steps either way and labeled backward/recovery pairs, in
+ * event order.) A quiet room (no
  * messages) is not starved: the heartbeat keeps crediting real time, HEARTBEAT_MS per on-time beat, and
  * with an honest source and on-time beats every reading pattern keeps the clock on real time. Time that is
  * not credited (a beat more than HEARTBEAT_MS late; on a late beat, the lateness not covered after the
  * interval's first reading or withheld by a capped one; after a step back, the rest of that interval)
  * leaves the clock behind the source: that only makes later deadlines later. It does not move a deadline
  * already issued earlier, and clients always map server times through fresh ping samples (net.js
- * ServerClock); a finish refused as too fast is retried at the eligibleAt it is given.
+ * ServerClock); a finish refused as too fast is retried at the eligibleAt it is given, and while the clock
+ * holds (a capped reading before an overdue beat keeps answering the same small waitMs) the client keeps
+ * retrying on its own too-fast schedule, at least a heartbeat apart (public/js/racelink.js).
  * These bounds rest on heartbeat timers not firing early and on the source being honest apart from jumps;
  * Cloudflare documents no monotonic clock for Workers, and this does not assume one. resync() takes
  * everything the source says passed that beats did not credit (the idle time without a heartbeat, late
