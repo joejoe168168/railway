@@ -2006,7 +2006,8 @@ function viewAt(x, y) { return views.find((v) => v.player && x >= v.rect.x && x 
 function ndcIn(v, x, y) { return [((x - v.rect.x) / v.rect.w) * 2 - 1, -((y - v.rect.y) / v.rect.h) * 2 + 1]; }
 function cellAt(v, x, y) { return v.board.pick(...ndcIn(v, x, y)); }
 const gapAt = (c) => (c ? game.level.gaps.findIndex((g) => g.x === c.x && g.y === c.y) : -1);
-const canBuild = (p) => p && p.state === 'build' && !game.locked && !game.roundOver;
+// not while paused: a drag the canvas captured before the pause still sends its moves and lift behind the menu
+const canBuild = (p) => p && p.state === 'build' && !game.locked && !game.roundOver && !game.paused;
 
 /** Lay a piece on gap gi so the track leaves through side d. Returns true if something was placed. */
 function drawPiece(p, gi, d) {
