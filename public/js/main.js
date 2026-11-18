@@ -9,7 +9,7 @@ import { Voice, VOICE_LANGS } from './voice.js';
 import { OfflineVoice, prepareOfflineModel, preloadOfflineModel, connectionIsCheap, onModelProgress, getModelProgress, modelSaved } from './voice-offline.js';
 import { Net, CLIENT_PROTOCOL, runCountdown } from './net.js';
 import { RaceLink } from './racelink.js';
-import { rankRows, resultRows, champions, progressStatus, resultToApply, whileLive, resultsActions, failedAdvance } from './standings.js';
+import { rankRows, resultRows, champions, progressStatus, resultToApply, whileLive, resultsActions, failedAdvance, settleLocal } from './standings.js';
 import { makeTrain, patternTexture, trackGeoms, M } from './models.js';
 import { PAINTS, PATTERN_SHOP, ENGINES, hasEngine, ADDONS, CHECKIN_REWARDS, REPAIR_PRICE, upgradeSave, maxCondition, turboSpeed, skinOf, hasPattern, parTimes, starsFor, checkIn, checkInDue, dailyChallenge, totalStars, today,
   GADGETS, GADGET_PACK, todaysTrip, skillUpdate, TRIP_BONUS, MISSION_COINS, MISSION_BONUS, todaysMissions, missionEvent, swapMission, STICKERS, STICKER_GROUPS, STICKER_COINS, stickerEvent,
@@ -506,7 +506,7 @@ function flashButton(p, a) {
 function endGame() {
   race.end(); // no launch / finish retries outlive the board they belong to
   if (game) {
-    for (const p of game.players) { clearTimeout(p.autoTimer); clearInterval(p.peekTimer); }
+    for (const p of game.players) { clearTimeout(p.autoTimer); clearInterval(p.peekTimer); p.board?.settleRuns(); }
     clearTimeout(game.countdownTimer);
   }
   game = null;
@@ -778,7 +778,9 @@ function launch(p) {
   p.board.run(p.choices, {
     speed: single ? turboSpeed(save) : 1, // add-ons only in single player
     // online: the drive (and so the finish sent to the server) follows real time since this launch, not
-    // the frame rate; the server allows the same drive time whatever the device
+    // the frame rate; the server allows the same drive time whatever the device. The finish itself is on a
+    // per-attempt timer (world.js armFinish), so a hidden or stalled tab still sends it on time; a new launch
+    // or the settled round cancels it.
     clock: g.mode === 'online' ? () => performance.now() : undefined,
     ...whileLive(live, launchHandlers(p, g, single)),
   });
@@ -953,7 +955,9 @@ function arrived(p) {
     if (game.roundOver) return;
     game.roundOver = true;
     p.score++;
-    for (const q of game.players) { clearTimeout(q.autoTimer); if (q !== p && q.state === 'build') q.state = 'done'; renderPanel(q); }
+    // every other player is 'done' now: building, still driving, or holding a crash pose (like online)
+    settleLocal(game.players, p);
+    for (const q of game.players) { clearTimeout(q.autoTimer); renderPanel(q); }
     sfx.roundWin();
     noteEvent('race');
     setTimeout(() => localRoundOver(p), 1600);
@@ -1525,6 +1529,7 @@ function applyResult(m, snapshot) {
   if (game?.mode === 'online' && game.roundId === m.roundId) {
     game.roundOver = true;
     const me = game.players[0];
+    me.board.settleRuns(); // the round is decided: no pending finish timer of this board may still fire
     const mine = m.players.find((p) => p.id === net.id);
     if (mine) me.score = mine.score;
     // only now, with the server's decision, does a finish become a win (or not)

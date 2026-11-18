@@ -50,6 +50,16 @@ export function whileLive(live, handlers) {
   return out;
 }
 
+/**
+ * A local race round settled by `winner` (main.js arrived): every other player is 'done', whatever they
+ * were doing: building, a train still driving ('running'), or a crash pose ('crashed'). Their late
+ * callbacks are dropped by whileLive, so nothing would ever move a panel off "Choo choo!" / "Oops!".
+ * The same rule as the online result (applyResult: everyone not 'won' is 'done').
+ */
+export function settleLocal(players, winner) {
+  for (const q of players) if (q !== winner) q.state = 'done';
+}
+
 /** Results between rounds: the host's Next starts by itself after this long (unless the last Next failed). */
 export const NEXT_AUTO_MS = 7000;
 

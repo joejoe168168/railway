@@ -63,9 +63,12 @@
 // was and the host gets error { code: 'level' }. Nothing is ever played on an unverified level. Every
 // round gets a roundId that is never reused (not even when the match restarts from round 1).
 //
-// Clock: every server time (startAt, eligibleAt, `now` stamps, finish times) is read from one monotonic
-// authority clock anchored to the wall clock once at startup (authorityClock), so a server clock step
-// never moves a deadline. Clients only ever compare server times with server times (net.js ServerClock).
+// Clock: every server time (startAt, eligibleAt, `now` stamps, finish times) is read from one authority
+// clock that never runs backwards. On Node it is anchored to the wall clock once at startup and advanced by
+// Node's monotonic clock (authorityClock), so a server clock step never moves a deadline. On Workers, where
+// Date.now and performance.now are the same last-I/O time, the Lobby uses workerClock: a heartbeat bounds
+// how far any reading may move it, so a wall-clock jump gains at most HEARTBEAT_MS. Clients only ever
+// compare server times with server times (net.js ServerClock).
 //
 // Win checks (server-authoritative): each round has a server `startAt` (epoch ms, after the shared
 // countdown). A `run` is only accepted while playing, after startAt, for the current roundId; the server
@@ -97,7 +100,7 @@ export const MAX_RELAYED_RUNS = 20; // per player per round
 export const MAX_ATTEMPT = 1_000_000; // launches per round per player (attempt ids are 1..MAX_ATTEMPT)
 export const RATE = { perSec: 15, burst: 40 }; // token bucket for every frame: sustained per second, burst
 export const PROGRESS_RESERVE = 12; // tokens cosmetic progress may not use (kept for run / arrived / ...)
-const MAX_DROPS = 200; // a client that keeps flooding after this many dropped messages is disconnected
+export const MAX_DROPS = 200; // a client that keeps flooding after this many dropped messages is disconnected
 const TYPES = new Set(['create', 'join', 'profile', 'settings', 'start', 'next', 'lobby', 'progress', 'run', 'arrived', 'leave', 'ping']);
 /** What a client may say about itself in `progress`. Terminal statuses (won/done) are the server's. */
 export const PROGRESS_STATUS = new Set(['build', 'running', 'crashed']);
@@ -162,11 +165,16 @@ export function verifiedLevel(level) {
 }
 
 /**
- * The room authority clock: epoch ms read once from the wall clock (`wall`, Date.now) and from then on
- * advanced only by a monotonic clock (`mono`, performance.now), so an NTP step or a manual clock change on
- * the server can neither shorten nor stretch a countdown, a drive or a finish time. It never runs
- * backwards, even if the monotonic source misbehaves. Every timestamp sent to clients (hello / pong / room
- * / round `now`, startAt, eligibleAt) comes from this one clock.
+ * The room authority clock on Node (server.js): epoch ms read once from the wall clock (`wall`, Date.now)
+ * and from then on advanced only by Node's monotonic clock (`mono`, performance.now, which on Node does not
+ * follow wall-clock steps), so an NTP step or a manual clock change on the server can neither shorten nor
+ * stretch a countdown, a drive or a finish time. It never runs backwards, even if the monotonic source
+ * misbehaves. Every timestamp sent to clients (hello / pong / room / round `now`, startAt, eligibleAt) comes
+ * from this one clock.
+ *
+ * Not for Cloudflare Workers: there performance.now() is not an independent monotonic source. Cloudflare
+ * documents that Date.now() and performance.now() both expose the time of the last I/O, so a wall-clock
+ * jump would move both together. worker.js uses workerClock() below instead.
  */
 export function authorityClock({ wall = Date.now, mono = () => performance.now() } = {}) {
   const wall0 = wall();
@@ -179,10 +187,72 @@ export function authorityClock({ wall = Date.now, mono = () => performance.now()
   };
 }
 
+// workerClock heartbeat: the Lobby calls beat() every HEARTBEAT_MS while any socket is connected.
+export const HEARTBEAT_MS = 100;
+// Most a heartbeat may credit (a beat that fires late, by up to HEARTBEAT_MS, is still counted in full).
+export const MAX_BEAT_MS = 2 * HEARTBEAT_MS;
+
+/**
+ * The room authority clock for the Cloudflare Worker (worker.js Lobby). On Workers the only time source is
+ * the last-I/O timestamp that Date.now() and performance.now() share (`source`), and nothing documents it as
+ * monotonic or independent of wall-clock adjustments. So this clock does not trust a single reading of it
+ * for more time than could really have passed. Evidence of elapsed time is the heartbeat: the Lobby calls
+ * beat() from a timer every HEARTBEAT_MS while someone is connected, and a timer fires no earlier than its
+ * delay. Rules:
+ *   - between beats a reading may advance the clock by at most HEARTBEAT_MS past its value at the last beat
+ *     (the source supplies the sub-beat resolution);
+ *   - a beat credits what the source says passed since the previous beat, at most MAX_BEAT_MS;
+ *   - a backward jump re-anchors the source: the clock holds (never runs backwards), then keeps advancing
+ *     with real time at once (it does not wait an hour for the source to catch up).
+ * So a forward jump of any size gains the room at most HEARTBEAT_MS, once: after the next beat the clock
+ * follows the source's normal pace again. A quiet room (no messages) is not starved: the heartbeat keeps
+ * crediting real time. A beat delayed by more than HEARTBEAT_MS loses the excess: the clock only ever lags
+ * (deadlines get a little later, never earlier), and clients always map server times through fresh ping
+ * samples (net.js ServerClock). resync() takes everything the source says passed that beats did not credit
+ * (the idle time without a heartbeat, late beats, jumps); the Lobby calls it only while no socket (so no
+ * room, no deadline) exists, when the first one connects.
+ */
+export function workerClock({ source = () => Date.now() } = {}) {
+  let srcLast = source();
+  let srcAtBeat = srcLast; // source reading at the last beat (moved with srcLast on a backward jump)
+  let base = srcLast; // clock value at the last beat
+  let value = srcLast; // last value returned (the clock never runs backwards)
+  let uncredited = 0; // source time beats did not credit (late beats, forward jumps): only resync() takes it
+  /** Read the source; a backward jump re-anchors it. Returns the source time elapsed since the last beat. */
+  const since = () => {
+    const s = source();
+    if (Number.isFinite(s)) {
+      if (s < srcLast) srcAtBeat -= srcLast - s;
+      srcLast = s;
+    }
+    return Math.max(0, srcLast - srcAtBeat);
+  };
+  const now = () => {
+    value = Math.max(value, base + Math.min(since(), HEARTBEAT_MS));
+    return value;
+  };
+  const rebase = (credit) => {
+    base = value = Math.max(value, base + credit);
+    srcAtBeat = srcLast;
+    return value;
+  };
+  now.beat = () => {
+    const s = since();
+    uncredited += Math.max(0, s - MAX_BEAT_MS);
+    return rebase(Math.min(s, MAX_BEAT_MS));
+  };
+  now.resync = () => {
+    const s = since() + uncredited;
+    uncredited = 0;
+    return rebase(s);
+  };
+  return now;
+}
+
 /**
  * opts (all optional, mainly for tests):
- *   now()            authority clock in epoch ms; default authorityClock({ wall, mono }) (monotonic). A test
- *                    that passes `now` owns the clock outright.
+ *   now()            authority clock in epoch ms; default authorityClock({ wall, mono }) (Node). worker.js
+ *                    passes workerClock(). A test that passes `now` owns the clock outright.
  *   wall(), mono()   the default clock's sources (Date.now, performance.now): tests step the wall clock
  *   random()         0..1 (Math.random)
  *   countdownMs      time from `round` to startAt (COUNTDOWN_MS)
@@ -363,6 +433,16 @@ export function createRooms(opts = {}) {
     if (client.drops > MAX_DROPS) shut(client, 1008, 'too many messages');
     return false;
   }
+  /**
+   * Charge a frame whose close code is already decided (1009 too big, 1003 binary): a token is spent or a
+   * drop counted, like any frame, but the bucket never closes the socket itself here, so its 1008 cannot
+   * replace the protocol close that follows (Node's ws closes those with 1009 before any bucket).
+   */
+  function charge(client) {
+    refill(client);
+    if (client.tokens >= 1) client.tokens -= 1;
+    else client.drops += 1;
+  }
 
   const reject = (client, what, reason, m, extra) => send(client, {
     t: 'rejected', what, reason,
@@ -389,7 +469,9 @@ export function createRooms(opts = {}) {
    * first, so junk floods end in the same 1008 disconnect as message floods. Close-code precedence, the
    * same on both hosts: size first, then type. Over MAX_FRAME_BYTES → 1009 whether text or binary (Node's
    * ws closes at maxPayload with 1009 before it looks at the opcode, so the Worker must check size first
-   * too); a binary frame within the limit → 1003. Then text over MAX_MESSAGE_CHARS → "Message too large.".
+   * too); a binary frame within the limit → 1003. Those two are charged with charge(), which never closes,
+   * so even a sender at the drop threshold gets 1009 / 1003, not the bucket's 1008 (on Node ws never hands
+   * an oversized frame to the bucket at all). Then text over MAX_MESSAGE_CHARS → "Message too large.".
    * A socket with no token left is dropped before its JSON is parsed (a depleted flooder costs no parse);
    * the PROGRESS_RESERVE is applied only once the message is classified.
    */
@@ -398,9 +480,9 @@ export function createRooms(opts = {}) {
       if (!client || !Number.isFinite(client.tokens) || client.closed) return;
       const text = typeof data === 'string';
       if (text ? data.length > MAX_FRAME_BYTES || utf8Bytes(data, MAX_FRAME_BYTES) > MAX_FRAME_BYTES : binaryBytes(data) > MAX_FRAME_BYTES) {
-        allow(client); shut(client, 1009, 'message too big'); return;
+        charge(client); shut(client, 1009, 'message too big'); return;
       }
-      if (!text) { allow(client); shut(client, 1003, 'text frames only'); return; }
+      if (!text) { charge(client); shut(client, 1003, 'text frames only'); return; }
       if (data.length > MAX_MESSAGE_CHARS) { if (allow(client)) send(client, { t: 'error', msg: 'Message too large.' }); return; }
       refill(client);
       if (client.tokens < 1) { take(client); return; } // no token at all: dropped (and counted) unparsed

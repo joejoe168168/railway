@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { DX, DY, opp, turn, simulate } from './level.js';
-import { ROUTE_START, TRAVEL_STEP, STEPS_PER_SEC, TRAIN_VMAX, stepTrain, winRouteLength } from './travel.js';
+import { ROUTE_START, TRAVEL_STEP, STEPS_PER_SEC, TRAIN_VMAX, stepTrain, travelSteps, winRouteLength } from './travel.js';
 import { CELL, M, mat, tileSampler, trackGeoms, trackPiece, bufferStop, makeScenery, station, makeTrain, textSprite, tunnelHill, tunnelPortal } from './models.js';
 import { fxTime, skyDome, waterMaterial, addOutlines, bean, starTexture, miniIsland, puffyCloud, mergeParts, HIDDEN_LAYER } from './fx.js';
 import { quality } from './quality.js';
@@ -16,6 +16,12 @@ export const RIM = 2;
 // Clock-driven (online) trains: how fast the picture may catch up with the logical train after a stall
 export const VISUAL_CATCHUP = 2; // × top speed
 export const MAX_CATCHUP_DT = 0.25; // s of real time counted per frame for the catch-up
+/** Clear a run's pending finish timer (Board.armFinish), if any. */
+function clearFinish(run) {
+  if (run.finishTimer === null || run.finishTimer === undefined) return;
+  (run.opts.clearTimer || ((t) => clearTimeout(t)))(run.finishTimer);
+  run.finishTimer = null;
+}
 const POND_STYLE = { snow: 'ice', volcano: 'lava', candy: 'candy' };
 
 export const THEMES = {
@@ -695,10 +701,14 @@ export class Board {
   }
 
   /**
-   * Send the train with the given choices. opts: { ghost, color, speed, clock, onArrive, onCrash, onDone(outcome, reason), onChuff }.
+   * Send the train with the given choices. opts: { ghost, color, speed, clock, onArrive, onCrash, onDone(outcome, reason), onChuff,
+   * setTimer, clearTimer }.
    * clock(): monotonic ms (performance.now). With it (online races) the drive follows real time since this
    * launch instead of summed frame times, so a slow or uneven frame rate cannot delay the finish the server
-   * checks; the picture follows that drive with a bounded catch-up (see updateRun). Returns the run object.
+   * checks; the picture follows that drive with a bounded catch-up (see updateRun). A winning clock-driven
+   * run of this board's own train also gets a finish timer (armFinish): its onArrive fires when the shared
+   * travel time is up even if no frame is drawn (hidden tab, stalled rendering). setTimer / clearTimer
+   * (default setTimeout / clearTimeout) are for tests. Returns the run object.
    */
   run(choices, opts = {}) {
     const sim = simulate(this.level, choices);
@@ -708,29 +718,95 @@ export class Board {
       train = makeTrain(opts.color || '#888', { ghost: true });
       this.root.add(train.group);
     } else {
-      // A new departure replaces this board's train. Ghost trains of other players stay.
-      this.runs = this.runs.filter((r) => r.ghost);
+      // A new departure replaces this board's train (and cancels the old attempt's finish). Ghosts stay.
+      this.dropRuns((r) => !r.ghost);
       this.resetTrain();
     }
     // d/v: distance driven and speed, advanced in fixed steps (travel.js); acc: frame time not yet stepped
-    const run = { train, route, d: 0, v: 0, acc: 0, state: 'moving', t: 0, ghost: !!opts.ghost, opts, sim, chuff: 0 };
+    const run = { train, route, d: 0, v: 0, acc: 0, state: 'moving', t: 0, ghost: !!opts.ghost, opts, sim, chuff: 0, cancelled: false, arrived: false, finishTimer: null };
     // clock-driven: lg is the logical drive ({ d, v, n: steps taken }), timed from the launch; d is the picture
-    if (opts.clock) Object.assign(run, { lg: { d: 0, v: 0, n: 0, stopped: false }, startedAt: opts.clock(), seenAt: opts.clock() });
+    if (opts.clock) {
+      Object.assign(run, { lg: { d: 0, v: 0, n: 0, stopped: false }, startedAt: opts.clock(), seenAt: opts.clock() });
+      if (!run.ghost && route.outcome === 'win' && opts.onArrive) this.armFinish(run);
+    }
     if (!opts.ghost) Object.assign(this.mood, { start: 'wave', goal: 'wave', driver: 'wave' });
     this.runs.push(run);
     return run;
   }
 
+  /**
+   * The logical finish of a clock-driven winning run, on a timer: due once the shared travel model's step
+   * count for this route (travel.js travelSteps, the same steps rooms.js allows for) has passed on the
+   * run's clock since launch. No frame is needed: the timer advances the logical drive itself, and re-arms
+   * if it fires a little early by that clock. Crash routes and ghosts never get one.
+   */
+  armFinish(run) {
+    const set = run.opts.setTimer || ((fn, ms) => setTimeout(fn, ms));
+    const dueMs = (travelSteps(run.route.dist, run.opts.speed || 1) * 1000) / STEPS_PER_SEC;
+    const arm = () => {
+      const wait = Math.max(1, Math.ceil(dueMs - (run.opts.clock() - run.startedAt)));
+      run.finishTimer = set(() => {
+        run.finishTimer = null;
+        if (run.cancelled || run.lg.stopped) return;
+        this.advanceLogical(run, run.opts.clock());
+        if (!run.lg.stopped) arm();
+      }, wait);
+    };
+    arm();
+  }
+
+  /** A run's finish is off: its timer is cleared and its onArrive never fires (replaced or settled attempt). */
+  cancelRun(run) {
+    run.cancelled = true;
+    clearFinish(run);
+  }
+
+  /** Remove (and cancel) the runs matching `which`. */
+  dropRuns(which) {
+    for (const r of this.runs) if (which(r)) this.cancelRun(r);
+    this.runs = this.runs.filter((r) => !which(r));
+  }
+
+  /**
+   * The round is settled (or the game ended): no run on this board may report a finish any more. The
+   * trains keep driving on screen; only their pending finish timers and arrivals are cancelled.
+   */
+  settleRuns() {
+    for (const r of this.runs) this.cancelRun(r);
+  }
+
   stopRuns() {
-    for (const r of this.runs) if (r.ghost) this.root.remove(r.train.group);
+    for (const r of this.runs) { this.cancelRun(r); if (r.ghost) this.root.remove(r.train.group); }
     this.runs = [];
     this.resetTrain();
   }
 
   /** Put this board's train back at the station without removing other players' ghosts. */
   stopPlayerRun() {
-    this.runs = this.runs.filter((r) => r.ghost);
+    this.dropRuns((r) => !r.ghost);
     this.resetTrain();
+  }
+
+  /**
+   * Online (clock-driven) runs: take every logical step due by `now` (ms on the run's clock), however few
+   * frames there were. Its arrival is the finish sent to the server (onArrive: once, never for a cancelled
+   * run, never for a crash route), on the same step count the server uses. Called by the render loop
+   * (updateRun) and by the finish timer (armFinish), whichever comes first.
+   */
+  advanceLogical(run, now) {
+    const lg = run.lg;
+    if (lg.stopped) return;
+    const due = Math.floor(((now - run.startedAt) * STEPS_PER_SEC) / 1000);
+    while (lg.n < due) {
+      lg.n++;
+      if (stepTrain(lg, run.route.dist, run.route.brake, run.opts.speed || 1)) { lg.stopped = true; break; }
+    }
+    if (!lg.stopped) return;
+    clearFinish(run);
+    if (run.route.outcome === 'win' && !run.cancelled && !run.arrived) {
+      run.arrived = true;
+      run.opts.onArrive?.();
+    }
   }
 
   updateRun(run, dt) {
@@ -744,17 +820,10 @@ export class Board {
       if (run.lg) {
         // Online: the logical drive takes every step due by the monotonic time since launch, however few
         // frames there were (the frame dt is capped at 50 ms, so summing frames runs slow below 20 fps).
-        // Its arrival is the finish sent to the server (onArrive), on the same step count the server uses.
+        // The finish timer (armFinish) gets there without frames; whichever comes first reports it, once.
         const now = run.opts.clock();
         const lg = run.lg;
-        if (!lg.stopped) {
-          const due = Math.floor(((now - run.startedAt) * STEPS_PER_SEC) / 1000);
-          while (lg.n < due) {
-            lg.n++;
-            if (stepTrain(lg, run.route.dist, run.route.brake, k0)) { lg.stopped = true; break; }
-          }
-          if (lg.stopped && run.route.outcome === 'win') run.opts.onArrive?.();
-        }
+        this.advanceLogical(run, now);
         // The picture follows the logical train, at most VISUAL_CATCHUP × top speed (over at most
         // MAX_CATCHUP_DT of real time per frame): normally the same spot; after a stall it glides, not jumps.
         const real = Math.min(MAX_CATCHUP_DT, Math.max(0, (now - run.seenAt) / 1000));
@@ -1366,6 +1435,7 @@ export class Board {
   }
 
   dispose() {
+    for (const r of this.runs) this.cancelRun(r);
     this.scene.traverse((o) => {
       if (o.geometry) o.geometry.dispose();
     });
