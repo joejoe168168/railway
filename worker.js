@@ -65,7 +65,8 @@ export class Lobby extends DurableObject {
     // Room times come from workerClock, not the Node default: in deployed Workers Date.now() and
     // performance.now() are the same last-I/O timestamp, so performance.now() is no independent monotonic
     // source here. workerClock bounds every reading by a heartbeat (rooms.js), so a wall-clock jump can
-    // neither open a countdown nor shorten a drive by more than HEARTBEAT_MS.
+    // neither open a countdown nor shorten a drive by more than HEARTBEAT_MS per beat interval with a forward
+    // step (a source recovering from a backward step can count as one; backward steps alone never gain).
     this.clock = workerClock();
     this.rooms = createRooms({ now: this.clock });
     this.sockets = 0;
