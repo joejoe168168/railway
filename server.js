@@ -8,6 +8,8 @@ import { WebSocketServer } from 'ws';
 import { createRooms, MAX_FRAME_BYTES } from './rooms.js';
 import { createScores, bodyReader, TOO_LARGE } from './scores.js';
 import { createFileStore, loadStore, serial } from './filestore.js';
+import { MODEL_CACHE } from './models.js';
+import { serveModel } from './models-node.js';
 
 const PORT = Number(process.env.PORT) || 3000;
 const ROOT = dirname(fileURLToPath(import.meta.url));
@@ -68,20 +70,12 @@ const server = http.createServer(async (req, res) => {
     if (path.endsWith('/')) path += 'index.html';
     const file = normalize(join(PUBLIC, path));
     if (!file.startsWith(PUBLIC)) { res.writeHead(403).end(); return; }
-    // Voice models are stored as <25 MB parts (Cloudflare's file limit) and joined here.
+    // Voice models are stored as <25 MB parts (Cloudflare's file limit) and joined here, streamed, only when
+    // every part in the models.js manifest is present at its exact size (else 503 no-store; models-node.js).
     // Long immutable cache matches worker.js. Clients put ?v= on the URL to bust it.
     const model = path.startsWith('/models/');
-    const cache = model ? 'public, max-age=31536000, immutable' : 'no-cache';
-    if (file.endsWith('.tar.gz')) {
-      const parts = [];
-      for (let i = 0; ; i++) { try { parts.push(await readFile(`${file}.part${i}`)); } catch { break; } }
-      if (parts.length) {
-        const data = Buffer.concat(parts);
-        res.writeHead(200, { 'Content-Type': 'application/gzip', 'Content-Length': data.length, 'Cache-Control': cache });
-        res.end(data);
-        return;
-      }
-    }
+    const cache = model ? MODEL_CACHE : 'no-cache';
+    if (model && await serveModel(res, join(PUBLIC, 'models'), path.slice('/models/'.length))) return;
     const data = await readFile(file);
     res.writeHead(200, { 'Content-Type': MIME[extname(file)] || 'application/octet-stream', 'Cache-Control': cache });
     res.end(data);

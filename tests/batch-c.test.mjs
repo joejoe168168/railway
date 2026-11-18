@@ -298,3 +298,149 @@ test('C3 Node: Daily window, exact field types and body size limit', { timeout: 
   node.postStream = (chunks) => fetch(node.base + '/api/score', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: streamOf(chunks), duplex: 'half' });
   await checkInputLimits(node, async () => (existsSync(file) ? Object.keys(JSON.parse(readFileSync(file, 'utf8'))) : []));
 });
+
+// ---------------------------------------------------------------- C4 (review P2.16)
+
+const IMMUTABLE = 'public, max-age=31536000, immutable';
+const partBytes = (i, n) => Buffer.alloc(n, 65 + i); // part i is n bytes of 'A' + i
+const FAKE = { 'fake.tar.gz': [5, 7, 3] };
+
+test('C4 manifest: matches the part files in public/models exactly', async () => {
+  const { MODEL_PARTS } = await import('../models.js');
+  const dir = new URL('../public/models/', import.meta.url);
+  const files = readdirSync(dir).filter((n) => /\.part\d+$/.test(n));
+  const listed = [];
+  for (const [name, sizes] of Object.entries(MODEL_PARTS)) {
+    assert.ok(sizes.length >= 1, name);
+    sizes.forEach((size, i) => {
+      listed.push(`${name}.part${i}`);
+      assert.equal(statSync(new URL(`${name}.part${i}`, dir)).size, size, `${name}.part${i}`);
+    });
+  }
+  assert.deepEqual(files.sort(), listed.sort(), 'every part file is in the manifest and vice versa');
+});
+
+/** A fake env.ASSETS: parts[i] is a Buffer (served), null (404); `noLength` drops Content-Length. */
+function fakeAssets(parts, { noLength = false } = {}) {
+  return {
+    fetched: [],
+    async fetch(u) {
+      const url = new URL(u);
+      this.fetched.push(url.pathname + url.search);
+      const m = /\.part(\d+)$/.exec(url.pathname);
+      const body = m ? parts[Number(m[1])] : null;
+      if (!body) return new Response('Not found', { status: 404 });
+      const headers = noLength ? {} : { 'Content-Length': String(body.length) };
+      return new Response(new Blob([body]).stream(), { headers });
+    },
+  };
+}
+
+test('C4 Worker joinParts: complete archive with the manifest length; missing / wrong-size part → 503 no-store', async () => {
+  const { joinParts } = await import('../models.js');
+  const url = new URL('http://x/models/fake.tar.gz?v=3');
+  const good = FAKE['fake.tar.gz'].map((n, i) => partBytes(i, n));
+  // complete
+  const ok = await joinParts(fakeAssets(good), url, FAKE);
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get('Content-Length'), '15');
+  assert.equal(ok.headers.get('Cache-Control'), IMMUTABLE);
+  assert.deepEqual(Buffer.from(await ok.arrayBuffer()), Buffer.concat(good));
+  // complete, parts without Content-Length: bytes are counted while streaming
+  const counted = await joinParts(fakeAssets(good, { noLength: true }), url, FAKE);
+  assert.deepEqual(Buffer.from(await counted.arrayBuffer()), Buffer.concat(good));
+  // a missing middle or last part (the old code stopped there and served the rest as the whole archive)
+  for (const missing of [1, 2]) {
+    const parts = good.slice();
+    parts[missing] = null;
+    const res = await joinParts(fakeAssets(parts), url, FAKE);
+    assert.equal(res.status, 503, `part ${missing} missing`);
+    assert.equal(res.headers.get('Cache-Control'), 'no-store');
+  }
+  // a part whose declared length is wrong
+  const short = good.slice();
+  short[1] = partBytes(1, 6);
+  const wrong = await joinParts(fakeAssets(short), url, FAKE);
+  assert.equal(wrong.status, 503);
+  assert.equal(wrong.headers.get('Cache-Control'), 'no-store');
+  // a short / long part with no declared length: the download fails instead of ending short or long
+  for (const n of [6, 8]) {
+    const parts = good.slice();
+    parts[1] = partBytes(1, n);
+    const res = await joinParts(fakeAssets(parts, { noLength: true }), url, FAKE);
+    await assert.rejects(res.arrayBuffer(), `part 1 of ${n} bytes`);
+  }
+  // not in the manifest
+  const unknown = await joinParts(fakeAssets(good), new URL('http://x/models/other.tar.gz'), FAKE);
+  assert.equal(unknown.status, 404);
+  assert.notEqual(unknown.headers.get('Cache-Control'), IMMUTABLE);
+});
+
+test('C4 Worker fetch: /models/en-cmd.tar.gz with a missing part is a 503 that is not cached', async () => {
+  const { default: worker } = await loadWorker();
+  const { MODEL_PARTS } = await import('../models.js');
+  const sizes = MODEL_PARTS['en-cmd.tar.gz'];
+  const ASSETS = fakeAssets([partBytes(0, sizes[0]), null]);
+  const res = await worker.fetch(new Request('http://x/models/en-cmd.tar.gz?v=1'), { ASSETS });
+  assert.equal(res.status, 503);
+  assert.equal(res.headers.get('Cache-Control'), 'no-store');
+  assert.deepEqual(ASSETS.fetched, ['/models/en-cmd.tar.gz.part0', '/models/en-cmd.tar.gz.part1'], 'parts are fetched without the ?v= query');
+});
+
+test('C4 Node serveModel: streams the complete archive; missing / short / long part → logged 503 no-store', async (t) => {
+  const http = await import('node:http');
+  const { serveModel } = await import('../models-node.js');
+  const dir = mkdtempSync(join(tmpdir(), 'rq-batchc-models-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const errors = [];
+  const server = http.createServer(async (req, res) => {
+    if (!(await serveModel(res, dir, req.url.slice(1), FAKE, { error: (m) => errors.push(m) }))) res.writeHead(404).end();
+  });
+  await new Promise((r) => server.listen(0, r));
+  t.after(() => server.close());
+  const get = (name) => fetch(`http://localhost:${server.address().port}/${name}`);
+  const good = FAKE['fake.tar.gz'].map((n, i) => partBytes(i, n));
+  const write = (parts) => {
+    for (let i = 0; i < 4; i++) rmSync(join(dir, `fake.tar.gz.part${i}`), { force: true });
+    parts.forEach((b, i) => b && writeFileSync(join(dir, `fake.tar.gz.part${i}`), b));
+  };
+  write(good);
+  const ok = await get('fake.tar.gz');
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get('content-length'), '15');
+  assert.equal(ok.headers.get('cache-control'), IMMUTABLE);
+  assert.deepEqual(Buffer.from(await ok.arrayBuffer()), Buffer.concat(good));
+  const cases = [
+    [[good[0], null, good[2]], /part 1 is missing/],
+    [[good[0], good[1], null], /part 2 is missing/],
+    [[good[0], partBytes(1, 6), good[2]], /part 1 is 6 bytes, expected 7/],
+    [[good[0], partBytes(1, 8), good[2]], /part 1 is 8 bytes, expected 7/],
+  ];
+  for (const [parts, why] of cases) {
+    write(parts);
+    errors.length = 0;
+    const res = await get('fake.tar.gz');
+    assert.equal(res.status, 503, String(why));
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    await res.arrayBuffer();
+    assert.match(errors.join('\n'), why);
+  }
+  assert.equal((await get('other.tar.gz')).status, 404, 'not in the manifest: left to the caller');
+});
+
+test('C4 Node server: the real en-cmd archive is served whole with the manifest length', { timeout: 60000 }, async (t) => {
+  const { MODEL_PARTS } = await import('../models.js');
+  const sizes = MODEL_PARTS['en-cmd.tar.gz'];
+  const node = await startNode(t);
+  const res = await fetch(node.base + '/models/en-cmd.tar.gz?v=1');
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('cache-control'), IMMUTABLE);
+  const total = sizes.reduce((a, b) => a + b, 0);
+  assert.equal(res.headers.get('content-length'), String(total));
+  const body = Buffer.from(await res.arrayBuffer());
+  assert.equal(body.length, total);
+  const part1 = readFileSync(new URL('../public/models/en-cmd.tar.gz.part1', import.meta.url));
+  assert.ok(body.subarray(sizes[0]).equals(part1), 'the parts are joined in order');
+  assert.equal(body[0], 0x1f, 'gzip magic');
+  assert.equal(body[1], 0x8b);
+});
