@@ -520,7 +520,8 @@ function endGame({ keepMic = false } = {}) {
   document.body.classList.remove('rushing', 'online-race');
   $('#topbar').hidden = true;
   $('#opponents').hidden = true;
-  if (!keepMic && voice.active) voice.stop();
+  // a push-to-talk drain never outlives the match it was spoken in (also between rounds)
+  if (voice.draining || (!keepMic && voice.active)) voice.stop();
   $('#voice-bubble').hidden = !voice.active;
 }
 
@@ -1815,6 +1816,7 @@ function pickEngine() {
 }
 function startMic() {
   unlockAudio();
+  if (voice.draining) voice.stop(); // a new press supersedes a push-to-talk drain (whichever engine it is on)
   voice = pickEngine();
   if (!voice.supported) { toast('Voice not available', 'Try Chrome, Edge or Safari for voice control', 'bad', { life: 2.6 }); return; }
   voice.start(save.settings.lang);
@@ -1822,8 +1824,10 @@ function startMic() {
   persist();
   syncMic();
 }
-function stopMic() {
-  voice.stop();
+// drain: push-to-talk release (capture stops now; the last word's final result still lands, see voice.js DRAIN_MS)
+function stopMic({ drain = false } = {}) {
+  if (drain) voice.drain();
+  else voice.stop();
   save.settings.micOn = false;
   persist();
   syncMic();
@@ -1861,13 +1865,18 @@ function bindMicButton(btn) {
     const held = performance.now() - downAt;
     pointer = null;
     if (!pressStarted) stopMic();
-    // Let the last word finish before stopping.
-    else if (held > 600) setTimeout(() => { if (voice.active) stopMic(); }, 700);
+    // Stop capturing now; the recognizer still hands over the final result of the last word (drain).
+    else if (held > 600) { if (voice.active) stopMic({ drain: true }); }
   };
   for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture', 'pointerleave']) btn.addEventListener(ev, release);
   btn.addEventListener('contextmenu', (e) => e.preventDefault()); // long-press menu on phones
   btn.addEventListener('click', (e) => { e.preventDefault(); if (e.detail === 0) toggleMic(); btn.blur(); }); // keyboard Enter
 }
+// A page sent to the background drops a push-to-talk drain at once: nothing lands while it is hidden.
+function dropHiddenDrain() {
+  if (document.hidden && voice.draining) voice.stop();
+}
+document.addEventListener('visibilitychange', dropHiddenDrain);
 function syncMic() {
   $('#btn-mic').classList.toggle('on', voice.active);
   $('#voice-bubble').hidden = !voice.active || !game;

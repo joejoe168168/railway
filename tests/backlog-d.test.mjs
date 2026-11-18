@@ -31,7 +31,9 @@ function recorder(v) {
 
 // ================================================================== D1 P2.7
 
-test('D1 browser voice: results, errors and the end of a stopped recognizer never reach the game', async () => {
+// Hard stop (stop(): leaving a match, mic off, a new start, a hidden page). The push-to-talk release is a drain
+// instead, which may still apply final results for DRAIN_MS: tests/ptt-drain.test.mjs.
+test('D1 browser voice: results, errors and the end of a hard-stopped recognizer never reach the game', async () => {
   const restore = installBrowserSR();
   try {
     const v = new Voice();
@@ -83,7 +85,8 @@ test('D1 browser voice: a replaced recognizer (language change, restart) is an o
   } finally { restore(); }
 });
 
-test('D1 offline voice: results a stopped Vosk recognizer still posts are dropped', async () => {
+// Hard stop, as above (the push-to-talk drain is covered in tests/ptt-drain.test.mjs).
+test('D1 offline voice: results a hard-stopped Vosk recognizer still posts are dropped', async () => {
   const rig = installOfflineStubs();
   try {
     // the archive is already saved (no download in this test)

@@ -5,7 +5,7 @@
 // A recognizer grammar already limits decoding to the command words; it does not
 // shrink the acoustic model (16 MB) or the lexicon graph (22 MB).
 // Same callbacks as Voice in voice.js.
-import { parsePhrase, applyIntents } from './voice.js';
+import { parsePhrase, applyIntents, DRAIN_MS } from './voice.js';
 
 // Bump the query when the part files change. The server ignores it and sends
 // Cache-Control: immutable, so a new name is the only way to refresh the file.
@@ -283,7 +283,7 @@ export class OfflineVoice {
     this._release(this.session); // a newer start supersedes any earlier attempt
     // Create the audio context now, inside the tap, or iOS keeps it suspended.
     const ctx = new this.AC();
-    const s = { ctx, stream: null, rec: null, live: true };
+    const s = { ctx, stream: null, rec: null, src: null, live: true, draining: false, drainTimer: null };
     this.session = s;
     this.active = true;
     const current = () => s.live && this.session === s && this.active;
@@ -308,13 +308,18 @@ export class OfflineVoice {
       }
       const rec = new model.KaldiRecognizer(ctx.sampleRate, JSON.stringify(WORDS));
       s.rec = rec;
-      // A recognizer that was stopped or replaced can still post results from its worker: drop them.
-      const ours = () => current() && this.rec === rec;
+      // A recognizer that was stopped or replaced can still post results from its worker: drop them. A push-to-talk
+      // drain (drain()) keeps them for its window only.
+      const ours = () => (current() || (s.draining && s.live && this.session === s)) && this.rec === rec;
       rec.on('partialresult', (m) => { if (ours()) this._heard(m.result.partial, false); });
       rec.on('result', (m) => { if (ours()) this._heard(m.result.text, true); });
       const src = ctx.createMediaStreamSource(stream);
+      s.src = src;
       const proc = ctx.createScriptProcessor(4096, 1, 1);
-      proc.onaudioprocess = (e) => { try { rec.acceptWaveform(e.inputBuffer); } catch { /* recognizer removed */ } };
+      proc.onaudioprocess = (e) => {
+        if (s.draining) return; // released: no new audio reaches the recognizer
+        try { rec.acceptWaveform(e.inputBuffer); } catch { /* recognizer removed */ }
+      };
       src.connect(proc);
       proc.connect(ctx.destination);
       this.onState('listening');
@@ -330,11 +335,32 @@ export class OfflineVoice {
     }
   }
 
+  /** Hard stop: everything is released now and nothing more is heard (a drain in progress is cancelled). */
   stop() {
     this.active = false;
     this._release(this.session);
     this.onState('off');
   }
+
+  /**
+   * Push-to-talk release (soft stop): no new microphone audio reaches the recognizer, which is asked for the final
+   * result of what it already has (retrieveFinalResult). Final results are applied for at most `ms`; then the
+   * session is released as in stop() (tracks stopped, context closed). stop() or a new start() during the drain
+   * releases it at once. Vosk has no end event, so the drain always runs its window.
+   */
+  drain(ms = DRAIN_MS) {
+    const s = this.session;
+    if (!this.active || !s?.rec || s.draining) { this.stop(); return; }
+    this.active = false;
+    s.draining = true;
+    try { s.src?.disconnect(); } catch { /* not connected */ }
+    try { s.rec.retrieveFinalResult?.(); } catch { /* recognizer gone */ }
+    s.drainTimer = setTimeout(() => this._release(s), ms);
+    this.onState('off');
+  }
+
+  /** True while a push-to-talk drain may still deliver final results. */
+  get draining() { return !!(this.session?.draining && this.session.live); }
 
   setLang() { /* English only */ }
 
@@ -346,6 +372,8 @@ export class OfflineVoice {
   _release(s) {
     if (!s) return;
     s.live = false;
+    s.draining = false;
+    clearTimeout(s.drainTimer);
     try { s.rec?.remove(); } catch { /* already gone */ }
     s.rec = null;
     stopTracks(s.stream);

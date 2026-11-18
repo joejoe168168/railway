@@ -133,6 +133,12 @@ export function normalizeVoiceText(text) {
 
 export const isDirection = (c) => c === 'S' || c === 'L' || c === 'R';
 
+/**
+ * Push-to-talk release (drain): capture stops at once, but the recognizer may still hand over the final result of
+ * the last words for this long (recognizers often finalise 0.5–1.5 s after speech ends). Then it is released.
+ */
+export const DRAIN_MS = 1500;
+
 /** Every command in a phrase, directions and controls together, in spoken order. */
 export function parseIntents(text) {
   const t = ' ' + normalizeVoiceText(text) + ' ';
@@ -227,10 +233,12 @@ export class Voice {
     this.local = new Map();   // lang -> on-device recognition is installed (Chrome 139+)
     this.noPhrases = false;
     this.session = 0; // grows on every start / stop: work begun for an older session is dropped
+    this.drainTimer = null; // set while a push-to-talk drain waits for the last final result
   }
 
   start(lang = this.lang) {
     if (!this.supported) { this.onState('unsupported'); return false; }
+    if (this.draining) this._drop(); // a new press supersedes the drain: nothing more from the old recognizer
     this.lang = lang;
     this.active = true;
     const session = ++this.session;
@@ -255,14 +263,42 @@ export class Voice {
     this.local.set(lang, ok);
   }
 
-  /** Stop listening. The recognizer is dropped at once: results, errors or an end it still delivers are ignored. */
+  /**
+   * Stop listening (hard stop). The recognizer is dropped at once: results, errors or an end it still delivers are
+   * ignored. A drain in progress is cancelled.
+   */
   stop() {
     this.active = false;
     this.session++;
+    this._drop();
+    this.onState('off');
+  }
+
+  /**
+   * Push-to-talk release (soft stop): rec.stop() ends capture now and lets the recognizer deliver the final results
+   * of what it already heard. They are applied for at most `ms`, or until the recognizer ends; then it is dropped
+   * as in stop(). An error, stop() or a new start() during the drain drops it at once.
+   */
+  drain(ms = DRAIN_MS) {
+    const rec = this.rec;
+    if (!this.active || !rec || this.draining) { this.stop(); return; }
+    this.active = false;
+    this.session++; // no respawn, no late on-device check spawning a recognizer
+    try { rec.stop(); } catch { /* already stopped */ }
+    this.drainTimer = setTimeout(() => this._drop(), ms);
+    this.onState('off');
+  }
+
+  /** True while a push-to-talk drain may still deliver final results. */
+  get draining() { return this.drainTimer !== null; }
+
+  /** Drop the current recognizer now (end of a drain, or a hard stop). */
+  _drop() {
+    clearTimeout(this.drainTimer);
+    this.drainTimer = null;
     const rec = this.rec;
     this.rec = null;
     try { rec?.abort(); } catch { /* already stopped */ }
-    this.onState('off');
   }
 
   setLang(lang) {
@@ -293,6 +329,7 @@ export class Voice {
     rec.onstart = () => { if (live()) this.onState('listening'); };
     rec.onerror = (e) => {
       if (!live()) return;
+      if (this.draining) { this._drop(); return; } // an error ends a drain silently: nothing after it
       if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { this.active = false; this.onState('denied'); }
       else if (e.error === 'no-speech' || e.error === 'aborted') { /* restart in onend */ }
       else if (e.error === 'phrases-not-supported') this.noPhrases = true; // retry without hints in onend
@@ -301,6 +338,7 @@ export class Voice {
     };
     rec.onend = () => {
       if (!live()) return;
+      if (this.draining) { this._drop(); return; } // the recognizer has delivered everything: the drain ends early
       if (this.active) setTimeout(() => this.active && live() && this._spawn(), 150);
       else this.onState('off');
     };

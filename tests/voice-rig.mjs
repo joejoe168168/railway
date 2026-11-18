@@ -166,22 +166,27 @@ export function fakeCaches() {
 /** A Vosk recognizer that tests drive: emit('result', text) / emit('partialresult', text). */
 export class FakeKaldi {
   static all = [];
-  constructor(rate, grammar) { this.rate = rate; this.grammar = grammar; this.handlers = {}; this.removed = false; FakeKaldi.all.push(this); }
+  constructor(rate, grammar) { this.rate = rate; this.grammar = grammar; this.handlers = {}; this.removed = false; this.fed = 0; this.finals = 0; FakeKaldi.all.push(this); }
   on(ev, fn) { this.handlers[ev] = fn; }
   remove() { this.removed = true; }
-  acceptWaveform() {}
+  acceptWaveform() { this.fed++; }
+  retrieveFinalResult() { this.finals++; } // Vosk then posts a 'result' (tests emit it by hand)
   emit(ev, text) {
     const m = ev === 'partialresult' ? { result: { partial: text } } : { result: { text } };
     this.handlers[ev]?.(m);
   }
 }
 
-class FakeAudioContext {
-  constructor() { this.state = 'suspended'; this.sampleRate = 16000; this.destination = {}; }
+/** Every context is kept in FakeAudioContext.all; its source node records connect / disconnect. */
+export class FakeAudioContext {
+  static all = [];
+  constructor() { this.state = 'suspended'; this.sampleRate = 16000; this.destination = {}; FakeAudioContext.all.push(this); }
   resume() { this.state = 'running'; return Promise.resolve(); }
   close() { this.state = 'closed'; return Promise.resolve(); }
-  createMediaStreamSource() { return { connect() {} }; }
-  createScriptProcessor() { return { connect() {} }; }
+  createMediaStreamSource() { this.src = { connected: false, connect() { this.connected = true; }, disconnect() { this.connected = false; } }; return this.src; }
+  createScriptProcessor() { this.proc = { connect() {}, disconnect() {} }; return this.proc; }
+  /** One buffer of microphone audio, as the processor node gets it while the source is connected. */
+  audio() { if (this.src?.connected) this.proc?.onaudioprocess?.({ inputBuffer: {} }); }
 }
 
 /**
@@ -196,6 +201,7 @@ export function installOfflineStubs({ serviceWorker, vosk = true, scriptLoads = 
   const caches = fakeCaches();
   const streams = [];
   FakeKaldi.all = [];
+  FakeAudioContext.all = [];
   def('window', globalThis);
   def('location', { href: 'https://rail.test/', protocol: 'https:', host: 'rail.test' });
   def('navigator', {
