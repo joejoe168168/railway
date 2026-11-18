@@ -73,8 +73,8 @@ export class Lobby extends DurableObject {
     const client = this.rooms.open(serverSide);
     serverSide.addEventListener('message', (ev) => {
       // A bad frame must never throw out of the socket callback. Every frame (text or binary, any size)
-      // goes to rooms.frame(): it is charged to the sender's budget, binary closes with 1003 and frames
-      // over MAX_FRAME_BYTES close with 1009, the same as the Node server.
+      // goes to rooms.frame(): it is charged to the sender's budget, frames over MAX_FRAME_BYTES (text or
+      // binary) close with 1009 and other binary frames with 1003: size before type, like Node's maxPayload.
       try { this.rooms.frame(client, ev.data); } catch { /* ignore */ }
     });
     const drop = () => this.rooms.close(client);

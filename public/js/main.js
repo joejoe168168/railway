@@ -9,7 +9,7 @@ import { Voice, VOICE_LANGS } from './voice.js';
 import { OfflineVoice, prepareOfflineModel, preloadOfflineModel, connectionIsCheap, onModelProgress, getModelProgress, modelSaved } from './voice-offline.js';
 import { Net, CLIENT_PROTOCOL, runCountdown } from './net.js';
 import { RaceLink } from './racelink.js';
-import { rankRows, resultRows, champions, progressStatus, resultToApply } from './standings.js';
+import { rankRows, resultRows, champions, progressStatus, resultToApply, whileLive, resultsActions, failedAdvance } from './standings.js';
 import { makeTrain, patternTexture, trackGeoms, M } from './models.js';
 import { PAINTS, PATTERN_SHOP, ENGINES, hasEngine, ADDONS, CHECKIN_REWARDS, REPAIR_PRICE, upgradeSave, maxCondition, turboSpeed, skinOf, hasPattern, parTimes, starsFor, checkIn, checkInDue, dailyChallenge, totalStars, today,
   GADGETS, GADGET_PACK, todaysTrip, skillUpdate, TRIP_BONUS, MISSION_COINS, MISSION_BONUS, todaysMissions, missionEvent, swapMission, STICKERS, STICKER_GROUPS, STICKER_COINS, stickerEvent,
@@ -771,11 +771,22 @@ function launch(p) {
   }
   const g = game;
   const single = g.mode === 'single';
+  // A race round that is settled (online: the server's roundOver; local: someone arrived) is final: a losing
+  // train still driving on this board may reach its crash or the station afterwards, and then nothing may
+  // happen (no 'crashed' over the settled 'done', no crash sound, buzz or toast behind the results).
+  const live = () => game === g && !(g.roundOver && !single);
   p.board.run(p.choices, {
     speed: single ? turboSpeed(save) : 1, // add-ons only in single player
     // online: the drive (and so the finish sent to the server) follows real time since this launch, not
     // the frame rate; the server allows the same drive time whatever the device
     clock: g.mode === 'online' ? () => performance.now() : undefined,
+    ...whileLive(live, launchHandlers(p, g, single)),
+  });
+}
+
+/** What a launch does on the way: chuffs, the crash, the arrival and the end of the run (crash or win). */
+function launchHandlers(p, g, single) {
+  return {
     onChuff: () => sfx.chuff(),
     onCrash: (reason) => {
       if (game !== g) return;
@@ -805,7 +816,7 @@ function launch(p) {
         singleResult(p);
       }
     },
-  });
+  };
 }
 
 // Single player: a crash costs a star and damages the train, unless a bumper takes the hit.
@@ -1175,39 +1186,53 @@ function renderResults() {
   if (!online?.last || (online.state !== 'roundOver' && online.state !== 'over')) return;
   const m = online.last;
   const host = online.hostId === net.id;
+  // the host's Next / Play again for these results could not be built (error code 'level'): see failedAdvance
+  const failed = online.advanceFailed?.roundId === m.roundId ? online.advanceFailed : null;
   const here = online.players.map((p) => p.id).join(',');
-  const key = `${m.roundId}|${online.state}|${online.hostId}|${here}`;
+  const key = `${m.roundId}|${online.state}|${online.hostId}|${here}|${failed ? failed.n : 0}`;
   if (key === online.resultsKey && modalOpen()) return;
   const first = online.cheered !== m.roundId;
   online.cheered = m.roundId;
   online.resultsKey = key;
   const rows = resultRows(m, online.players);
   const where = m.level ? `Level ${m.level}` : DIFFICULTY[m.difficulty]?.label || '';
-  const leave = { label: 'Leave', cls: 'c-red', onClick: leaveOnline };
   const table = standingsTable(rows, m);
+  const note = host && failed ? `<p class="bad center">⚠️ ${esc(failed.msg || 'Could not build the next track.')}<br>🏠 Lobby takes you back to the track settings.</p>` : '';
+  // the buttons (and whether Next starts by itself) come from standings.js resultsActions
+  const act = resultsActions({ host, final: !!m.final, failed: !!failed });
+  const BUTTONS = {
+    next: { label: 'Next round ▶', onClick: () => hostSend('next') },
+    again: { label: '↺ Play again', onClick: () => hostSend('start') },
+    lobby: { label: '🏠 Lobby', cls: 'c-blue', onClick: () => hostSend('lobby') },
+    leave: { label: 'Leave', cls: 'c-red', onClick: leaveOnline },
+  };
+  const buttons = act.buttons.map((b) => BUTTONS[b]);
+  const opts = act.auto ? { auto: { ms: act.auto } } : {};
   if (!m.final) {
     const youWon = m.winnerId === net.id;
     const time = Number.isFinite(m.time) ? ` · ${m.time.toFixed(1)}s` : '';
     const body = `<h2>${youWon ? '🏆 You win the round!' : `🏁 ${esc(avatarIcon(m.winnerAvatar) ? avatarIcon(m.winnerAvatar) + ' ' : '')}${esc(m.winnerName)} wins the round!`}</h2><p class="muted">Round ${m.round} of ${m.rounds}${where ? ` · ${esc(where)}` : ''}${time}</p>${table}`;
-    if (host) showModal(body, [{ label: 'Next round ▶', onClick: () => hostSend('next') }, leave], { auto: { ms: 7000 } });
-    else showModal(body + '<p class="muted center">Waiting for the host to start the next round…</p>', [leave]);
+    showModal(body + (host ? note : '<p class="muted center">Waiting for the host to start the next round…</p>'), buttons, opts);
   } else {
     const champs = champions(rows);
     const body = `<h2>👑 ${champs.map((r) => esc((avatarIcon(r.avatar) ? avatarIcon(r.avatar) + ' ' : '') + r.name)).join(' & ')} ${champs.length > 1 ? 'tie!' : 'wins!'}</h2><p class="muted">Game over · ${m.rounds} rounds</p>${table}`;
-    if (host) showModal(body, [{ label: '↺ Play again', onClick: () => hostSend('start') }, { label: '🏠 Lobby', cls: 'c-blue', onClick: () => hostSend('lobby') }, leave]);
-    else showModal(body + '<p class="muted center">Waiting for the host: play again or back to the lobby…</p>', [leave]);
+    showModal(body + (host ? note : '<p class="muted center">Waiting for the host: play again or back to the lobby…</p>'), buttons, opts);
     if (first) sfx.win();
   }
 }
 
-/** Host buttons on the results window. If the server ignores it (the host changed meanwhile), the results come back. */
+/**
+ * Host buttons on the results window. If the server ignores it (the host changed meanwhile), the results
+ * come back after a moment; if it refuses (no level could be built: the `error` handler), at once.
+ */
 function hostSend(t) {
   hideModal();
   if (!online) return;
   net.send({ t });
   online.resultsKey = null;
   const roundId = online.last?.roundId;
-  setTimeout(() => { if (online?.last?.roundId === roundId && (online.state === 'roundOver' || online.state === 'over')) renderResults(); }, 2500);
+  clearTimeout(online.backTimer);
+  online.backTimer = setTimeout(() => { if (online?.last?.roundId === roundId && (online.state === 'roundOver' || online.state === 'over')) renderResults(); }, 2500);
 }
 
 const pickOf = (o) => (o?.pick?.type === 'level' && Number.isInteger(o.pick.level) ? o.pick : { type: 'random' });
@@ -1423,6 +1448,16 @@ net.on('error', (m) => {
     setConnecting(false);
   }
   if (m.code === 'update') { versionPrompt('reload'); return; } // the server needs a newer page than this one
+  // Next / Play again could not be built and the room stayed on the results: show them again now, with
+  // Next waiting for a click (no auto-advance, or a persistent failure would resend Next forever) and Lobby
+  const failed = online && failedAdvance(online, m);
+  if (failed) {
+    clearTimeout(online.backTimer);
+    online.advanceFailed = { roundId: failed, msg: typeof m.msg === 'string' ? m.msg : '', n: (online.advanceFailed?.n || 0) + 1 };
+    online.resultsKey = null;
+    renderResults();
+    return;
+  }
   $('#online-status').textContent = '⚠️ ' + m.msg;
   toast('Oops', m.msg, 'bad');
 });

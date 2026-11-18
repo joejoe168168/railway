@@ -92,9 +92,10 @@ const server = http.createServer(async (req, res) => {
 
 // ---------------- rooms (logic in rooms.js) ----------------
 const rooms = createRooms();
-// maxPayload: ws itself closes the socket with 1009 on frames over MAX_FRAME_BYTES (rooms.frame() does the
-// same for the Worker). Every other frame goes to rooms.frame(), which charges it to the sender's budget,
-// closes on binary (1003) and answers text over MAX_MESSAGE_CHARS with "Message too large.".
+// maxPayload: ws itself closes the socket with 1009 on frames over MAX_FRAME_BYTES, text or binary, before
+// it looks at the opcode. rooms.frame() applies the same precedence for the Worker (size → 1009, then
+// binary → 1003). Every other frame goes to rooms.frame(), which charges it to the sender's budget, closes
+// on binary (1003) and answers text over MAX_MESSAGE_CHARS with "Message too large.".
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: MAX_FRAME_BYTES });
 wss.on('connection', (ws) => {
   const client = rooms.open(ws);

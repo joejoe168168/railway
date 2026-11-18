@@ -63,7 +63,7 @@ export class RaceLink {
   launch(choices) {
     if (!this.roundId) return 0;
     this.clear();
-    this.cur = { attempt: ++this.seq, choices: [...choices], acked: false, result: null, eligibleAt: null, arrived: false, runSends: 0, arriveSends: 0, failed: false };
+    this.cur = { attempt: ++this.seq, choices: [...choices], acked: false, gaveUp: false, result: null, eligibleAt: null, arrived: false, runSends: 0, arriveSends: 0, failed: false };
     this.sendRun();
     return this.cur.attempt;
   }
@@ -87,7 +87,8 @@ export class RaceLink {
     const c = this.cur;
     if (!c || c.failed || c.arrived) return;
     c.arrived = true;
-    if (c.gaveUp) { this.fail('run', 'no-ack'); return; }
+    // gave up and never acknowledged: this launch can't count (a late ack before now cleared gaveUp)
+    if (c.gaveUp && !c.acked) { this.fail('run', 'no-ack'); return; }
     if (c.acked) this.arriveWhenEligible(0);
     // not acknowledged yet: the launch is still being (re)sent; its runAck sends the finish
   }
@@ -120,6 +121,10 @@ export class RaceLink {
     if (c.failed) return true;
     const first = !c.acked;
     c.acked = true;
+    // An acknowledgement that beats the local arrival settles the launch, even after the resend budget ran
+    // out (gaveUp): the server has the run, so the finish must be sent, not dropped as 'no-ack'. (Once the
+    // train has arrived without an ack the attempt has already failed and returned above.)
+    c.gaveUp = false;
     c.result = m.result ?? null;
     c.eligibleAt = Number.isFinite(m.eligibleAt) ? m.eligibleAt : null;
     if (first) this.clear(); // stop resending the launch

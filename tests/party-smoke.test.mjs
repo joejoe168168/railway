@@ -140,7 +140,8 @@ test('two WebSocket clients: create, join, pick, play live, leaderboard, host ha
     guest.send({ t: 'run', roundId: id, attempt: 1, choices: level.solution });
     const ack = await guest.wait('runAck');
     assert.deepEqual([ack.roundId, ack.attempt, ack.result], [id, 1, 'win']);
-    const relayed = await host.wait('run');
+    // the relay goes to another socket than the ack, so it may already be in (seen: true); only this round's run matches
+    const relayed = await host.wait('run', (m) => m.roundId === id, { seen: true });
     assert.deepEqual([relayed.id, relayed.roundId], [guest.id, id]);
     const live = await host.wait('standings', (m) => m.standings.some((s) => s.id === guest.id && s.status === 'running'), { seen: true });
     assert.equal(live.roundId, id);
