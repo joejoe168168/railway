@@ -160,6 +160,12 @@ export function upgradeSave(s, d) {
   // Leaderboard id: the server only accepts /^[a-z0-9]{8,32}$/, so replace a missing or bad one.
   s.avatar = typeof d.avatar === 'string' && avatarById(d.avatar) ? d.avatar : DEFAULT_AVATAR; // online avatar id
   s.player = typeof d.player === 'string' && /^[a-z0-9]{8,32}$/.test(d.player) ? d.player : newPlayerId();
+  // Adaptive skill and Today's Trip are saved too; malformed values are dropped (skillOf / todaysTrip
+  // then start afresh). A trip from another day is kept here and replaced by todaysTrip when it is asked for.
+  const skill = validSkill(d.skill);
+  if (skill !== null) s.skill = skill;
+  const trip = validTrip(d.trip);
+  if (trip) s.trip = trip;
   return s;
 }
 
@@ -424,4 +430,41 @@ export function todaysTrip(s, now = new Date()) {
   const stops = [k - 1, k, k + 0.7].map((x, i) => ({ difficulty: ladder(x), seed: day * 10 + i + 1 + Math.floor(rnd() * 1e6) * 100, theme: themes[i], tod: tods[i] }));
   s.trip = { date: t, stops, done: [false, false, false], bonus: false };
   return s.trip;
+}
+
+const TRIP_TODS = ['day', 'sunset', 'night'];
+/** A saved skill: a finite number, kept on the ladder; anything else → null. */
+function validSkill(v) {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return null;
+  return Math.max(0, Math.min(SKILL_LADDER.length - 1, v));
+}
+/** A saved trip in the shape todaysTrip makes (a copy), or null when any part of it is malformed. */
+function validTrip(t) {
+  if (!t || typeof t !== 'object' || typeof t.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(t.date)) return null;
+  const { stops, done, bonus } = t;
+  if (!Array.isArray(stops) || stops.length !== 3 || !Array.isArray(done) || done.length !== 3) return null;
+  if (!done.every((x) => typeof x === 'boolean') || typeof bonus !== 'boolean') return null;
+  const okStop = (p) => p && typeof p === 'object' && SKILL_LADDER.includes(p.difficulty) && Number.isSafeInteger(p.seed)
+    && TRIP_THEMES.includes(p.theme) && TRIP_TODS.includes(p.tod);
+  if (!stops.every(okStop)) return null;
+  return {
+    date: t.date,
+    stops: stops.map(({ difficulty, seed, theme, tod }) => ({ difficulty, seed, theme, tod })),
+    done: done.slice(),
+    bonus,
+  };
+}
+
+/**
+ * A won Trip stop. `started` is the trip the run began on (todaysTrip when the stop was started), so a
+ * run that crosses midnight credits that trip, never the new day's one. While it is still the saved trip
+ * the credit is saved; if the save has already moved on to a newer trip, that newer trip is left alone.
+ * Returns { trip, coins, finished }: 15 coins for a new stop (3 for a replay), plus TRIP_BONUS once.
+ */
+export function tripWin(s, started, i) {
+  const trip = s.trip && s.trip.date === started.date ? s.trip : started;
+  let coins = trip.done[i] ? 3 : 15, finished = false;
+  trip.done[i] = true;
+  if (!trip.bonus && trip.done.every(Boolean)) { trip.bonus = true; coins += TRIP_BONUS; finished = true; }
+  return { trip, coins, finished };
 }
