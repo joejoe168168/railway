@@ -151,9 +151,15 @@ export function createScores(store) {
     }
     const vals = Object.values(mine);
     const sum = { player, name, stars: vals.reduce((a, v) => a + v.stars, 0), time: Math.round(vals.reduce((a, v) => a + v.time, 0) * 10) / 10, levels: vals.length };
+    // Replace the player's row where it stands (a newcomer goes last), then stable-sort. A sum whose sort keys
+    // are unchanged (an identical retry, a new name) therefore keeps its place among tied rows and cannot be
+    // pushed behind them, or past the KEEP cutoff; an improved sum still moves up, behind rows it now ties
+    // (they reached that score first).
     const list = await load('game');
-    const next = list.filter((e) => e.player !== player);
-    next.push(sum);
+    const next = list.slice();
+    const at = next.findIndex((e) => e.player === player);
+    if (at >= 0) next[at] = sum;
+    else next.push(sum);
     next.sort(better);
     const kept = next.slice(0, KEEP);
     if (JSON.stringify(kept) !== JSON.stringify(list)) w.put('b:game', kept);

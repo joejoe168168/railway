@@ -641,6 +641,73 @@ test('P2-6 scores: a write failing after the level entry is stored; the same sco
   assert.equal(store.data['b:game'][0].name, 'Bobby');
 });
 
+/** A whole-game row as scores.js stores it. */
+const gameRow = (player, stars, time, levels, name = player.slice(0, 4)) => ({ player, name, stars, time, levels });
+const gameOrder = (store) => store.data['b:game'].map((e) => e.player);
+/** Submits the same score twice (a client retry after a lost answer). */
+async function submitTwice(s, score) { await s.submit(score); await s.submit(score); }
+
+test('P2-6 scores: an identical retry keeps its place in a mid-board tie (and writes nothing)', async () => {
+  const store = flakyStore(0); // never fails
+  const B = 'playerbbbb';
+  // B's stored record and level entry: 3★ + 2★, 20 s + 30 s → 5★, 50 s over 2 levels
+  store.data['p:' + B] = { 1: { time: 20, stars: 3 }, 2: { time: 30, stars: 2 } };
+  store.data['b:L2'] = [{ player: B, name: 'Bea', time: 30, stars: 2 }];
+  store.data['b:game'] = [
+    gameRow('playeraaaa', 9, 90, 3),
+    gameRow('playert001', 5, 50, 2), // three rows tied on 5★ / 50 s, B in the middle
+    gameRow(B, 5, 50, 2, 'Bea'),
+    gameRow('playert002', 5, 50, 2),
+    gameRow('playerzzzz', 1, 10, 1),
+  ];
+  const before = gameOrder(store);
+  let writes = 0;
+  const put = store.put;
+  store.put = async (k, v) => { writes += 1; return put(k, v); };
+  const score = { board: 'L2', player: B, name: 'Bea', time: 30, stars: 2 };
+  await submitTwice(createScores(store), score);
+  assert.deepEqual(gameOrder(store), before, 'the tie order is unchanged');
+  assert.equal(writes, 0, 'an identical retry writes nothing');
+  const [, game] = await createScores(store).handle('GET', '/api/top', new URLSearchParams({ board: 'game', player: B }), null);
+  assert.equal(game.me.rank, 3, 'B keeps rank 3');
+  // a new name on an otherwise identical resend renames the row in place
+  await createScores(store).submit({ ...score, name: 'Beatrice' });
+  assert.deepEqual(gameOrder(store), before, 'a rename does not reorder the tie');
+  assert.equal(store.data['b:game'][2].name, 'Beatrice');
+});
+
+test('P2-6 scores: an identical retry at the 100-row cutoff neither demotes nor (later) evicts the retrying player', async () => {
+  const store = flakyStore(0);
+  const B = 'playerbbbb', Y = 'playeryyyy';
+  store.data['p:' + B] = { 1: { time: 20, stars: 3 }, 2: { time: 30, stars: 2 } }; // 5★ / 50 s
+  store.data['b:L2'] = [{ player: B, name: 'Bea', time: 30, stars: 2 }];
+  const rows = [];
+  for (let i = 0; i < 97; i++) rows.push(gameRow(`playerr${String(i).padStart(3, '0')}`, 400 - i, 100, 9));
+  // ranks 98..100 tie on 5★ / 50 s; B holds rank 98, playert099 sits exactly at the cutoff (rank 100)
+  rows.push(gameRow(B, 5, 50, 2, 'Bea'), gameRow('playert098', 5, 50, 2), gameRow('playert099', 5, 50, 2));
+  store.data['b:game'] = rows;
+  const s = createScores(store);
+  await submitTwice(s, { board: 'L2', player: B, name: 'Bea', time: 30, stars: 2 });
+  assert.equal(store.data['b:game'].length, 100);
+  assert.equal(gameOrder(store).indexOf(B), 97, 'B is still rank 98, ahead of the rows it tied');
+  // a newcomer with a better sum now enters the full board: the row at the cutoff goes, not B
+  store.data['p:' + Y] = { 1: { time: 30, stars: 3 } };
+  await s.submit({ board: 'L2', player: Y, name: 'Yan', time: 10, stars: 3 }); // 6★ / 40 s
+  const order = gameOrder(store);
+  assert.equal(order.length, 100);
+  assert.equal(order.indexOf(Y), 97, 'the newcomer ranks above the 5★ tie');
+  assert.equal(order.indexOf(B), 98, 'B was not evicted');
+  assert.ok(order.includes('playert098'));
+  assert.ok(!order.includes('playert099'), 'the tied row at the cutoff was evicted');
+  // an improved sum still moves up past worse rows, but behind a row it now ties (that row got there first)
+  await s.submit({ board: 'L2', player: B, name: 'Bea', time: 20, stars: 3 }); // 6★ / 40 s, ties Y
+  assert.deepEqual(gameOrder(store).slice(97, 99), [Y, B], 'B ties Y and sits behind Y');
+  await submitTwice(s, { board: 'L2', player: B, name: 'Bea', time: 20, stars: 3 }); // identical retries of that
+  assert.deepEqual(gameOrder(store).slice(97, 99), [Y, B], 'the retry keeps the tie order');
+  await s.submit({ board: 'L2', player: B, name: 'Bea', time: 19.9, stars: 3 }); // 6★ / 39.9 s
+  assert.deepEqual(gameOrder(store).slice(97, 99), [B, Y], 'faster now: B passes Y');
+});
+
 test('P2-6 scores: with an atomic multi-key put (Durable Object) a submit is one write: all or nothing', async () => {
   const storage = doStorage();
   const calls = [];
