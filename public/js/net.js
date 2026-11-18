@@ -1,5 +1,15 @@
 // Minimal WebSocket client for online rooms (protocol: see the header of rooms.js).
 const CONNECT_TIMEOUT_MS = 8000;
+// Protocol this page speaks (rooms.js PROTOCOL_VERSION). Sent on create/join; a server that says hello
+// with a lower `v` (or none) is too old to race with, and a server whose `minV` is higher wants a reload.
+export const CLIENT_PROTOCOL = 3;
+
+/** null when this page and the server can play together, else 'reload' (page too old) or 'server' (server too old). */
+export function protocolMismatch(serverV, serverMinV) {
+  if (!Number.isInteger(serverV) || serverV < CLIENT_PROTOCOL) return 'server';
+  if (Number.isInteger(serverMinV) && serverMinV > CLIENT_PROTOCOL) return 'reload';
+  return null;
+}
 
 export class Net {
   constructor() {
@@ -9,7 +19,12 @@ export class Net {
     this.pending = null;
     this.clockOffset = 0; // ms to add to Date.now() for server time
     this.bestRtt = Infinity; // round trip of the ping that set clockOffset
+    this.serverV = null; // hello.v / hello.minV of the current socket
+    this.serverMinV = null;
   }
+
+  /** See protocolMismatch(); only meaningful once connected. */
+  get mismatch() { return protocolMismatch(this.serverV, this.serverMinV); }
 
   get connected() { return this.ws?.readyState === 1; }
 
@@ -24,6 +39,7 @@ export class Net {
       const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
       this.ws = ws;
       this.id = null;
+      this.serverV = this.serverMinV = null;
       this.clockOffset = 0;
       this.bestRtt = Infinity;
       let settled = false;
@@ -54,6 +70,8 @@ export class Net {
         if (!m || typeof m !== 'object' || typeof m.t !== 'string') return;
         if (m.t === 'hello') {
           this.id = m.id;
+          this.serverV = Number.isInteger(m.v) ? m.v : null;
+          this.serverMinV = Number.isInteger(m.minV) ? m.minV : null;
           // first guess from hello (late by the one-way delay); a few pings below tighten it
           if (Number.isFinite(m.now)) this.clockOffset = m.now - Date.now();
           for (const ms of [0, 300, 900]) setTimeout(() => { if (live()) this.ping(); }, ms);

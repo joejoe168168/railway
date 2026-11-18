@@ -1,9 +1,10 @@
 // Focused unit tests for the online room protocol and the score API (no browser, no server).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRooms, cleanAvatar, COUNTDOWN_MS } from '../rooms.js';
+import { createRooms, cleanAvatar, COUNTDOWN_MS, PROTOCOL_VERSION as V } from '../rooms.js';
 import { createScores } from '../scores.js';
-import { generateLevel, campaignParams, randomParams } from '../public/js/level.js';
+import { generateLevel, campaignParams, randomParams, simulate } from '../public/js/level.js';
+import { expectedTravelMs } from './expected-travel.mjs';
 import { AVATARS, DEFAULT_AVATAR, avatarIcon, avatarOf, hasAvatar, upgradeSave } from '../public/js/progress.js';
 
 function harness(opts = {}) {
@@ -28,7 +29,7 @@ test('malformed or wrong-shape messages never throw', () => {
   }
   assert.doesNotThrow(() => rooms.message(a.c, undefined));
   assert.doesNotThrow(() => rooms.message(null, '{"t":"create"}'));
-  a.say({ t: 'create', name: { evil: 1 }, avatar: '<img>' });
+  a.say({ t: 'create', v: V, name: { evil: 1 }, avatar: '<img>' });
   const room = a.last('room');
   assert.equal(room.players[0].name, 'Player');
   assert.equal(room.players[0].avatar, null);
@@ -37,9 +38,9 @@ test('malformed or wrong-shape messages never throw', () => {
 test('rounds carry a server startAt; wins need a real run, server time and the right round', () => {
   const { mk, tick, now } = harness();
   const a = mk(), b = mk();
-  a.say({ t: 'create', name: 'Ann', avatar: 'fox' });
+  a.say({ t: 'create', v: V, name: 'Ann', avatar: 'fox' });
   const code = a.last('room').code;
-  b.say({ t: 'join', code, name: 'Bob', avatar: '🦊' });
+  b.say({ t: 'join', v: V, code, name: 'Bob', avatar: '🦊' });
   assert.deepEqual(a.last('room').players.map((p) => p.avatar), ['fox', '🦊']);
 
   a.say({ t: 'settings', pick: { type: 'level', level: 140 } });
@@ -62,21 +63,25 @@ test('rounds carry a server startAt; wins need a real run, server time and the r
   b.say({ t: 'arrived', round: 1 });
   assert.equal(b.last('rejected').reason, 'run-does-not-reach');
 
-  // a real run, but "arrived" straight away is impossible
+  // a real run, but "arrived" straight away is impossible: the train must drive the whole route
+  const travel = expectedTravelMs(simulate(level, level.solution).steps); // independent of the server's helper
   b.say({ t: 'run', choices: level.solution, round: 1 });
   assert.equal(a.last('run').id, b.c.id);
   b.say({ t: 'arrived', round: 1, time: 0.01 });
-  assert.equal(b.last('rejected').reason, 'too-fast');
+  assert.deepEqual(b.last('rejected'), { t: 'rejected', what: 'arrived', reason: 'too-fast', waitMs: travel });
   assert.equal(a.last('roundOver'), undefined);
 
-  tick(20000);
+  tick(travel - 1);
+  b.say({ t: 'arrived', round: 1 });
+  assert.equal(b.last('rejected').waitMs, 1, 'one millisecond short of the drive time');
+  tick(1);
   b.say({ t: 'arrived', round: 2 });
   assert.equal(b.last('rejected').reason, 'wrong-round');
   b.say({ t: 'arrived', round: 1, time: 0.01 });
   const over = a.last('roundOver');
   assert.equal(over.winnerId, b.c.id);
   assert.equal(over.winnerAvatar, '🦊');
-  assert.equal(over.time, 20, 'server time since startAt, not the client time');
+  assert.equal(over.time, Math.round(travel / 100) / 10, 'server time since startAt, not the client time');
   assert.equal(over.standings[0].id, b.c.id);
 
   // nothing more counts once the round is over, and run/progress are refused outside play
@@ -91,15 +96,16 @@ test('rounds carry a server startAt; wins need a real run, server time and the r
 });
 
 test('host leaving between rounds hands over a full snapshot with the last result', () => {
-  const { mk, tick } = harness({ minRunFactor: 0 });
+  const { mk, tick } = harness();
   const a = mk(), b = mk();
-  a.say({ t: 'create', name: 'Ann' });
-  b.say({ t: 'join', code: a.last('room').code, name: 'Bob' });
+  a.say({ t: 'create', v: V, name: 'Ann' });
+  b.say({ t: 'join', v: V, code: a.last('room').code, name: 'Bob' });
   a.say({ t: 'start' });
   const r = a.last('round');
   const level = generateLevel(randomParams(r.difficulty, r.seed));
   tick(COUNTDOWN_MS + 5000);
   a.say({ t: 'run', choices: level.solution, round: 1 });
+  tick(expectedTravelMs(simulate(level, level.solution).steps));
   a.say({ t: 'arrived', round: 1 });
   a.say({ t: 'leave' });
   const snap = b.last('room');
@@ -113,8 +119,8 @@ test('host leaving between rounds hands over a full snapshot with the last resul
 test('traffic limits: flooding is dropped, relayed runs are capped per round', () => {
   const { mk, tick } = harness();
   const a = mk(), b = mk();
-  a.say({ t: 'create' });
-  b.say({ t: 'join', code: a.last('room').code });
+  a.say({ t: 'create', v: V });
+  b.say({ t: 'join', v: V, code: a.last('room').code });
   a.say({ t: 'start' });
   tick(COUNTDOWN_MS + 10000); // refill the bucket
   const before = b.inbox.length;
@@ -147,7 +153,7 @@ test('Node server: junk, binary and oversized frames do not crash it; score API 
     const closed = new Promise((ok) => big.w.on('close', ok));
     big.w.send('x'.repeat(9000));
     await closed;
-    a.w.send(JSON.stringify({ t: 'create', name: 'Ann', avatar: 'owl' }));
+    a.w.send(JSON.stringify({ t: 'create', v: V, name: 'Ann', avatar: 'owl' }));
     await new Promise((r) => setTimeout(r, 300));
     const room = a.inbox.find((m) => m.t === 'room');
     assert.equal(room.players[0].avatar, 'owl');
@@ -202,10 +208,10 @@ test('avatars: presets pass the server filter, persist in the save, and update m
   // protocol: avatar on create/join, profile changes broadcast, a client without avatar stays null
   const { mk } = harness();
   const a = mk(), b = mk(), c = mk();
-  a.say({ t: 'create', name: 'Ann', avatar: 'engine-steam' });
+  a.say({ t: 'create', v: V, name: 'Ann', avatar: 'engine-steam' });
   const code = a.last('room').code;
-  b.say({ t: 'join', code, name: 'Bob', avatar: 'panda' });
-  c.say({ t: 'join', code, name: 'Old' }); // an older client sends no avatar
+  b.say({ t: 'join', v: V, code, name: 'Bob', avatar: 'panda' });
+  c.say({ t: 'join', v: V, code, name: 'Old' }); // a client may send no avatar
   assert.deepEqual(a.last('room').players.map((p) => p.avatar), ['engine-steam', 'panda', null]);
   b.say({ t: 'profile', avatar: 'unicorn' });
   for (const x of [a, b, c]) assert.deepEqual(x.last('room').players.map((p) => p.avatar), ['engine-steam', 'unicorn', null]);

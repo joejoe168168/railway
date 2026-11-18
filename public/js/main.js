@@ -7,7 +7,7 @@ import { quality, detectTier, fpsWatch } from './quality.js';
 import { horn, sfx, setSound, unlockAudio } from './audio.js';
 import { Voice, VOICE_LANGS } from './voice.js';
 import { OfflineVoice, prepareOfflineModel, preloadOfflineModel, connectionIsCheap, onModelProgress, getModelProgress, modelSaved } from './voice-offline.js';
-import { Net } from './net.js';
+import { Net, CLIENT_PROTOCOL } from './net.js';
 import { makeTrain, patternTexture, trackGeoms, M } from './models.js';
 import { PAINTS, PATTERN_SHOP, ENGINES, hasEngine, ADDONS, CHECKIN_REWARDS, REPAIR_PRICE, upgradeSave, maxCondition, turboSpeed, skinOf, hasPattern, parTimes, starsFor, checkIn, checkInDue, dailyChallenge, totalStars, today,
   GADGETS, GADGET_PACK, todaysTrip, skillUpdate, TRIP_BONUS, MISSION_COINS, MISSION_BONUS, todaysMissions, missionEvent, swapMission, STICKERS, STICKER_GROUPS, STICKER_COINS, stickerEvent,
@@ -1225,6 +1225,25 @@ function renderLobby() {
   $('#lobby-start').textContent = online.players.length < 2 ? '🚂 Start (solo practice)' : `🚂 Start game (${online.players.length} players)`;
 }
 
+/**
+ * This page and the game server speak different protocol versions. 'reload': this page is older than
+ * the server (an open tab from before an update), so offer a reload. 'server': the server is older
+ * (mid-update), so ask to try again shortly. Either way, no room is created or joined.
+ */
+function versionPrompt(kind) {
+  net.close();
+  if (online) { online = null; goMenu('online'); } // back to Create / Join, where the message shows
+  if (kind === 'server') {
+    $('#online-status').textContent = '⚠️ The game server is being updated. Try again in a minute.';
+    return;
+  }
+  $('#online-status').textContent = '⚠️ Rail Quest has been updated. Reload the page to play online.';
+  showModal('<h2>🔄 New version ready</h2><p>Rail Quest has been updated. Reload the page so everyone in the room plays the same puzzle.</p>', [
+    { label: '↻ Reload', onClick: () => location.reload() },
+    { label: 'Not now', cls: 'c-blue', onClick: () => hideModal() },
+  ]);
+}
+
 let connecting = false;
 async function onlineConnect() {
   if (connecting) return null; // Create/Join already in progress: one room request at a time
@@ -1236,6 +1255,9 @@ async function onlineConnect() {
   $('#online-create').disabled = $('#online-join').disabled = true;
   try {
     await net.connect();
+    // both sides must speak the same protocol, or the players could race on different puzzles
+    const mismatch = net.mismatch;
+    if (mismatch) { versionPrompt(mismatch); return null; }
     $('#online-status').textContent = '';
     return name;
   } catch (e) {
@@ -1250,14 +1272,14 @@ async function onlineConnect() {
 $('#online-create').addEventListener('click', async () => {
   sfx.click();
   const name = await onlineConnect();
-  if (name) net.send({ t: 'create', name, avatar: avatarOf(save) });
+  if (name) net.send({ t: 'create', v: CLIENT_PROTOCOL, name, avatar: avatarOf(save) });
 });
 $('#online-join').addEventListener('click', async () => {
   sfx.click();
   const code = $('#online-code').value.trim().toUpperCase();
   if (!/^[A-Z]{4}$/.test(code)) { $('#online-status').textContent = 'Type the 4-letter room code.'; return; }
   const name = await onlineConnect();
-  if (name) net.send({ t: 'join', code, name, avatar: avatarOf(save) });
+  if (name) net.send({ t: 'join', v: CLIENT_PROTOCOL, code, name, avatar: avatarOf(save) });
 });
 $('#online-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#online-join').click(); });
 $('#lobby-leave').addEventListener('click', () => leaveOnline());
@@ -1328,7 +1350,11 @@ net.on('room', (m) => {
   }
   renderLiveBoard();
 });
-net.on('error', (m) => { $('#online-status').textContent = '⚠️ ' + m.msg; toast('Oops', m.msg, 'bad'); });
+net.on('error', (m) => {
+  if (m.code === 'update') { versionPrompt('reload'); return; } // the server needs a newer page than this one
+  $('#online-status').textContent = '⚠️ ' + m.msg;
+  toast('Oops', m.msg, 'bad');
+});
 net.on('left', (m) => { if (online) { delete online.opp[m.id]; toast(`${m.name} left`, '', '', { life: 1.4 }); } });
 net.on('progress', (m) => { if (!online) return; online.opp[m.id] = m; renderLiveBoard(); });
 net.on('standings', (m) => {
@@ -1345,6 +1371,8 @@ net.on('run', (m) => {
 });
 net.on('round', (m) => {
   if (!online) return;
+  // every server this page can join sends a shared start time; without one this is not a verified race
+  if (!Number.isFinite(m.startAt)) { versionPrompt('server'); return; }
   Object.assign(online, {
     opp: {}, players: m.players, standings: Array.isArray(m.standings) ? m.standings : null, state: 'playing',
     round: m.round, rounds: m.rounds, level: m.level ?? null, startAt: m.startAt ?? null, last: null, resultsKey: null,
@@ -1362,9 +1390,7 @@ net.on('round', (m) => {
   game.round = m.round;
   game.rounds = m.rounds;
   renderLiveBoard();
-  const go = () => { sendProgress(me); peekAll(); };
-  if (Number.isFinite(m.startAt)) countdownAt(m.startAt, go);
-  else countdown(go); // an older server without a shared start time
+  countdownAt(m.startAt, () => { sendProgress(me); peekAll(); });
 });
 net.on('roundOver', (m) => {
   if (!online) return;
@@ -1391,6 +1417,7 @@ const REJECT_TEXT = {
   'run-does-not-reach': 'That track does not reach the station. Try again!',
   'bad-choices': 'Something went wrong sending your track. Try again!',
   'too-early': 'Your train left before GO. Try again!',
+  'no-level': 'The server has no puzzle for this round.',
 };
 net.on('rejected', (m) => {
   if (!online || !game || game.mode !== 'online' || game.roundOver) return;
@@ -1408,8 +1435,10 @@ net.on('rejected', (m) => {
   }
   if (m.what !== 'arrived' || me.state !== 'won') return;
   if (m.reason === 'too-fast' && ++me.arriveRetries <= 4) {
-    // the server wants the train to have had time to drive the route: tell it again a moment later
-    setTimeout(() => { if (game === g && !g.roundOver && me.state === 'won') net.send({ t: 'arrived', round: g.round }); }, 600);
+    // The train drives the same travel model the server checks (travel.js), so this is only network
+    // jitter (the run reached the server later than the finish did): tell it again once it may count.
+    const wait = Number.isFinite(m.waitMs) ? Math.min(Math.max(0, m.waitMs), 5000) + 40 : 600;
+    setTimeout(() => { if (game === g && !g.roundOver && me.state === 'won') net.send({ t: 'arrived', round: g.round }); }, wait);
     return;
   }
   if (m.reason === 'too-early' && ++me.arriveRetries <= 4) {

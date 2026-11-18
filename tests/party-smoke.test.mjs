@@ -10,7 +10,9 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import WebSocket from 'ws';
-import { generateLevel, campaignParams } from '../public/js/level.js';
+import { generateLevel, campaignParams, simulate } from '../public/js/level.js';
+import { PROTOCOL_VERSION as V } from '../rooms.js';
+import { expectedTravelMs } from './expected-travel.mjs';
 
 const freePort = () => new Promise((ok, bad) => {
   const s = createServer();
@@ -74,10 +76,10 @@ test('two WebSocket clients: create, join, pick, play live, leaderboard, host ha
     assert.notEqual(host.id, guest.id);
 
     // create + join by code (lower case, like a typed code), avatars shown to both
-    host.send({ t: 'create', name: 'Hana', avatar: 'panda' });
+    host.send({ t: 'create', v: V, name: 'Hana', avatar: 'panda' });
     const created = await host.wait('room', undefined, { seen: true });
     assert.match(created.code, /^[A-Z]{4}$/);
-    guest.send({ t: 'join', code: created.code.toLowerCase(), name: 'Gus', avatar: '🦊' });
+    guest.send({ t: 'join', v: V, code: created.code.toLowerCase(), name: 'Gus', avatar: '🦊' });
     const joined = await host.wait('room', (m) => m.players.length === 2);
     assert.deepEqual(joined.players.map((p) => [p.name, p.avatar]), [['Hana', 'panda'], ['Gus', '🦊']]);
     assert.equal((await guest.wait('room', (m) => m.players.length === 2, { seen: true })).hostId, host.id);
@@ -87,6 +89,18 @@ test('two WebSocket clients: create, join, pick, play live, leaderboard, host ha
     host.send({ t: 'settings', rounds: 3, pick: { type: 'level', level: 2 } });
     const set = await guest.wait('room', (m) => m.pick.type === 'level');
     assert.deepEqual([set.rounds, set.pick], [3, { type: 'level', level: 2 }]);
+
+    // a stale tab (no protocol version, like the pre-negotiation client) cannot join the Adventure-pick room
+    const stale = await client(`ws://127.0.0.1:${port}/ws`);
+    clients.push(stale);
+    assert.equal((await stale.wait('hello', undefined, { seen: true })).v, V);
+    stale.send({ t: 'join', code: created.code, name: 'Old' });
+    const upd = await stale.wait('error');
+    assert.equal(upd.code, 'update');
+    assert.match(upd.msg, /reload the page/i);
+    stale.send({ t: 'create', v: V - 1, name: 'Old' });
+    assert.equal((await stale.wait('error')).code, 'update');
+    assert.equal(stale.inbox.some((m) => m.t === 'room'), false);
 
     // start: both get the same round with a future server startAt
     host.send({ t: 'start' });
@@ -110,6 +124,7 @@ test('two WebSocket clients: create, join, pick, play live, leaderboard, host ha
     assert.deepEqual([prog.id, prog.filled], [guest.id, 1]);
 
     // a correct run is relayed and updates the live leaderboard for everyone
+    const runSentAt = Date.now();
     guest.send({ t: 'run', choices: level.solution, round: 1 });
     const relayed = await host.wait('run');
     assert.equal(relayed.id, guest.id);
@@ -117,18 +132,27 @@ test('two WebSocket clients: create, join, pick, play live, leaderboard, host ha
     assert.equal(live.round, 1);
     assert.equal(live.standings.length, 2);
 
-    // arrive: retry on "too-fast" like the client does, until the server accepts it
+    // arrive at once: refused, and the server says how long the train still has to drive
+    const travel = expectedTravelMs(simulate(level, level.solution).steps); // independent expectation
+    guest.send({ t: 'arrived', round: 1, time: 0.001 });
+    const early = await guest.wait('rejected');
+    assert.equal(early.reason, 'too-fast');
+    assert.ok(early.waitMs >= travel - (Date.now() - runSentAt) && early.waitMs <= travel, `waitMs ${early.waitMs}, travel ${travel}`);
+    // then retry after waitMs, like the client does, until the server accepts it
     let over = null;
-    for (let i = 0; i < 40 && !over; i++) {
+    let wait = early.waitMs;
+    for (let i = 0; i < 5 && !over; i++) {
+      await sleep(wait + 20);
       guest.send({ t: 'arrived', round: 1, time: 0.001 });
       const reply = await guest.wait(['roundOver', 'rejected']);
       if (reply.t === 'roundOver') over = reply;
-      else { assert.equal(reply.reason, 'too-fast'); await sleep(150); }
+      else { assert.equal(reply.reason, 'too-fast'); wait = reply.waitMs; }
     }
     assert.ok(over, 'the win was accepted');
+    assert.ok(Date.now() - runSentAt >= travel, 'not before the train could have driven the route');
     assert.equal(over.winnerId, guest.id);
     assert.equal(over.winnerAvatar, '🦊');
-    assert.ok(over.time > 0.1, `server time ${over.time}s, not the client's 0.001s`);
+    assert.ok(over.time >= travel / 1000 - 0.05, `server time ${over.time}s ≥ the ${travel} ms drive, not the client's 0.001s`);
     assert.equal(over.final, false);
     assert.deepEqual(over.standings.map((s) => [s.name, s.score, s.rank, s.status]), [['Gus', 1, 1, 'won'], ['Hana', 0, 2, 'done']]);
     assert.deepEqual(await host.wait('roundOver', undefined, { seen: true }), over);

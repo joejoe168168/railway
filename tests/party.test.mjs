@@ -3,9 +3,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createRooms, cleanPick, minRunMs, COUNTDOWN_MS, MAX_PLAYERS, MAX_MESSAGE_CHARS, MAX_RELAYED_RUNS } from '../rooms.js';
+import { createRooms, cleanPick, verifiedLevel, COUNTDOWN_MS, MAX_PLAYERS, MAX_MESSAGE_CHARS, MAX_RELAYED_RUNS, PROTOCOL_VERSION, MIN_CLIENT_VERSION, MAX_GEN_TRIES } from '../rooms.js';
 import { createScores, validBoard } from '../scores.js';
 import { generateLevel, campaignParams, randomParams, simulate, TOTAL_LEVELS } from '../public/js/level.js';
+import { winTravelMs, winRouteLength, stepTrain, TRAVEL_STEP, TILE_LEN } from '../public/js/travel.js';
+import { CLIENT_PROTOCOL, protocolMismatch } from '../public/js/net.js';
+import { expectedTravelMs, expectedRouteLength, continuousTravelMs, oldLooseMs } from './expected-travel.mjs';
+
+const V = PROTOCOL_VERSION; // what an up-to-date client sends on create/join
 
 /** Small seeded PRNG so room codes and random seeds are repeatable. */
 function lcg(seed = 42) {
@@ -35,17 +40,20 @@ const levelFor = (round) => generateLevel(round.level ? campaignParams(round.lev
 function party(n = 2, opts = {}) {
   const h = harness(opts);
   const ps = Array.from({ length: n }, () => h.mk());
-  ps[0].say({ t: 'create', name: 'A', avatar: 'fox' });
+  ps[0].say({ t: 'create', v: V, name: 'A', avatar: 'fox' });
   const code = ps[0].last('room').code;
-  ps.slice(1).forEach((p, i) => p.say({ t: 'join', code, name: String.fromCharCode(66 + i), avatar: 'owl' }));
+  ps.slice(1).forEach((p, i) => p.say({ t: 'join', v: V, code, name: String.fromCharCode(66 + i), avatar: 'owl' }));
   return { ...h, ps, code };
 }
 
-/** Send a winning run, wait the drive time and arrive. Returns the roundOver the winner got. */
+/** Independently expected drive time (ms) of the level's own solution. */
+const travelFor = (lvl) => expectedTravelMs(simulate(lvl, lvl.solution).steps);
+
+/** Send a winning run, wait exactly the (independently expected) drive time and arrive. Returns the roundOver the winner got. */
 function win(h, p, round) {
   const lvl = levelFor(round);
   p.say({ t: 'run', choices: lvl.solution, round: round.round });
-  h.tick(10_000);
+  h.tick(travelFor(lvl));
   p.say({ t: 'arrived', round: round.round });
   return p.last('roundOver');
 }
@@ -57,7 +65,7 @@ test('create gives a 4-letter code; join by code is case/space tolerant; bad or 
   const a = mk(), b = mk(), c = mk(), d = mk();
   assert.equal(a.last('hello').id, a.c.id);
   assert.ok(Number.isFinite(a.last('hello').now));
-  a.say({ t: 'create', name: '  Ann  ', avatar: 'fox' });
+  a.say({ t: 'create', v: V, name: '  Ann  ', avatar: 'fox' });
   const room = a.last('room');
   assert.match(room.code, /^[A-HJ-NP-Z]{4}$/, 'no I or O in codes');
   assert.equal(room.hostId, a.c.id);
@@ -67,7 +75,7 @@ test('create gives a 4-letter code; join by code is case/space tolerant; bad or 
   assert.equal(room.players[0].name, 'Ann');
   assert.ok(rooms._rooms.has(room.code));
 
-  b.say({ t: 'join', code: ` ${room.code.toLowerCase()} `, name: 'Bob' });
+  b.say({ t: 'join', v: V, code: ` ${room.code.toLowerCase()} `, name: 'Bob' });
   const snap = a.last('room');
   assert.deepEqual(snap.players.map((p) => p.name), ['Ann', 'Bob']);
   assert.notEqual(snap.players[0].color, snap.players[1].color, 'each player gets their own colour');
@@ -75,18 +83,18 @@ test('create gives a 4-letter code; join by code is case/space tolerant; bad or 
 
   for (const code of ['ZZZZ', 'AB', 'ABCDE', '1234', 42, null]) {
     const before = c.all('error').length;
-    c.say({ t: 'join', code, name: 'Cat' });
+    c.say({ t: 'join', v: V, code, name: 'Cat' });
     assert.equal(c.all('error').length, before + 1, `code ${JSON.stringify(code)}`);
   }
   assert.equal(c.last('room'), undefined, 'never joined anything');
 
   // joining the room you are already in just re-sends the snapshot (no duplicate player)
-  b.say({ t: 'join', code: room.code });
+  b.say({ t: 'join', v: V, code: room.code });
   assert.equal(b.last('room').players.length, 2);
 
   // creating a new room leaves the old one (and hands it over)
-  d.say({ t: 'join', code: room.code, name: 'Dan' });
-  a.say({ t: 'create', name: 'Ann' });
+  d.say({ t: 'join', v: V, code: room.code, name: 'Dan' });
+  a.say({ t: 'create', v: V, name: 'Ann' });
   assert.notEqual(a.last('room').code, room.code);
   assert.equal(b.last('room').hostId, b.c.id);
   assert.deepEqual(b.last('room').players.map((p) => p.name), ['Bob', 'Dan']);
@@ -97,7 +105,7 @@ test('a room holds at most MAX_PLAYERS; the extra player gets "Room is full"', (
   assert.equal(ps[0].last('room').players.length, MAX_PLAYERS);
   assert.equal(new Set(ps[0].last('room').players.map((p) => p.color)).size, MAX_PLAYERS);
   const e = mk();
-  e.say({ t: 'join', code, name: 'Eve' });
+  e.say({ t: 'join', v: V, code, name: 'Eve' });
   assert.match(e.last('error').msg, /full/i);
   assert.equal(ps[0].last('room').players.length, MAX_PLAYERS);
 });
@@ -160,7 +168,7 @@ test('start: host only; round carries startAt = now + COUNTDOWN_MS and the share
 });
 
 test('pick random: a fresh seed at the room difficulty each round; the server level is what clients build', () => {
-  const { ps, tick } = party(2, { minRunFactor: 0 });
+  const { ps, tick } = party(2);
   const [a, b] = ps;
   a.say({ t: 'settings', difficulty: 'moderate', rounds: 3 });
   a.say({ t: 'start' });
@@ -177,7 +185,7 @@ test('pick random: a fresh seed at the room difficulty each round; the server le
 });
 
 test('pick level: round k plays level n+k-1, difficulty comes from the level, and 140 wraps to 1', () => {
-  const { ps, tick } = party(2, { minRunFactor: 0 });
+  const { ps, tick } = party(2);
   const [a, b] = ps;
   a.say({ t: 'settings', pick: { type: 'level', level: 42 }, rounds: 3, difficulty: 'easy' });
   a.say({ t: 'start' });
@@ -247,15 +255,15 @@ test('arrived: rejects no run, wrong round, too early, too fast, crashing runs; 
   c.say({ t: 'arrived', round: 1 });
   assert.equal(c.last('rejected').reason, 'run-does-not-reach');
 
-  // a real run: arrival is checked against the ideal drive time (× 0.6), to the millisecond
+  // a real run: arrival is checked against the full drive time (independently expected), to the millisecond
   const sim = simulate(lvl, lvl.solution);
   assert.equal(sim.result, 'win');
-  const min = minRunMs(sim.steps, 0.6);
-  assert.ok(min > 500, `drive time ${min} ms`);
+  const min = expectedTravelMs(sim.steps);
+  assert.ok(min > 5000, `drive time ${min} ms`);
   b.say({ t: 'run', choices: lvl.solution, round: 1 });
-  tick(Math.floor(min) - 1);
+  tick(min - 1);
   b.say({ t: 'arrived', round: 1, time: 0.01 });
-  assert.equal(b.last('rejected').reason, 'too-fast');
+  assert.deepEqual(b.last('rejected'), { t: 'rejected', what: 'arrived', reason: 'too-fast', waitMs: 1 });
   assert.equal(a.last('roundOver'), undefined);
 
   // the server clock going backwards (or a run stamped in the future) can never give an arrival before startAt
@@ -296,15 +304,265 @@ test('runs after the relay cap are still checked, so a late correct run can win'
   assert.equal(a.all('run').length - before, MAX_RELAYED_RUNS, 'relay stops at the cap');
   b.say({ t: 'run', choices: lvl.solution, round: 1 });
   assert.equal(a.all('run').length - before, MAX_RELAYED_RUNS, 'still not relayed');
-  tick(10_000);
+  tick(travelFor(lvl));
   b.say({ t: 'arrived', round: 1 });
   assert.equal(a.last('roundOver').winnerId, b.c.id);
+});
+
+// ---------------------------------------------------------------- travel time (shared model)
+
+test('travel model: production helper equals the independent expectation on every Adventure level and random samples', () => {
+  // the shared model's tile length is the board's (models.js CELL); a mismatch would halve or double every route
+  const models = readFileSync(new URL('../public/js/models.js', import.meta.url), 'utf8');
+  assert.equal(Number(models.match(/export const CELL = (\d+(?:\.\d+)?);/)[1]), TILE_LEN);
+  const levels = [];
+  for (let n = 1; n <= TOTAL_LEVELS; n++) levels.push([`L${n}`, generateLevel(campaignParams(n))]);
+  for (const d of ['easy', 'hard', 'junction', 'ultimate']) for (const seed of [1, 77, 4242]) levels.push([`${d}/${seed}`, generateLevel(randomParams(d, seed))]);
+  for (const [name, lvl] of levels) {
+    const { steps, result } = simulate(lvl, lvl.solution);
+    assert.equal(result, 'win', name);
+    const dist = expectedRouteLength(steps);
+    assert.equal(winRouteLength(steps), dist, `${name} route length`);
+    const expected = expectedTravelMs(steps);
+    assert.equal(winTravelMs(steps), expected, `${name} travel ms`);
+    // a real drive: never faster than the whole route at top speed, and the fixed steps track the
+    // continuous-time motion to within a few steps
+    assert.ok(expected > (dist / 3.2) * 1000, `${name}: ${expected} ms beats top speed`);
+    assert.ok(Math.abs(expected - continuousTravelMs(dist)) < 30, `${name}: ${expected} vs continuous ${continuousTravelMs(dist)}`);
+    assert.ok(expected > oldLooseMs(steps) * 2, `${name}: far stricter than the old 0.6 bound`);
+  }
+});
+
+test('travel model: the browser stepping (any frame rate) arrives no earlier than the server allows', () => {
+  const lvl = generateLevel(campaignParams(2));
+  const steps = simulate(lvl, lvl.solution).steps;
+  const dist = winRouteLength(steps);
+  const legal = expectedTravelMs(steps);
+  // world.js updateRun: accumulate frame time and advance in TRAVEL_STEP steps (the frame dt is capped at 50 ms)
+  for (const frames of [[1 / 60], [1 / 144], [0.05], [0.004, 0.031, 0.016, 0.05, 0.009]]) {
+    const run = { d: 0, v: 0, acc: 0 };
+    let t = 0, arrivedAt = null;
+    for (let f = 0; arrivedAt === null && f < 100000; f++) {
+      const dt = frames[f % frames.length];
+      t += dt;
+      run.acc += dt;
+      while (run.acc >= TRAVEL_STEP) {
+        run.acc -= TRAVEL_STEP;
+        if (stepTrain(run, dist, true)) { arrivedAt = t; break; }
+      }
+    }
+    assert.ok(arrivedAt * 1000 >= legal - 1, `frames ${frames}: arrived ${arrivedAt * 1000} ms, legal ${legal} ms`);
+    assert.ok(arrivedAt * 1000 < legal + 60, `frames ${frames}: no more than a frame late`);
+  }
+  // world.js really drives trains with the shared stepper and the shared winning distance
+  const world = readFileSync(new URL('../public/js/world.js', import.meta.url), 'utf8');
+  assert.match(world, /stepTrain\(run, run\.route\.dist, run\.route\.brake, k0\)/);
+  assert.match(world, /outcome === 'win' \? winRouteLength\(sim\.steps\)/);
+});
+
+test('arrived: the exact legal boundary is launch + the independent travel time (Adventure 2 regression)', () => {
+  const { ps, tick, now } = party(2);
+  const [a, b] = ps;
+  a.say({ t: 'settings', pick: { type: 'level', level: 2 } });
+  a.say({ t: 'start' });
+  const r = a.last('round');
+  const lvl = levelFor(r);
+  const steps = simulate(lvl, lvl.solution).steps;
+  const legal = expectedTravelMs(steps);
+  // Adventure 2: even at top speed the whole way the route takes > 6 s; the old server took 1.73 s
+  assert.ok(legal > 6000, `legal ${legal}`);
+  assert.ok(oldLooseMs(steps) < 1800);
+  tick(COUNTDOWN_MS + 500);
+
+  b.say({ t: 'run', choices: lvl.solution, round: 1 });
+  const launch = now();
+  tick(Math.ceil(oldLooseMs(steps)));
+  b.say({ t: 'arrived', round: 1 });
+  assert.equal(b.last('rejected').reason, 'too-fast', 'the old 0.6 × top-speed bound is no longer enough');
+  assert.equal(b.last('rejected').waitMs, launch + legal - now());
+  tick(launch + legal - 1 - now());
+  b.say({ t: 'arrived', round: 1 });
+  assert.deepEqual(b.last('rejected'), { t: 'rejected', what: 'arrived', reason: 'too-fast', waitMs: 1 }, '1 ms before the boundary');
+
+  // a new launch restarts the clock: the eligible finish follows the latest accepted run
+  b.say({ t: 'run', choices: lvl.solution, round: 1 });
+  const relaunch = now();
+  tick(legal - 1);
+  b.say({ t: 'arrived', round: 1 });
+  assert.equal(b.last('rejected').waitMs, 1, 'timed from the relaunch, not the first launch');
+  assert.equal(a.last('roundOver'), undefined);
+
+  tick(1); // exactly on the boundary
+  assert.equal(now(), relaunch + legal);
+  b.say({ t: 'arrived', round: 1 });
+  const over = a.last('roundOver');
+  assert.equal(over.winnerId, b.c.id);
+  assert.equal(over.time, Math.round((now() - r.startAt) / 100) / 10);
+});
+
+// ---------------------------------------------------------------- level generation must be verified first
+
+test('verifiedLevel: only a level with gaps whose solution reaches the station', () => {
+  const good = generateLevel(campaignParams(3));
+  assert.equal(verifiedLevel(good), true);
+  assert.equal(verifiedLevel(null), false);
+  assert.equal(verifiedLevel({ ...good, gapCount: 0 }), false);
+  assert.equal(verifiedLevel({ ...good, solution: undefined }), false);
+  assert.equal(verifiedLevel({ ...good, solution: good.solution.map((c) => (c === 'S' ? 'L' : 'S')) }), false);
+  assert.equal(verifiedLevel({ ...good, tiles: null }), false, 'a broken level that throws in simulate');
+});
+
+test('generation failure (Adventure pick): no round starts, nothing can be won, the room recovers', () => {
+  let broken = true;
+  const generate = (params) => { if (broken) throw new Error('boom'); return generateLevel(params); };
+  const { ps, tick, rooms, code } = party(2, { generateLevel: generate });
+  const [a, b] = ps;
+  a.say({ t: 'settings', pick: { type: 'level', level: 12 } });
+  a.say({ t: 'start' });
+  assert.equal(a.last('round'), undefined, 'no round published');
+  assert.equal(b.last('round'), undefined);
+  assert.deepEqual([a.last('error').code, a.last('error').msg], ['level', 'Could not build that Adventure level. Try again or pick another.']);
+  assert.equal(b.last('error'), undefined, 'only the host is told');
+  assert.equal(rooms._rooms.get(code).state, 'lobby');
+  tick(COUNTDOWN_MS + 60_000);
+  const lvl = generateLevel(campaignParams(12));
+  b.say({ t: 'run', choices: lvl.solution, round: 1 });
+  assert.equal(b.last('rejected').reason, 'not-playing');
+  b.say({ t: 'arrived', round: 1 });
+  assert.equal(a.last('roundOver'), undefined, 'no unverified win');
+
+  // a broken generator that returns an unsolvable level is refused the same way
+  const bad = generateLevel(campaignParams(12));
+  const unsolvable = party(2, { generateLevel: () => ({ ...bad, solution: bad.solution.map((c) => (c === 'S' ? 'L' : 'S')) }) });
+  unsolvable.ps[0].say({ t: 'start' });
+  assert.equal(unsolvable.ps[0].last('round'), undefined);
+  assert.equal(unsolvable.ps[0].last('error').code, 'level');
+
+  // recoverable: once generation works the host simply starts again
+  broken = false;
+  a.say({ t: 'start' });
+  const r = b.last('round');
+  assert.deepEqual([r.round, r.level], [1, 12]);
+  tick(COUNTDOWN_MS);
+  assert.equal(win({ tick }, b, r).winnerId, b.c.id);
+
+  // a failure on "next" leaves the results up (no half-started round) and scores intact
+  broken = true;
+  a.say({ t: 'next' });
+  assert.equal(a.all('round').length, 1);
+  assert.equal(rooms._rooms.get(code).state, 'roundOver');
+  broken = false;
+  a.say({ t: 'next' });
+  assert.deepEqual([a.last('round').round, a.last('round').level], [2, 13]);
+  assert.equal(a.last('round').standings.find((s) => s.id === b.c.id).score, 1);
+
+  // a failed "start" (play again) keeps the old scores instead of zeroing them for nothing
+  a.say({ t: 'lobby' });
+  broken = true;
+  a.say({ t: 'start' });
+  assert.equal(rooms._rooms.get(code).players.find((p) => p.id === b.c.id).score, 1);
+});
+
+test('generation failure (random pick): bounded retry with fresh seeds; the published seed is the one that built', () => {
+  const seen = [];
+  let failFirst = 2;
+  const generate = (params) => {
+    seen.push(params.seed);
+    if (seen.length <= failFirst) throw new Error('unlucky seed');
+    return generateLevel(params);
+  };
+  const { ps, tick } = party(2, { generateLevel: generate });
+  const [a, b] = ps;
+  a.say({ t: 'settings', difficulty: 'hard' });
+  a.say({ t: 'start' });
+  const r = b.last('round');
+  assert.equal(seen.length, 3, 'two failures, then a level');
+  assert.equal(r.difficulty, 'hard');
+  assert.equal(r.seed, seen[2], 'clients build from the seed that worked');
+  tick(COUNTDOWN_MS);
+  assert.equal(win({ tick }, b, r).winnerId, b.c.id, 'the client-built level is the server level');
+
+  // every try fails → error after exactly MAX_GEN_TRIES, the room stays on the results
+  seen.length = 0;
+  failFirst = Infinity;
+  a.say({ t: 'next' });
+  assert.equal(seen.length, MAX_GEN_TRIES);
+  assert.equal(a.last('error').code, 'level');
+  assert.equal(a.all('round').length, 1);
+  assert.equal(a.last('roundOver').round, 1);
+});
+
+test('runs never count without a verified level (no "unknown" wins)', () => {
+  const { ps, tick, rooms, code } = party(2);
+  const [a, b] = ps;
+  a.say({ t: 'start' });
+  const r = a.last('round');
+  const lvl = levelFor(r);
+  tick(COUNTDOWN_MS);
+  rooms._rooms.get(code).levelData = null; // simulate a lost level mid-round
+  b.say({ t: 'run', choices: lvl.solution, round: 1 });
+  assert.equal(b.last('rejected').reason, 'no-level');
+  tick(60_000);
+  b.say({ t: 'arrived', round: 1 });
+  assert.equal(b.last('rejected').reason, 'no-run');
+  assert.equal(a.last('roundOver'), undefined);
+});
+
+// ---------------------------------------------------------------- protocol negotiation
+
+test('protocol: hello advertises the version; create/join from an older or unversioned client get a reload prompt', () => {
+  const { mk, rooms, ps, code } = party(2);
+  const [a] = ps;
+  const hello = a.last('hello');
+  assert.deepEqual([hello.v, hello.minV], [PROTOCOL_VERSION, MIN_CLIENT_VERSION]);
+  a.say({ t: 'settings', pick: { type: 'level', level: 5 } });
+
+  const before = rooms._rooms.size;
+  for (const v of [undefined, null, 1, 2, '3', 2.5, MIN_CLIENT_VERSION - 1]) {
+    const old = mk();
+    old.say({ t: 'create', v, name: 'Old' });
+    old.say({ t: 'join', v, code, name: 'Old' });
+    const errs = old.all('error');
+    assert.equal(errs.length, 2, `v=${JSON.stringify(v)}`);
+    for (const e of errs) {
+      assert.equal(e.code, 'update');
+      assert.equal(e.need, MIN_CLIENT_VERSION);
+      assert.match(e.msg, /reload the page/i);
+    }
+    assert.equal(old.last('room'), undefined, 'never in a room');
+  }
+  assert.equal(rooms._rooms.size, before, 'no room was created');
+  assert.equal(a.last('room').players.length, 2, 'the Adventure-pick room never took a legacy player');
+
+  // a legacy client can't sneak in mid-round either (it would build a random puzzle from the seed)
+  a.say({ t: 'start' });
+  const late = mk();
+  late.say({ t: 'join', code, name: 'Legacy' });
+  assert.equal(late.last('round'), undefined);
+  assert.equal(late.last('error').code, 'update');
+  const ok = mk();
+  ok.say({ t: 'join', v: V, code, name: 'New' });
+  assert.equal(ok.last('round').level, 5);
+});
+
+test('protocol: the browser speaks the server version, sends it, and refuses a mismatched server', () => {
+  assert.equal(CLIENT_PROTOCOL, PROTOCOL_VERSION);
+  assert.equal(protocolMismatch(PROTOCOL_VERSION, MIN_CLIENT_VERSION), null);
+  assert.equal(protocolMismatch(undefined, undefined), 'server', 'a server from before negotiation');
+  assert.equal(protocolMismatch(2, undefined), 'server');
+  assert.equal(protocolMismatch(CLIENT_PROTOCOL + 1, CLIENT_PROTOCOL + 1), 'reload');
+  assert.equal(protocolMismatch(CLIENT_PROTOCOL + 1, CLIENT_PROTOCOL), null, 'a newer server that still accepts this page');
+  const main = readFileSync(new URL('../public/js/main.js', import.meta.url), 'utf8');
+  assert.match(main, /t: 'create', v: CLIENT_PROTOCOL/);
+  assert.match(main, /t: 'join', v: CLIENT_PROTOCOL/);
+  assert.match(main, /if \(m\.code === 'update'\) \{ versionPrompt\('reload'\)/);
+  assert.doesNotMatch(main, /countdown\(go\)/, 'no fallback race without a server start time');
 });
 
 // ---------------------------------------------------------------- standings
 
 test('standings: progress and runs update the live board; a valid win scores and ranks first; ties share a rank', () => {
-  const { ps, tick } = party(3, { minRunFactor: 0 });
+  const { ps, tick } = party(3);
   const [a, b, c] = ps;
   a.say({ t: 'settings', rounds: 3, pick: { type: 'level', level: 20 } });
   a.say({ t: 'start' });
@@ -372,7 +630,7 @@ test('standings: progress and runs update the live board; a valid win scores and
 // ---------------------------------------------------------------- host handoff
 
 test('host handoff: mid-round, after the final round, and on socket close; the new host can drive the room', () => {
-  const { ps, tick, rooms, code } = party(3, { minRunFactor: 0 });
+  const { ps, tick, rooms, code } = party(3);
   const [a, b, c] = ps;
   a.say({ t: 'settings', rounds: 3 });
   a.say({ t: 'start' });
@@ -430,7 +688,7 @@ test('host handoff: mid-round, after the final round, and on socket close; the n
 });
 
 test('host handoff between rounds: the snapshot includes the last result and the new host can press Next', () => {
-  const { ps, tick } = party(2, { minRunFactor: 0 });
+  const { ps, tick } = party(2);
   const [a, b] = ps;
   a.say({ t: 'start' });
   const r = a.last('round');
@@ -471,9 +729,9 @@ test('bad WS payloads never throw and never change the room', () => {
   // a socket that throws on send does not break the others
   const { mk } = harness();
   const h = mk();
-  h.say({ t: 'create' });
+  h.say({ t: 'create', v: V });
   const bad = rooms.open({ send: () => { throw new Error('closed'); } });
-  assert.doesNotThrow(() => rooms.message(bad, JSON.stringify({ t: 'join', code: ps[0].last('room').code })));
+  assert.doesNotThrow(() => rooms.message(bad, JSON.stringify({ t: 'join', v: V, code: ps[0].last('room').code })));
   assert.doesNotThrow(() => a.say({ t: 'settings', rounds: 3 }));
   assert.equal(a.last('room').rounds, 3);
 });
