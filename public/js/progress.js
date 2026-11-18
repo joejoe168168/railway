@@ -119,8 +119,15 @@ export function upgradeSave(s, d) {
   s.condition = d.condition ?? maxCondition(s);
   s.daily = { last: '', streak: 0, best: 0, done: {}, ...(d.daily || {}) };
   s.best = d.best || {}; // level number -> best time in seconds
-  s.player = d.player || Math.random().toString(36).slice(2, 12) + Math.random().toString(36).slice(2, 8);
+  // Leaderboard id: the server only accepts /^[a-z0-9]{8,32}$/, so replace a missing or bad one.
+  s.player = typeof d.player === 'string' && /^[a-z0-9]{8,32}$/.test(d.player) ? d.player : newPlayerId();
   return s;
+}
+
+function newPlayerId() {
+  let id = '';
+  while (id.length < 16) id += Math.random().toString(36).slice(2);
+  return id.slice(0, 16);
 }
 
 export const maxCondition = (s) => (s.addons?.frame ? 8 : 5);

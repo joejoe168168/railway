@@ -5,7 +5,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { extname, join, normalize, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { createRooms } from './rooms.js';
+import { createRooms, MAX_MESSAGE_CHARS } from './rooms.js';
 import { createScores } from './scores.js';
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -72,12 +72,20 @@ const server = http.createServer(async (req, res) => {
 
 // ---------------- rooms (logic in rooms.js) ----------------
 const rooms = createRooms();
-const wss = new WebSocketServer({ server, path: '/ws' });
+// maxPayload: frames bigger than this close the socket before rooms.js ever sees them.
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 2 * MAX_MESSAGE_CHARS });
 wss.on('connection', (ws) => {
   const client = rooms.open(ws);
   ws.isAlive = true;
   ws.on('pong', () => { ws.isAlive = true; });
-  ws.on('message', (raw) => rooms.message(client, String(raw)));
+  ws.on('message', (raw, isBinary) => {
+    // A bad frame must never throw out of the socket callback (that would crash the server).
+    try {
+      if (isBinary || raw.length > 2 * MAX_MESSAGE_CHARS) return;
+      rooms.message(client, String(raw));
+    } catch { /* ignore */ }
+  });
+  ws.on('error', () => rooms.close(client));
   ws.on('close', () => rooms.close(client));
 });
 

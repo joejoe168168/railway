@@ -4,9 +4,24 @@
 // Boards: "L<n>" = Adventure level n, "D<yyyy-mm-dd>" = daily challenge, "game" = whole Adventure
 // (total stars, then total of best times), "rush" = most puzzles solved in a 2-minute Rush (then
 // the clock time of the last one). Each board keeps its best 100 entries.
+import { TOTAL_LEVELS } from './public/js/level.js';
+
 const KEEP = 100;
-const BOARD = /^(L([1-9]|[1-9]\d)|D\d{4}-\d\d-\d\d|rush)$/;
-const PLAYER = /^[a-z0-9]{8,32}$/;
+const BOARD = /^(L[1-9]\d{0,2}|D\d{4}-\d\d-\d\d|rush)$/;
+export const PLAYER = /^[a-z0-9]{8,32}$/;
+
+/** A board you can submit to: L1..L<TOTAL_LEVELS> (every Adventure level), a real daily date, or rush. */
+export function validBoard(board) {
+  if (typeof board !== 'string' || !BOARD.test(board)) return false;
+  if (board[0] === 'L') return Number(board.slice(1)) <= TOTAL_LEVELS;
+  if (board[0] === 'D') {
+    const day = board.slice(1);
+    const d = new Date(day + 'T00:00:00Z');
+    return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === day;
+  }
+  return true;
+}
+export const validPlayer = (player) => typeof player === 'string' && PLAYER.test(player);
 // sort: more puzzles (Rush), more stars, then faster
 const better = (a, b) => (b.solved || 0) - (a.solved || 0) || (b.stars || 0) - (a.stars || 0) || a.time - b.time;
 
@@ -14,7 +29,8 @@ export function createScores(store) {
   const load = async (board) => (await store.get('b:' + board)) || [];
 
   async function top(board, player) {
-    if (board !== 'game' && !BOARD.test(board)) return { error: 'bad board' };
+    if (board !== 'game' && !validBoard(board)) return { error: 'bad board' };
+    if (player !== null && player !== undefined && !validPlayer(player)) return { error: 'bad player' };
     const list = await load(board);
     const i = list.findIndex((e) => e.player === player);
     const strip = ({ name, time, stars, levels, solved }) => ({ name, time, stars, levels, solved });
@@ -27,7 +43,7 @@ export function createScores(store) {
     const time = Math.round(Number(body?.time) * 10) / 10;
     const stars = Number(body?.stars);
     const solved = Number(body?.solved);
-    if (!BOARD.test(board || '') || !PLAYER.test(player || '')) return { error: 'bad request' };
+    if (!validBoard(board) || !validPlayer(player)) return { error: 'bad request' };
     const rush = board === 'rush';
     if (rush ? !(Number.isInteger(solved) && solved >= 1 && solved <= 200 && time > 0 && time <= 120)
       : !(time >= 1 && time <= 3600) || ![1, 2, 3].includes(stars)) return { error: 'bad score' };
@@ -63,10 +79,15 @@ export function createScores(store) {
     await store.put('b:game', list.slice(0, KEEP));
   }
 
-  /** Handle GET /api/top?board=..&player=.. and POST /api/score. Returns [status, json]. */
+  /** Handle GET /api/top?board=..&player=.. and POST /api/score. Returns [status, json]; errors are 4xx. */
   async function handle(method, path, params, body) {
-    if (method === 'GET' && path === '/api/top') return [200, await top(params.get('board') || 'game', params.get('player'))];
-    if (method === 'POST' && path === '/api/score') {
+    if (path === '/api/top') {
+      if (method !== 'GET') return [405, { error: 'method not allowed' }];
+      const r = await top(params.get('board') || 'game', params.get('player'));
+      return [r.error ? 400 : 200, r];
+    }
+    if (path === '/api/score') {
+      if (method !== 'POST') return [405, { error: 'method not allowed' }];
       const r = await submit(body);
       return [r.error ? 400 : 200, r];
     }

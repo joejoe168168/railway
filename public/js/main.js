@@ -713,7 +713,7 @@ function launch(p) {
   sfx.whistle();
   reveal(p);
   renderPanel(p);
-  if (game.mode === 'online') { net.send({ t: 'run', choices: p.choices }); sendProgress(p); }
+  if (game.mode === 'online') { net.send({ t: 'run', choices: p.choices, round: game.round }); sendProgress(p); }
   const g = game;
   const single = g.mode === 'single';
   p.board.run(p.choices, {
@@ -1093,7 +1093,8 @@ net.on('round', (m) => {
   if (!online) return;
   online.opp = {};
   online.players = m.players;
-  const level = generateLevel(randomParams(m.difficulty, m.seed));
+  // the server picks the round: an Adventure level (m.level) or a random puzzle (difficulty + seed)
+  const level = generateLevel(m.level ? campaignParams(m.level) : randomParams(m.difficulty, m.seed));
   const meInfo = m.players.find((p) => p.id === net.id) || { name: save.name, color: PLAYER_COLORS[0], score: 0 };
   // your pattern on your room colour (gold would hide the colour, so it shows as plain here)
   const skin = { color: meInfo.color, pattern: save.skin.pattern === 'gold' ? 'plain' : save.skin.pattern };

@@ -2,7 +2,7 @@
 //   npx wrangler dev      ->  http://localhost:8787
 //   npx wrangler deploy
 import { DurableObject } from 'cloudflare:workers';
-import { createRooms } from './rooms.js';
+import { createRooms, MAX_MESSAGE_CHARS } from './rooms.js';
 import { createScores } from './scores.js';
 
 export default {
@@ -71,7 +71,13 @@ export class Lobby extends DurableObject {
     // stays awake only while someone is connected.
     serverSide.accept();
     const client = this.rooms.open(serverSide);
-    serverSide.addEventListener('message', (ev) => this.rooms.message(client, String(ev.data)));
+    serverSide.addEventListener('message', (ev) => {
+      // A bad frame must never throw out of the socket callback. Binary frames are ignored.
+      try {
+        if (typeof ev.data !== 'string' || ev.data.length > 2 * MAX_MESSAGE_CHARS) return;
+        this.rooms.message(client, ev.data);
+      } catch { /* ignore */ }
+    });
     const drop = () => this.rooms.close(client);
     serverSide.addEventListener('close', drop);
     serverSide.addEventListener('error', drop);
