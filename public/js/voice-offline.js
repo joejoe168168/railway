@@ -200,12 +200,19 @@ export function prepareOfflineModel() {
   return modelPromise;
 }
 
+function stopTracks(stream) {
+  try { stream?.getTracks().forEach((t) => t.stop()); } catch { /* already stopped */ }
+}
+
 export class OfflineVoice {
-  constructor() {
+  /** opts.loadModel replaces prepareOfflineModel (tests stub the 28 MB model with it). */
+  constructor(opts = {}) {
     const AC = window.AudioContext || window.webkitAudioContext;
     this.supported = !!(navigator.mediaDevices?.getUserMedia && AC && window.Worker && window.WebAssembly && window.indexedDB);
     this.AC = AC;
+    this.loadModel = opts.loadModel || prepareOfflineModel;
     this.active = false;
+    this.session = null; // the start attempt that owns the audio context, mic stream and recognizer
     this.onDirection = () => {};
     this.onControl = () => {};
     this.onTranscript = () => {};
@@ -215,43 +222,57 @@ export class OfflineVoice {
 
   static handles(lang) { return lang.startsWith('en'); }
 
+  /**
+   * Each call is one attempt that owns its own context and stream. The stream is attached
+   * to the attempt the moment the browser grants it, so a failed model, stop(), or a newer
+   * start() can always turn the microphone off, even when the grant arrives later.
+   */
   async start() {
     if (!this.supported) { this.onState('unsupported'); return false; }
-    this.active = true;
+    this._release(this.session); // a newer start supersedes any earlier attempt
     // Create the audio context now, inside the tap, or iOS keeps it suspended.
     const ctx = new this.AC();
-    this.ctx = ctx;
+    const s = { ctx, stream: null, rec: null, live: true };
+    this.session = s;
+    this.active = true;
+    const current = () => s.live && this.session === s && this.active;
     this.onState('loading');
+    const mic = navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } })
+      .then((stream) => {
+        s.stream = stream;
+        // Granted after this attempt failed, was stopped or was replaced: nobody will use it.
+        if (!current()) stopTracks(stream);
+        return stream;
+      });
     try {
-      const [model, stream] = await Promise.all([
-        prepareOfflineModel(),
-        navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } }),
-      ]);
-      this.stream = stream;
-      if (!this.active || this.ctx !== ctx) { this._release(ctx, stream); return false; }
+      const [model, stream] = await Promise.all([this.loadModel(), mic]);
+      if (!current()) { this._release(s); return false; }
       // Started without a tap (the mic coming back on for a new game): Safari keeps the audio
       // paused until the next touch, so don't wait for it here.
       await Promise.race([ctx.resume().catch(() => {}), new Promise((r) => setTimeout(r, 400))]);
+      if (!current()) { this._release(s); return false; }
       if (ctx.state !== 'running') {
         const wake = () => { if (ctx.state !== 'closed') ctx.resume().catch(() => {}); };
         for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, wake, { once: true, capture: true });
       }
       const rec = new model.KaldiRecognizer(ctx.sampleRate, JSON.stringify(WORDS));
-      rec.on('partialresult', (m) => this._heard(m.result.partial, false));
-      rec.on('result', (m) => this._heard(m.result.text, true));
+      s.rec = rec;
+      rec.on('partialresult', (m) => { if (current()) this._heard(m.result.partial, false); });
+      rec.on('result', (m) => { if (current()) this._heard(m.result.text, true); });
       const src = ctx.createMediaStreamSource(stream);
       const proc = ctx.createScriptProcessor(4096, 1, 1);
       proc.onaudioprocess = (e) => { try { rec.acceptWaveform(e.inputBuffer); } catch { /* recognizer removed */ } };
       src.connect(proc);
       proc.connect(ctx.destination);
-      this.rec = rec;
       this.applied = 0;
       this.onState('listening');
       return true;
     } catch (e) {
+      const mine = current();
+      this._release(s); // stops the stream now, or the moment a late grant arrives
+      if (!mine) return false; // stopped or replaced: stop() / the newer attempt reports state
       const denied = e?.name === 'NotAllowedError' || e?.name === 'SecurityError';
       this.active = false;
-      this._release(ctx, this.stream);
       this.onState(denied ? 'denied' : 'error', denied ? undefined : 'offline-model');
       return false;
     }
@@ -259,18 +280,25 @@ export class OfflineVoice {
 
   stop() {
     this.active = false;
-    this._release(this.ctx, this.stream);
+    this._release(this.session);
     this.onState('off');
   }
 
   setLang() { /* English only */ }
 
-  _release(ctx, stream) {
-    try { this.rec?.remove(); } catch { /* already gone */ }
-    this.rec = null;
-    stream?.getTracks().forEach((t) => t.stop());
-    if (ctx && ctx.state !== 'closed') ctx.close().catch(() => {});
-    if (this.ctx === ctx) { this.ctx = null; this.stream = null; }
+  // Read-only views of the live attempt (null while idle).
+  get ctx() { return this.session?.ctx ?? null; }
+  get stream() { return this.session?.stream ?? null; }
+  get rec() { return this.session?.rec ?? null; }
+
+  _release(s) {
+    if (!s) return;
+    s.live = false;
+    try { s.rec?.remove(); } catch { /* already gone */ }
+    s.rec = null;
+    stopTracks(s.stream);
+    if (s.ctx && s.ctx.state !== 'closed') s.ctx.close().catch(() => {});
+    if (this.session === s) this.session = null;
   }
 
   _heard(raw, final) {
