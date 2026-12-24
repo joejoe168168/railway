@@ -71,7 +71,7 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = quality.tier === 'low' ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 // Shadow maps are redrawn by hand (see frame()): every frame on high, every other frame on phones.
 renderer.shadowMap.autoUpdate = false;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMapping = THREE.NeutralToneMapping; // keeps paint colours rich (ACES washed them out)
 renderer.toneMappingExposure = 1.05;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.autoClear = false;
@@ -802,6 +802,8 @@ function launch(p) {
     clock: g.mode === 'online' ? () => performance.now() : undefined,
     ...whileLive(live, launchHandlers(p, g, single)),
   });
+  // the ride-along camera: single player only, and not in a Rush (a new board every few seconds)
+  if (single && !g.rush && save.settings.ride !== false && !save.settings.motion) p.board.chase?.();
 }
 
 /** What a launch does on the way: chuffs, the crash, the arrival and the end of the run (crash or win). */
@@ -2228,7 +2230,7 @@ function frame(now) {
     const { x, y, w, h } = v.rect;
     renderer.setViewport(x, H - y - h, w, h);
     renderer.setScissor(x, H - y - h, w, h);
-    const cam = v.board.camera;
+    const cam = v.board.viewCamera?.(paused ? 0 : dt * timeScale) || v.board.camera; // the ride-along camera, while it is out
     const sh = v.board.shake;
     // fly-in when a level starts: swoop down from high up and round to the side
     const intro = v.player && v.board.camTarget ? Math.min(1, v.board.time / 1.5) : 1;
@@ -2399,7 +2401,7 @@ function garageScene() {
 }
 function garageTrain(skin) {
   const g = garageScene();
-  if (g.train) g.turntable.remove(g.train.group);
+  if (g.train) { g.turntable.remove(g.train.group); g.train.dispose(); }
   g.train = makeTrain(skin.color, { skin });
   g.train.parts.forEach((part, i) => part.position.set(1.3 - g.train.offsets[i], 0.12, 0));
   g.turntable.add(g.train.group);

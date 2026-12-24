@@ -27,18 +27,18 @@ const POND_STYLE = { snow: 'ice', volcano: 'lava', candy: 'candy' };
 
 export const THEMES = {
   meadow: { critters: ['butterflies', 'birds', 'balloons', 'ducks'], sky: ['#6ec3f4', '#dff4ff'], ground: ['#a0d56c', '#91c95f'], rim: ['#82bf56', '#78b54e'], dirt: '#9a6a43', rock: '#7c6a5d', fog: '#d4efff', sun: '#fff1d6', sunI: 2.6, hemi: ['#d6f0ff', '#5d7d3c'], hemiI: 1.1, cloud: '#ffffff' },
-  autumn: { critters: ['birds', 'balloons', 'ducks'], drift: 'leaves', sky: ['#f5a26f', '#ffe9cf'], ground: ['#b8c46a', '#adba60'], rim: ['#9caa50', '#94a24a'], dirt: '#8e5a3a', rock: '#6f5a4e', fog: '#ffe3c4', sun: '#ffd9a8', sunI: 2.5, hemi: ['#ffe0c2', '#7a5a2c'], hemiI: 1.05, cloud: '#fff5ea' },
+  autumn: { critters: ['birds', 'balloons', 'ducks'], drift: 'leaves', sky: ['#f5a26f', '#ffe9cf'], ground: ['#d6d47c', '#cbc86f'], rim: ['#c3b962', '#b9ae59'], dirt: '#8e5a3a', rock: '#6f5a4e', fog: '#ffe3c4', sun: '#ffd9a8', sunI: 2.5, hemi: ['#ffe0c2', '#7a5a2c'], hemiI: 1.05, cloud: '#fff5ea' },
   snow:   { drift: 'snow', critters: ['penguins'], sky: ['#8cb8e6', '#eef5ff'], ground: ['#f5f8fc', '#e9f0f8'], rim: ['#dce7f3', '#d3e0ee'], dirt: '#7d6e68', rock: '#5f6670', fog: '#e8f1fb', sun: '#f4f8ff', sunI: 2.2, hemi: ['#e6f0ff', '#8090a8'], hemiI: 1.15, cloud: '#ffffff' },
-  desert: { drift: 'dust', critters: ['tumbleweeds', 'birds', 'balloons'], sky: ['#ff9f6b', '#ffe6b5'], ground: ['#f0cd8c', '#e7c27d'], rim: ['#dcae67', '#d4a55f'], dirt: '#b3703d', rock: '#93583a', fog: '#ffe0b5', sun: '#ffe2b0', sunI: 2.8, hemi: ['#ffe8c8', '#9a6a3a'], hemiI: 1.0, cloud: '#fff8ee' },
+  desert: { drift: 'dust', critters: ['tumbleweeds', 'birds', 'balloons'], sky: ['#ff9f6b', '#ffe6b5'], ground: ['#f8e0aa', '#f1d59b'], rim: ['#ecca8d', '#e4c081'], dirt: '#b3703d', rock: '#93583a', fog: '#ffe0b5', sun: '#ffe2b0', sunI: 2.8, hemi: ['#ffe8c8', '#9a6a3a'], hemiI: 1.0, cloud: '#fff8ee' },
   quarry: { critters: ['birds', 'truck'], sky: ['#9fb7c9', '#eef1f2'], ground: ['#c9c2a8', '#bfb89d'], rim: ['#aaa38a', '#a19a82'], dirt: '#857565', rock: '#6f6a64', fog: '#e7eaea', sun: '#fff4e0', sunI: 2.5, hemi: ['#eef2f5', '#6f6a5a'], hemiI: 1.1, cloud: '#ffffff' },
-  volcano: { drift: 'embers', critters: ['birds', 'volcano'], birdColor: '#3a2a2e', sky: ['#5a3a6e', '#ff9e6b'], ground: ['#a8907f', '#9f8776'], rim: ['#7f6a60', '#776258'], dirt: '#4a3530', rock: '#3d3230', fog: '#c98a7a', sun: '#ffc39a', sunI: 2.6, hemi: ['#ffd0b5', '#4a2a2a'], hemiI: 1.0, cloud: '#e8d6d6' },
-  city:   { critters: ['birds', 'helicopter'], birdColor: '#6b6f7a', sky: ['#5fa8f0', '#e3f1ff'], ground: ['#b4dc8c', '#a9d282'], rim: ['#b9b4ae', '#afaaa4'], dirt: '#7d7068', rock: '#6c6a70', fog: '#dcecfb', sun: '#fff3dc', sunI: 2.6, hemi: ['#e2f0ff', '#5f7050'], hemiI: 1.1, cloud: '#ffffff', hill: ['#6fae55', '#8a8378'] },
-  mountain: { critters: ['birds', 'goat'], drift: 'mist', sky: ['#7aa9d8', '#eef5fb'], ground: ['#9acb72', '#90c169'], rim: ['#7fae5c', '#77a655'], dirt: '#6e5b4c', rock: '#6a6f74', fog: '#e4edf5', sun: '#fff6e6', sunI: 2.4, hemi: ['#e6f0fb', '#56704a'], hemiI: 1.15, cloud: '#ffffff', hill: ['#7f8a78', '#6a9a50'], snowcap: true },
-  reef:   { critters: ['turtle'], sky: ['#0f6fae', '#8ee6ee'], skyLow: '#0a3f73', ground: ['#f2dfb0', '#ecd6a2'], rim: ['#e3cb93', '#dbc28a'], dirt: '#a8865a', rock: '#5d7380', fog: '#6cc8dc', sun: '#d8fbff', sunI: 2.1, hemi: ['#c4f6ff', '#2a6a7a'], hemiI: 1.3, cloud: '#ffffff', hill: ['#6f8fa0', '#f0dca8'], water: 'goo', noClouds: true, noIslands: true, extras: 'reef' },
+  volcano: { drift: 'embers', critters: ['birds', 'volcano'], birdColor: '#3a2a2e', sky: ['#5a3a6e', '#ff9e6b'], ground: ['#bca898', '#b29d8d'], rim: ['#94807a', '#8b7670'], dirt: '#4a3530', rock: '#3d3230', fog: '#c98a7a', sun: '#ffc39a', sunI: 2.6, hemi: ['#ffd0b5', '#4a2a2a'], hemiI: 1.0, cloud: '#e8d6d6' },
+  city:   { critters: ['birds', 'helicopter'], birdColor: '#6b6f7a', sky: ['#5fa8f0', '#e3f1ff'], ground: ['#bfe09a', '#b2d68c'], rim: ['#cdc6bd', '#c3bbb1'], dirt: '#7d7068', rock: '#6c6a70', fog: '#dcecfb', sun: '#fff3dc', sunI: 2.6, hemi: ['#e2f0ff', '#5f7050'], hemiI: 1.1, cloud: '#ffffff', hill: ['#6fae55', '#8a8378'] },
+  mountain: { critters: ['birds', 'goat'], drift: 'mist', sky: ['#7aa9d8', '#eef5fb'], ground: ['#aed388', '#a2c97b'], rim: ['#94ba6e', '#8aaf65'], dirt: '#6e5b4c', rock: '#6a6f74', fog: '#e4edf5', sun: '#fff6e6', sunI: 2.4, hemi: ['#e6f0fb', '#56704a'], hemiI: 1.15, cloud: '#ffffff', hill: ['#7f8a78', '#6a9a50'], snowcap: true },
+  reef:   { critters: ['turtle'], sky: ['#0f6fae', '#8ee6ee'], skyLow: '#0a3f73', ground: ['#ffe9bd', '#f9deac'], rim: ['#f6d79c', '#eecd90'], dirt: '#a8865a', rock: '#5d7380', fog: '#6cc8dc', sun: '#fff6e0', sunI: 2.2, hemi: ['#b8ecff', '#3a7a86'], hemiI: 1.2, wisp: '#8ee6ee', wispI: 0.22, back: '#6fe0ff', backI: 1.1, cloud: '#ffffff', hill: ['#6f8fa0', '#f0dca8'], water: 'goo', noClouds: true, noIslands: true, extras: 'reef' },
   space:  { critters: ['ufo'], sky: ['#2a1f66', '#5b4aa8'], skyLow: '#0d0b2e', ground: ['#d6d0e6', '#ccc5de'], rim: ['#ada3c8', '#a59bc0'], dirt: '#5b4f80', rock: '#4a4068', fog: '#2b2266', sun: '#fff4e8', sunI: 2.5, hemi: ['#d4ccff', '#3a2a5a'], hemiI: 1.05, cloud: '#ffffff', stars: 1, hill: ['#8a7fb0', '#dcd5ee'], water: 'goo', noClouds: true, noIslands: true, extras: 'space', wisp: '#c06ae0', wispI: 0.5, back: '#b58cff', backI: 1.1 },
   garden: { critters: ['butterflies', 'balloons', 'skyLanterns'], sky: ['#7cc4ee', '#fff0f4'], ground: ['#a6d97c', '#9bd172'], rim: ['#8cc466', '#84bb5f'], dirt: '#8a5a44', rock: '#7a7068', fog: '#ffe9f1', sun: '#fff0e6', sunI: 2.5, hemi: ['#fff0f6', '#5d7d3c'], hemiI: 1.12, cloud: '#ffffff', hill: ['#6aa84a', '#8fcf63'], islandTree: '#ffb7d5', extras: 'garden' },
   toy:    { drift: 'soap', critters: ['toyPlanes', 'jackBox', 'xylophone'], sky: ['#8fd3ff', '#fff4d6'], ground: ['#cdeccf', '#bfe5c2'], rim: ['#ffe7ad', '#ffe09a'], dirt: '#e58b6a', rock: '#9c89b8', fog: '#fff1e0', sun: '#fff6e8', sunI: 2.6, hemi: ['#fffaf0', '#7a9a8a'], hemiI: 1.15, cloud: '#ffffff', hill: ['#ff8fab', '#ffc2d1'], islandTree: '#5cd17a' },
-  dino:   { critters: ['dino', 'birds', 'hatch'], birdColor: '#7a5a6a', birdScale: 1.8, sky: ['#86cfae', '#fbf3cf'], ground: ['#7cc256', '#72b84d'], rim: ['#669f45', '#5f963f'], dirt: '#7a5a3a', rock: '#8a7a5e', fog: '#e6f0c8', sun: '#fff1c8', sunI: 2.5, hemi: ['#f4ffe0', '#4a6a3a'], hemiI: 1.1, cloud: '#fffbea', hill: ['#5f8f3f', '#7aa84f'] },
+  dino:   { critters: ['dino', 'birds', 'hatch'], birdColor: '#7a5a6a', birdScale: 1.8, sky: ['#86cfae', '#fbf3cf'], ground: ['#a2d26c', '#95c75f'], rim: ['#86b655', '#7cab4c'], dirt: '#7a5a3a', rock: '#8a7a5e', fog: '#e6f0c8', sun: '#fff1c8', sunI: 2.5, hemi: ['#f4ffe0', '#4a6a3a'], hemiI: 1.1, cloud: '#fffbea', hill: ['#5f8f3f', '#7aa84f'] },
   candy:  { drift: 'sprinkles', critters: ['butterflies', 'gingerbread'], sky: ['#ff9fd0', '#fff2fa'], ground: ['#ffe4f1', '#ffd9ec'], rim: ['#ffc2df', '#ffb9da'], dirt: '#8a4b33', rock: '#6b3a28', fog: '#ffe6f3', sun: '#fff0f6', sunI: 2.5, hemi: ['#fff0fa', '#b0688a'], hemiI: 1.15, cloud: '#ffffff', hill: ['#a8653f', '#fff7fb'] },
 };
 
@@ -62,10 +62,11 @@ function gapTexture() {
   const c = document.createElement('canvas');
   c.width = c.height = 128;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = 'rgba(255,255,255,0.18)';
-  ctx.beginPath(); ctx.roundRect(8, 8, 112, 112, 18); ctx.fill();
-  ctx.setLineDash([14, 10]);
-  ctx.lineWidth = 7;
+  // a shaded bed with white dashes: stands out on grass, sand, snow and icing alike
+  ctx.fillStyle = 'rgba(52,40,64,0.34)';
+  ctx.beginPath(); ctx.roundRect(8, 8, 112, 112, 20); ctx.fill();
+  ctx.setLineDash([15, 10]);
+  ctx.lineWidth = 9;
   ctx.strokeStyle = '#ffffff';
   ctx.stroke();
   gapTex = shared(new THREE.CanvasTexture(c));
@@ -455,7 +456,7 @@ export class Board {
     }
     if (!this.train) return;
     const loco = this.train.parts[0];
-    if (this.q.name !== 'low') {
+    if (this.q?.name !== 'low') {
       const head = new THREE.SpotLight('#fff1c4', 30, 10, 0.55, 0.7, 1.6);
       head.position.set(0.8, 0.9, 0);
       head.target.position.set(4, 0, 0);
@@ -895,7 +896,7 @@ export class Board {
       // wheels and smoke
       run.train.roll(moved);
       run.chuff += moved;
-      if (!run.ghost && this.q.name !== 'low' && run.v > TRAIN_VMAX * 0.92) this.speedLines(run, moved);
+      if (!run.ghost && this.q && this.q.name !== 'low' && run.v > TRAIN_VMAX * 0.92) this.speedLines(run, moved);
       if (run.chuff > 0.55) {
         run.chuff = 0;
         const loco = run.train.parts[0];
@@ -904,7 +905,7 @@ export class Board {
           this.puff(c.x, c.y, c.z, 0.62, run.ghost ? '#dddddd' : '#ffffff');
         }
         // a little dust from the last wagon's wheels
-        if (!run.ghost && this.q.name !== 'low' && run.v > 1.5 && this.theme.extras !== 'reef') {
+        if (!run.ghost && this.q && this.q.name !== 'low' && run.v > 1.5 && this.theme.extras !== 'reef') {
           const p = run.train.parts.at(-1).position;
           this.puff(p.x + (Math.random() - 0.5) * 0.5, 0.14, p.z + (Math.random() - 0.5) * 0.5, 0.42, this.dustColor, false, 0.25);
         }
@@ -1307,7 +1308,7 @@ export class Board {
     this.runs = this.runs.filter((r) => !r.dead);
 
     // waiting at the station with steam up
-    if (!this.runs.length && this.train?.parts[0].userData.chimney && t > (this.nextSigh || 0.8) && this.q.name !== 'low') {
+    if (!this.runs.length && this.train?.parts[0].userData.chimney && t > (this.nextSigh || 0.8) && this.q?.name !== 'low') {
       this.nextSigh = t + 1.1 + Math.random() * 0.7;
       const loco = this.train.parts[0], c = loco.localToWorld(tmpV.copy(loco.userData.chimney));
       this.puff(c.x, c.y, c.z, 0.42, '#ffffff', false, 0.7);
@@ -1419,11 +1420,11 @@ export class Board {
   /**
    * chase(true) right after run(): the camera glides down behind the player's train, follows it, and glides
    * back when it stops (or when the player turns the board by hand). chase(false) sends it back early.
-   * Does nothing for people who asked their device for less motion. The frame loop draws with viewCamera(dt).
+   * Does nothing for people who asked for less motion (their device's setting, or quality.calm from Settings). The frame loop draws with viewCamera(dt).
    */
   chase(on = true) {
     if (!on) { if (this.ride) this.ride.on = false; return; }
-    if (!this.camTarget || (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
+    if (!this.camTarget || quality.calm || (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
     if (this.ride) Object.assign(this.ride, { on: true, hold: 0 });
     else this.ride = { on: true, hold: 0, k: 0, off: 0, el: null, at: null, base: null };
     if (!this.rideCam) this.rideCam = new THREE.PerspectiveCamera(this.camera.fov, 1, this.camera.near, this.camera.far);
@@ -1462,9 +1463,9 @@ export class Board {
       R.el = R.el === null ? el : R.el + (el - R.el) * (1 - Math.exp(-dt * 2));
     }
     if (!R.at) { this.ride = null; return base; }
-    // near enough to see about four tiles, but at least 9 away: above every roof, tower and hill
+    // near enough to see five or six tiles, but at least 10 away: above every roof, tower and hill
     const tan = Math.tan(THREE.MathUtils.degToRad(base.fov / 2));
-    const near = Math.max(9 / (2 * tan * base.aspect * lens.freeX), 7 / (2 * tan * lens.freeY), 9), dist1 = Math.min(near, dist0 * 0.85);
+    const near = Math.max(11 / (2 * tan * base.aspect * lens.freeX), 8.5 / (2 * tan * lens.freeY), 10), dist1 = Math.min(near, dist0 * 0.85);
     const e = ease(R.k), az = az0 + R.off * e, el = el0 + (Math.min(R.el, 1.2) - el0) * e, d = dist0 * (dist1 / dist0) ** e;
     const cam = this.rideCam, tgt = tmpV2.copy(this.camTarget).lerp(R.at, e);
     cam.position.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).multiplyScalar(d).add(tgt);

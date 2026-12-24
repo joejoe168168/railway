@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { bean, mergeParts, shared, shiny, pebbly } from './fx.js';
+import { bean, mergeParts, disposeTree, shared, shiny, pebbly } from './fx.js';
 import { EXTRA_SCENERY } from './scenery2.js';
 
 export const CELL = 2;
@@ -1199,5 +1199,5 @@ export function makeTrain(color, { ghost = false, skin = null, driver = false, m
   }
   // turn the wheels by a distance rolled (and the rods and wind-up key with them)
   const roll = (d) => { for (const w of wheels) w.mesh.rotation.y -= d / w.r; for (const f of rollers) f(); };
-  return { group, parts: [loco, car1, car2], offsets: [0, 1.42, 2.72], wheels, roll, color, driver: drv };
+  return { group, parts: [loco, car1, car2], offsets: [0, 1.42, 2.72], wheels, roll, color, driver: drv, dispose: () => disposeTree(group) };
 }
