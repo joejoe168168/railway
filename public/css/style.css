@@ -564,7 +564,7 @@ body:not(.solo) .dimmer .peek { display: none; }
    things on the left, the ways to play and the shelf of tools on the right. */
 .title-card { width: min(560px, 100%); display: flex; flex-direction: column; gap: 12px; padding: 14px 14px 12px; }
 @media (orientation: portrait) and (max-width: 480px) { #scr-title { padding-top: max(8px, var(--sa-t, env(safe-area-inset-top))); padding-bottom: max(8px, var(--sa-b, env(safe-area-inset-bottom))); } .wallet em { display: none; }
-  .big-btn.hero.hero { gap: 10px; padding: 12px 14px; } .big-btn.hero.hero > i:first-child { width: 46px; height: 46px; font-size: 22px; } .big-btn.hero.hero .hero-train { font-size: 38px; } .big-btn.hero.hero small { font-size: 14.5px; }
+  .big-btn.hero.hero { gap: 10px; padding: 12px 14px; } .big-btn.hero.hero > i:first-child { width: 46px; height: 46px; font-size: 22px; } .big-btn.hero.hero .hero-train { font-size: 38px; } .big-btn.hero.hero small { font-size: 14.5px; white-space: normal; }
 }
 .tc-left, .tc-right { display: flex; flex-direction: column; gap: 9px; min-width: 0; }
 .wallet em { font-style: normal; }
@@ -623,7 +623,7 @@ body:not(.solo) .dimmer .peek { display: none; }
 .menu-grid .big-btn i { font-size: 31px; margin-bottom: 4px; }
 .menu-grid .big-btn small { font-size: 11.5px; font-weight: 700; opacity: 1; margin-top: 1px; white-space: nowrap; }
 .menu-row { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; margin-top: 5px; }
-.tool { display: flex; flex-direction: column; align-items: center; gap: 3px; min-height: 58px; padding: 6px 1px 4px; border-radius: 13px; background: #fff; box-shadow: 0 3px 0 var(--line); font-weight: 700; font-size: 11.5px; line-height: 1.05; color: var(--ink); position: relative; }
+.tool { display: flex; flex-direction: column; align-items: center; gap: 3px; min-height: 58px; padding: 6px 1px 4px; border-radius: 13px; background: #fff; box-shadow: 0 3px 0 var(--line); font-weight: 700; font-size: 11px; letter-spacing: -0.35px; line-height: 1.05; color: var(--ink); position: relative; }
 .tool:hover { background: #f3f0ff; }
 .tool:active { transform: translateY(2px); }
 .tool i { font-size: 23px; }
@@ -802,6 +802,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
 /* ---------- windows ---------- */
 .modal-card { max-height: calc(100dvh - 32px); overflow-y: auto; }
 .modal-btns .big-btn.main { flex-basis: 100%; font-size: 24px; padding: 15px 10px; }
+@media (orientation: landscape) and (max-height: 560px) { .modal-btns .big-btn.main { flex: 1.5 1 0; font-size: 20px; padding: 10px; } } /* these buttons share one row */
 .nudge { font-weight: 800; color: #7a5200 !important; background: #fff3cf; border-radius: 12px; padding: 6px 12px; display: inline-block; }
 .stars span.on { animation-delay: 0.2s; } .stars span.on:nth-child(2) { animation-delay: 0.53s; } .stars span.on:nth-child(3) { animation-delay: 0.86s; } /* in step with celebrate() */
 #coin-count { display: inline-block; min-width: 1.2em; text-align: left; font-variant-numeric: tabular-nums; }

@@ -19,7 +19,7 @@ import { PAINTS, PATTERN_SHOP, ENGINES, hasEngine, ADDONS, CHECKIN_REWARDS, REPA
 import { ARCADE, ArcadeRun, arcadeInfo } from './arcade.js';
 import { esc } from './util.js';
 import { t, setUiLang, UI_LANGS } from './i18n.js';
-import { focusables, moveFocus, nudge, trapTab } from './focus.js';
+import { moveFocus, nudge, trapTab } from './focus.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -67,12 +67,16 @@ window.addEventListener('storage', (e) => {
   adopting = true; // drawing it again must not write it back
   try { adoptSave(readSave(e.newValue), e.newValue); } finally { adopting = false; }
 });
+function setVolumes() { // the music player reads its slider by itself (music.js)
+  audio.setMusicVolume?.(save.settings.musicVol);
+  audio.setSfxVolume?.(save.settings.sfxVol);
+}
 /** Everything the settings switch on outside the game itself: sound, language, motion, text size. */
 const lessMotion = matchMedia('(prefers-reduced-motion: reduce)');
 function applySettings() {
   const s = save.settings;
   setSound(s.sound);
-  audio.setVolumes?.({ music: s.musicVol, sfx: s.sfxVol });
+  setVolumes();
   setUiLang(s.uiLang);
   document.documentElement.lang = s.uiLang === 'zh' ? 'zh-Hant-HK' : 'en';
   quality.calm = s.motion || lessMotion.matches; // no camera swoops or shakes; style.css stops its loops
@@ -1883,7 +1887,7 @@ $('#set-buzz').addEventListener('change', (e) => { save.settings.buzz = e.target
 $('#set-sound').addEventListener('change', (e) => { save.settings.sound = e.target.checked; setSound(e.target.checked); persist(); syncSoundBtn(); });
 $('#set-unlock').addEventListener('change', (e) => { save.settings.unlock = e.target.checked; persist(); });
 for (const [id, key] of [['#set-music', 'musicVol'], ['#set-sfx', 'sfxVol']]) {
-  $(id).addEventListener('input', (e) => { save.settings[key] = Number(e.target.value) / 100; e.target.style.setProperty('--v', e.target.value + '%'); audio.setVolumes?.({ music: save.settings.musicVol, sfx: save.settings.sfxVol }); });
+  $(id).addEventListener('input', (e) => { save.settings[key] = Number(e.target.value) / 100; e.target.style.setProperty('--v', e.target.value + '%'); setVolumes(); });
   $(id).addEventListener('change', () => { persist(); unlockAudio(); if (key === 'sfxVol') sfx.ding(); });
 }
 for (const [id, key] of [['#set-ride', 'ride'], ['#set-motion', 'motion'], ['#set-bigtext', 'bigText']]) {

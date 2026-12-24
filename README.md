@@ -78,6 +78,15 @@ Rush has a mission too: *Solve 5 puzzles in one Rush*.
 
 Per Adventure level (more stars, then the fastest time), for today's Daily Challenge (the fastest time, then more stars; on a tie the earlier run stays ahead), the most puzzles in a Rush (then the quickest), and for the whole game (total stars, then total time). Scores are stored by the server (`data/scores.json` with Node, a Durable Object on Cloudflare). Your progress, coins and garage stay on your device.
 
+**Fair rankings:** the ⚡ Turbo engine and the 🧊 Time freeze help with your own stars and best times, but the Daily and level rankings compare players. The time sent there is the drive at the normal engine's speed, with the frozen seconds counted (`rankedTime` in `progress.js`). The win window says so when it makes a difference.
+
+### 🧳 My journey, settings and moving a save
+
+- **My journey** (title screen): levels, stars, trains driven home, best streak, fastest level, favourite world, mini-game bests and progress per world.
+- **Settings** also has music and sound sliders, *Ride along with the train*, *Less motion* (a calm camera and no looping animations; a device set to reduced motion gets it by itself), *Bigger text and buttons* and the language of the game.
+- **Copy or save it / Load it here** (Settings, My progress) turns the whole save into a code or a small file for another device. A code that was cut short is refused, and loading asks first because it replaces the save there.
+- Two open tabs share one save: what one tab wins shows up in the other.
+
 ## Controls
 
 | Action | Solo / online | P1 (local) | P2 (local) | P3 (local) | Gamepad |
@@ -89,6 +98,8 @@ Per Adventure level (more stars, then the fastest time), for today's Daily Chall
 | Go! | Enter or Space | Space | Enter | O | A / Start |
 
 Extra keys: `H` hint (solo), `C` clear, `M` microphone, `Esc` pause.
+
+**Menus** work without a mouse too: arrow keys or Tab move between buttons, Enter presses, Esc goes back. On a gamepad: D-pad, A, B for back, and Select pauses a game. In local races the first connected gamepad is P1, the next P2. A single-player game pauses by itself when you switch to another tab or app.
 
 **Touch:** tap the big ↰ ⬆ ↱ buttons, tap a placed piece on the board to change it, or **swipe**: press on the glowing gap and drag towards the tile the track should go to. One long swipe along the route can fill several gaps. On the first Adventure levels a cartoon hand shows the swipe and the GO button, for children who can't read yet. Tap your train to toot its horn (a steam whistle, the Tram's bell, the Bullet train's chime or the Toy Train's squeeze horn).
 
@@ -175,7 +186,8 @@ public/models/       offline English voice model, split into <25 MB parts (joine
 public/sw.js         service worker (offline play); manifest.webmanifest + icons/ for Add to Home Screen
 public/js/audio.js   synthesised sound effects (no audio files)
 public/js/net.js     WebSocket client
-public/js/progress.js  par times and stars, coins, check-in, garage items, add-ons, repairs
+public/js/progress.js  par times and stars, coins, check-in, garage items, add-ons, repairs, reading and checking the save, export / import
+public/js/focus.js   moving the focus with arrow keys or a gamepad, keeping Tab inside a window
 public/js/main.js    game modes, input, UI
 ```
 
