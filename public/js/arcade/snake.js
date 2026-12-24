@@ -316,7 +316,7 @@ export function create(ctx, opts = {}) {
 
   // ---------- state of the picture ----------
   let now = 0, started = false, lastReal = 0, avgGap = 16;
-  let yaw = 0, slipX = 0, slipZ = 0, shownX = 0, shownZ = 0, rolled = 0, lastSteps = 0, snap = true;
+  let yaw = 0, slipX = 0, slipZ = 0, shownX = 0, shownZ = 0, lastSteps = 0, snap = true;
   let crashAt = -1, crashDone = false, puffAt = 0, blinkAt = 2, jumpAt = -9, showArrows = false, tootAt = -9, arrowsK = 0;
   const waves = [];      // times of recent pick-ups: a happy hop runs down the train
   const loose = [];      // wagons off the train: { kind, x, z, yaw, at, tx, tz, mode }
@@ -502,7 +502,7 @@ export function create(ctx, opts = {}) {
       signThing.station = true;
       signThing.ring.visible = false;
     }
-    if (g.station) { const s = `🚉 +${dropBonus(g.wagons.length + g.pending.length)} 🪙`; if (s !== signText || !sign) setSign(s); }
+    if (g.station) { const n = g.wagons.length + g.pending.length, s = n ? `🚉 +${dropBonus(n)} 🪙` : ''; if (s !== signText) setSign(s); }
     if (g.tunnel) g.tunnel.ends.forEach((e, i) => { const id = g.tunnel.id + (i ? 0.5 : 0); if (!things.has(id)) { const th = newThing(id, 'tunnel', '#c9a2ff', () => solo(geo('tunnel', tunnelGeo)), e.x, e.y); th.tunnel = true; th.ring.visible = false; } });
     let warn = 0;
     for (const th of [...things.values()]) {
@@ -604,13 +604,13 @@ export function create(ctx, opts = {}) {
       }
       case 'wagon': joined = now; break;
       case 'power': sfx.twinkle(); break;
-      case 'tunnel': sfx.twinkle(); if (!said.has('tunnel')) { said.add('tunnel'); ctx.toast(t('🌀 Magic tunnels!'), t('In one side, out of the other'), '', { life: 2 }); } break;
+      case 'tunnel': sfx.twinkle(); if (!said.has('tunnel')) { said.add('tunnel'); tell(t('🌀 Magic tunnels!'), t('In one side, out of the other'), '', 2); } break;
       case 'powerUp': {
         const th = things.get(e.id);
         if (th) { th.gone = now; th.fly = true; th.item.visible = true; }
         sfx.chime();
         b.burstStars(px(e.x), 1, pz(e.y), 20, 0.8);
-        ctx.toast(...POWER_TEXT[e.kind].map((s) => t(s)), 'good', { life: 1.6 });
+        tell(...POWER_TEXT[e.kind].map((k) => t(k)), 'good', 1.6);
         break;
       }
       case 'powerEnd': sfx.undo(); break;
@@ -619,7 +619,7 @@ export function create(ctx, opts = {}) {
       case 'rock': landed.set(g.rocks.find((r) => r.x === e.x && r.y === e.y)?.id, now); sfx.clatter(); b.shake = Math.max(b.shake, 0.12); for (let i = 0; i < 5; i++) b.puff(px(e.x), 0.2, pz(e.y), 0.4, '#d8cfc4', true); break;
       case 'station':
         horn(ctx.skin?.engine);
-        ctx.toast(t('🚉 The station is open!'), t('Drive through it, or grow first for more coins'), '', { life: 2.4 });
+        tell(t('🚉 The station is open!'), t('Drive through it, or grow first for more coins'), '', 2.4);
         break;
       case 'deliver': {
         const n = e.kinds.length, gap = Math.min(0.08, 0.95 / Math.max(1, n));
@@ -633,7 +633,7 @@ export function create(ctx, opts = {}) {
         ctx.buzz([30, 40, 30]);
         cheer(3);
         say(`+${e.coins} 🪙`, px(e.x), pz(e.y), '#f2a516');
-        ctx.toast(t('🎉 {n} wagons delivered!', { n: e.n }), t('+{n} coins', { n: e.coins }), 'good', { life: 1.5 });
+        tell(t('🎉 {n} wagons delivered!', { n: e.n }), t('+{n} coins', { n: e.coins }), 'good', 1.5);
         break;
       }
       case 'world': {
@@ -644,10 +644,11 @@ export function create(ctx, opts = {}) {
         const nb = newBoard(e.world);
         nb.time = 3; // (no fly-in: the train is on its way)
         nb.animators.forEach((f) => f(nb.time, 0));
-        ctx.setBoard(nb);
+        ctx.setBoard(nb); // (disposes the old board)
+        b.rocks.dispose();
         nb.burstConfetti(shownX, shownZ, 1.2, 50);
         const w = WORLDS.find((k) => k.theme === themeOf(e.world));
-        ctx.toast(`${w.icon} ${t('Next stop: {place}', { place: t(w.name) })}`, '', '', { life: 1.6 });
+        tell(`${w.icon} ${t('Next stop: {place}', { place: t(w.name) })}`, '', '', 1.6);
         horn(ctx.skin?.engine);
         break;
       }
@@ -659,7 +660,7 @@ export function create(ctx, opts = {}) {
         b.shake = 0.2;
         for (let i = 0; i < 10; i++) b.puff(shownX, 0.5, shownZ, 0.5, i % 2 ? '#ffffff' : '#ffd23f', true);
         e.kinds.forEach((kind, i) => { const c = e.cells[i]; loose.push({ kind, x: px(c.x), z: pz(c.y), yaw: Math.atan2(-DY[c.h], DX[c.h]), at: now + i * 0.04, tx: px(c.x) + (noise(i, 5) - 0.5) * 5, tz: pz(c.y) + (noise(i, 6) - 0.5) * 5, mode: 'cut', spin: i % 2 ? 1 : -1 }); });
-        ctx.toast(t('🛟 Boing! Saved by the bumper'), t('Careful now: it works only once'), '', { life: 2 });
+        tell(t('🛟 Boing! Saved by the bumper'), t('Careful now: it works only once'), '', 2);
         break;
       }
       case 'crash':
@@ -673,6 +674,8 @@ export function create(ctx, opts = {}) {
         break;
     }
   }
+  /** A pop-up. On a landscape phone only the headline: a second line would cover the far rows of the board. */
+  const tell = (title, sub, cls, life) => ctx.toast(title, innerHeight < 480 ? '' : sub, cls, { life });
   let cheerTill = 0;
   const cheer = (sec) => { cheerTill = Math.max(cheerTill, now + sec); };
 
@@ -731,12 +734,12 @@ export function create(ctx, opts = {}) {
   const drags = new Map(); // finger → where its last turn was
   function tapped(p) {
     if (!p.point) return;
-    const c = g.cells[0], h = lastHeading(g), dx = p.point.x - (shownX / CELL + (L.w - 1) / 2), dy = p.point.y - (shownZ / CELL + (L.h - 1) / 2);
+    const h = lastHeading(g), dx = p.point.x - (shownX / CELL + (L.w - 1) / 2), dy = p.point.y - (shownZ / CELL + (L.h - 1) / 2);
     if (Math.hypot(dx, dy) < 0.9) { toot(); return; }
     // go towards the tapped place: sideways if it lies beside the train
     const aside = h % 2 ? dy : dx, on = h % 2 ? dx * DX[h] : dy * DY[h];
     if (Math.abs(aside) > 0.6 || on < 0) go(h % 2 ? (aside < 0 ? 0 : 2) : (aside < 0 ? 3 : 1));
-    else if (g.queue.length && c) straight(g);
+    else straight(g);
   }
 
   // ---------- the game object ----------
@@ -766,7 +769,7 @@ export function create(ctx, opts = {}) {
         }
         showArrows = true;
       }
-      ctx.toast(t('All aboard!'), t('Steer to the waiting passengers'), '', { life: 1.6 });
+      tell(t('All aboard!'), t('Steer to the waiting passengers'), '', 1.6);
     },
     update(dt) {
       // back from a pause window (or another tab): a moment to look before the train moves on
@@ -781,7 +784,6 @@ export function create(ctx, opts = {}) {
       board().mood.driver = g.over ? 'sad' : now < cheerTill ? 'cheer' : 'idle';
       const v = g.hold || g.over ? 0 : speed(g) * CELL * dt;
       if (v) {
-        rolled += v;
         train.roll(v / SIZE);
         if (now > puffAt && loco.userData.chimney && holder.visible) {
           puffAt = now + 0.42;
@@ -828,6 +830,7 @@ export function create(ctx, opts = {}) {
       setSign('');
       for (const sp of wordCache.values()) { sp.material.map.dispose(); sp.material.dispose(); }
       for (const im of [...wagonsOf, trackS, trackC]) { im.userData.hull?.geometry.dispose(); im.dispose(); }
+      board().rocks.dispose();
       hullMat?.dispose();
     },
   };
