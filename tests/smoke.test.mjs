@@ -6,12 +6,12 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { chromium } from 'playwright-core';
 
-const PORT = 3200 + Math.floor(Math.random() * 500);
+const PORT = 20000 + (process.pid % 20000); // one server per test process, so shards never meet
 const BASE = `http://localhost:${PORT}`;
 let server, browser;
 
 test.before(async () => {
-  server = spawn(process.execPath, ['server.js'], { env: { ...process.env, PORT: String(PORT), SCORES_FILE: '/tmp/rq-test-scores.json' }, stdio: 'pipe' });
+  server = spawn(process.execPath, ['server.js'], { env: { ...process.env, PORT: String(PORT), SCORES_FILE: `/tmp/rq-test-scores-${process.pid}.json` }, stdio: 'pipe' });
   await new Promise((ok, bad) => {
     server.stdout.on('data', (d) => String(d).includes('running') && ok());
     server.on('exit', bad);

@@ -15,9 +15,11 @@ import { PAINTS, PATTERN_SHOP, ENGINES, hasEngine, ADDONS, CHECKIN_REWARDS, REPA
   GADGETS, GADGET_PACK, todaysTrip, tripWin, skillUpdate, TRIP_BONUS, RESET_STARS_CONFIRM, RESET_STARS_DONE, resetAdventureStars, MISSION_COINS, MISSION_BONUS, todaysMissions, missionEvent, swapMission, STICKERS, STICKER_GROUPS, STICKER_COINS, stickerEvent,
   AVATARS, avatarIcon, avatarName, hasAvatar, avatarOf } from './progress.js';
 
+import { ARCADE, ArcadeRun, arcadeInfo } from './arcade.js';
+import { esc } from './util.js';
+
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const randSeed = () => Math.floor(Math.random() * 2 ** 31);
 
 // ---------------- saved data ----------------
@@ -57,7 +59,7 @@ const applyDpr = () => renderer.setPixelRatio(Math.min(window.devicePixelRatio |
 applyDpr();
 quality.listeners.add((t) => { dprCap = Math.min(dprCap, t.dpr); applyDpr(); layout(); });
 const watchFps = fpsWatch({
-  active: () => !!game,
+  active: () => !!game || !!arcade,
   onSlow: () => {
     if (save.settings.gfx !== 'auto') return;
     if (dprCap > 1) { dprCap = Math.max(1, dprCap - 0.5); applyDpr(); layout(); }
@@ -106,6 +108,7 @@ function crashText(p, reason) {
 
 let views = [];   // [{ board, rect, player?, controls?, onFrame? }]
 let game = null;  // current match
+let arcade = null; // the running mini-game (ArcadeRun, arcade.js); never at the same time as `game`
 let demoToken = 0;
 // Two voice engines with the same callbacks: the browser's own (Google / Apple, or on-device in
 // newer Chrome) and an offline model for English. `voice` is the one in use.
@@ -119,7 +122,7 @@ let online = null;
 const race = new RaceLink({ send: (m) => net.send(m), serverNow: () => net.serverNow(), onFail: (what, reason) => raceFailed(what, reason) });
 
 // ---------------- screens ----------------
-const SCREENS = ['title', 'levels', 'quick', 'local', 'online', 'lobby', 'settings', 'help', 'garage', 'ranks', 'stickers'];
+const SCREENS = ['title', 'levels', 'quick', 'local', 'online', 'lobby', 'settings', 'help', 'garage', 'ranks', 'stickers', 'arcade'];
 function show(name) {
   // leaving Create / Join before a room answered: cancel that attempt, so it can't pull this page into a room later
   if (name !== 'online' && name !== 'lobby') cancelOnlineAttempt();
@@ -129,6 +132,7 @@ function show(name) {
   if (name === 'ranks') renderRanks();
   if (name === 'stickers') renderStickers();
   if (name === 'quick') renderRushBest();
+  if (name === 'arcade') renderArcade();
   if (name === 'levels' || name === 'quick' || name === 'local') renderSuper();
   if (name === 'levels') renderLevels();
   if (name === 'settings') renderSettings();
@@ -256,6 +260,7 @@ function layout() {
     if (dim) Object.assign(dim.style, { left: v.rect.x + 'px', top: v.rect.y + 'px', width: v.rect.w + 'px', height: v.rect.h + 'px' });
     const panel = v.player?.panel;
     const m = { top: 0, bottom: 0, left: 0, right: 0 };
+    if (!panel && v.player) Object.assign(m, { top: topBarH, bottom: 8 + safe.bottom, left: safe.left, right: safe.right }); // a mini-game without buttons
     if (panel) {
       const side = shape.side && n === 1;
       panel.classList.toggle('side', side);
@@ -311,7 +316,7 @@ function layout() {
       // stacked rows on a portrait phone are wide and short: a lower camera fills the width better
       const wideRow = rows && freeW > freeH * 1.6;
       const elevation = n === 1 ? (tall ? 64 : upright ? 58 : 52) : rows ? (wideRow ? 34 : 42) : 58;
-      v.board.frame(v.rect.w / v.rect.h, { ...m, height: v.rect.h, elevation, tight: freeW < 700, valign: tall || upright ? 'bottom' : 'middle' });
+      v.board.frame(v.rect.w / v.rect.h, { ...m, height: v.rect.h, elevation, tight: freeW < 700, valign: tall || upright ? 'bottom' : 'middle', ...v.frameOpts });
       if (v.controls) {
         v.controls.target.copy(v.board.camTarget);
         v.controls.minDistance = v.board.camDist * 0.45;
@@ -362,7 +367,7 @@ function startDemo() {
       board.stopRuns();
       board.setChoices([]);
     }
-    if (token === demoToken && !game) startDemo();
+    if (token === demoToken && !game && !arcade) startDemo();
   })();
 }
 
@@ -507,6 +512,7 @@ function flashButton(p, a) {
 // else (menu, lobby, leaving a room) turns capture off but keeps save.settings.micOn, so the next game
 // turns it back on (resumeMic).
 function endGame({ keepMic = false } = {}) {
+  endArcade();
   race.end(); // no launch / finish retries outlive the board they belong to
   if (game) {
     for (const p of game.players) { clearTimeout(p.autoTimer); clearInterval(p.peekTimer); p.board?.settleRuns(); }
@@ -1742,6 +1748,7 @@ $('#btn-menu').addEventListener('click', () => pauseMenu());
 bindMicButton($('#btn-mic'));
 
 function pauseMenu() {
+  if (arcade) { arcadePause(); return; }
   if (!game) return;
   const g = game;
   const online = g.mode === 'online';
@@ -1842,7 +1849,7 @@ async function resumeMic() {
   if (!save.settings.micOn || voice.active) return;
   let state = 'prompt';
   try { state = (await navigator.permissions?.query({ name: 'microphone' }))?.state || 'prompt'; } catch { /* not supported */ }
-  if (state !== 'denied' && !voice.active && game) startMic();
+  if (state !== 'denied' && !voice.active && (game || arcade?.mod.voice)) startMic();
 }
 // Tap = mic on/off. Press and hold = talk while held (push-to-talk), mic goes off when released.
 // The press ends however the pointer goes: lifted (on or off the button: the button captures the pointer),
@@ -1879,7 +1886,7 @@ function dropHiddenDrain() {
 document.addEventListener('visibilitychange', dropHiddenDrain);
 function syncMic() {
   $('#btn-mic').classList.toggle('on', voice.active);
-  $('#voice-bubble').hidden = !voice.active || !game;
+  $('#voice-bubble').hidden = !voice.active || !(game || arcade);
   game?.players.forEach(renderPanel);
 }
 let bubbleTimer = null;
@@ -1923,6 +1930,7 @@ function onVoiceTranscript(text) {
   bubble(`“${esc(text)}”`);
 }
 function onVoiceDirection(c) {
+  if (arcade) { if (!modalOpen()) { arcade.action(c); noteEvent('voice'); } return; }
   const p = voicePlayer();
   if (!p || p.state !== 'build' || modalOpen()) return;
   action(p, c);
@@ -1938,6 +1946,7 @@ function onVoiceControl(c) {
     else if (['NEXT', 'GO', 'RETRY'].includes(c) && modalButtons[0]) modalButtons[0].onClick();
     return;
   }
+  if (arcade) { arcade.action(c); return; }
   const p = voicePlayer();
   if (!p) return;
   if (c.startsWith('G_')) { useGadget(p, c.slice(2)); return; }
@@ -1963,7 +1972,15 @@ window.addEventListener('keydown', (e) => {
   unlockAudio();
   if (modalOpen()) {
     if (e.code === 'Enter' || e.code === 'Space' || e.code === 'NumpadEnter') { e.preventDefault(); modalButtons[0]?.onClick(); }
-    else if (e.code === 'Escape' && game && modalButtons[0]?.resume) modalButtons[0].onClick(); // Resume (resumeGame)
+    else if (e.code === 'Escape' && (game || arcade) && modalButtons[0]?.resume) modalButtons[0].onClick(); // Resume (resumeGame)
+    return;
+  }
+  if (arcade) {
+    if (e.code === 'Escape') { pauseMenu(); return; }
+    if (arcade.key(e)) { e.preventDefault(); return; }
+    if (e.code === 'KeyM' && arcade.mod.voice) { toggleMic(); return; }
+    const a = keyAction(e.code, 'solo');
+    if (a) { e.preventDefault(); if (!e.repeat) arcade.action(a); }
     return;
   }
   if (!game) return;
@@ -1985,7 +2002,7 @@ window.addEventListener('keydown', (e) => {
 // ---------------- gamepads ----------------
 const padPrev = {};
 function pollGamepads() {
-  if (!game || !navigator.getGamepads) return;
+  if ((!game && !arcade) || !navigator.getGamepads) return;
   for (const pad of navigator.getGamepads()) {
     if (!pad) continue;
     const prev = padPrev[pad.index] || {};
@@ -1997,10 +2014,11 @@ function pollGamepads() {
       GO: pad.buttons[0]?.pressed || pad.buttons[9]?.pressed,
     };
     padPrev[pad.index] = now;
-    const p = game.mode === 'local' ? game.players[pad.index] : game.players[0];
+    const p = !game ? null : game.mode === 'local' ? game.players[pad.index] : game.players[0];
     for (const a of Object.keys(now)) {
       if (now[a] && !prev[a]) {
         if (modalOpen()) { if (a === 'GO') modalButtons[0]?.onClick(); }
+        else if (arcade) arcade.action(a);
         else if (p) action(p, a);
       }
     }
@@ -2041,6 +2059,7 @@ function drawPiece(p, gi, d) {
 
 canvas.addEventListener('pointerdown', (e) => {
   unlockAudio();
+  if (arcade) { arcadePointer('down', e); return; }
   const drag = { x: e.clientX, y: e.clientY, gi: -1, placed: false, moved: 0, v: null };
   drags.set(e.pointerId, drag);
   if (!game) return;
@@ -2057,6 +2076,7 @@ canvas.addEventListener('pointerdown', (e) => {
   }
 });
 canvas.addEventListener('pointermove', (e) => {
+  if (arcade) { arcadePointer('move', e); return; }
   const drag = drags.get(e.pointerId);
   if (drag && game && drag.v) {
     drag.moved = Math.max(drag.moved, Math.hypot(e.clientX - drag.x, e.clientY - drag.y));
@@ -2089,7 +2109,7 @@ function endDrag(e) {
   drag?.v?.board.dragHint?.(-1);
   return drag;
 }
-canvas.addEventListener('pointercancel', endDrag);
+canvas.addEventListener('pointercancel', (e) => { if (arcade) arcadePointer('cancel', e); else endDrag(e); });
 const POKE_WAIT = { moon: 2400, plane: 1600, heli: 1400, volcano: 2200, ufo: 3300, turtle: 1500, lantern: 1800 };
 const POKE_SFX = { duck: sfx.quack, toyBlocks: sfx.clatter, moon: sfx.twinkle, plane: sfx.zoom, heli: sfx.wokka, volcano: sfx.rumble, truck: sfx.dump, jack: sfx.jack, gingerbread: sfx.giggle, ufo: sfx.beam, goat: sfx.bleat, turtle: sfx.blub, lantern: sfx.float, dino: sfx.roar, hatch: sfx.hatch, sleeper: sfx.yawn };
 // the Toy Town xylophone: each tap plays the next note of a tune ("xylo4", "xylo0!" after its last note)
@@ -2099,6 +2119,7 @@ function xylophone(hit) {
   if (hit.endsWith('!')) noteEvent('poke', { kind: 'twinkle' });
 }
 canvas.addEventListener('pointerup', (e) => {
+  if (arcade) { arcadePointer('up', e); return; }
   const drag = endDrag(e);
   if (!drag || !game || drag.placed) return;
   if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 10 || drag.moved > 14) return;
@@ -2178,12 +2199,12 @@ function frame(now) {
   frameNo++;
   // Behind the menus the background diorama runs at 30 fps: it is mostly covered, and phones
   // stay cooler. Skipping every GL call keeps the last picture on the canvas.
-  const menuSkip = !game && frameNo % 2 === 1 && quality.tier !== 'high';
+  const menuSkip = !game && !arcade && frameNo % 2 === 1 && quality.tier !== 'high';
   const shadowNow = quality.tier === 'high' || frameNo % 2 === 0;
   // Paused (pauseGame): the boards do not step and the clock reads the moment of the pause. A pause lasts
   // only while its window is open: closed any other way, the game carries on.
   if (game?.paused && !modalOpen()) resumeGame(game, now);
-  const paused = !!game?.paused;
+  const paused = !!game?.paused || (!!arcade?.started && modalOpen()); // a mini-game waits behind any window (its first how-to window lets the board come alive)
   // Time freeze gadget: the clock stands still (a pause is taken out on resume instead)
   const frozen = game?.freezeUntil > now;
   if (frozen && !paused) game.startTime += raw;
@@ -2197,6 +2218,7 @@ function frame(now) {
     renderer.clear();
     renderer.setScissorTest(true);
   }
+  if (arcade && !paused) for (let k = 0; k < timeScale; k++) arcade.tick(dt);
   for (const v of views) {
     if (!v.rect) continue;
     if (!paused) for (let k = 0; k < timeScale; k++) v.board.update(dt);
@@ -2612,6 +2634,7 @@ function rankFailText(e) {
 const submitScore = (board, time, stars) => api('/api/score', { board, player: save.player, name: save.name || 'Engineer', time, stars });
 let rankTab = 'game';
 let rankLevel = 1;
+let rankGame = 'signal';
 async function renderRanks() {
   $('#rank-name').value = save.name;
   $$('#rank-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.b === rankTab));
@@ -2619,16 +2642,21 @@ async function renderRanks() {
   const sel = $('#rank-level');
   if (!sel.options.length) sel.innerHTML = Array.from({ length: TOTAL_LEVELS }, (_, i) => `<option value="${i + 1}">${i + 1} · ${campaignParams(i + 1).name}</option>`).join('');
   sel.value = String(rankLevel);
-  const boardNow = () => ({ game: 'game', daily: 'D' + today(), rush: 'rush' }[rankTab] || 'L' + rankLevel);
+  const gsel = $('#rank-game');
+  $('#rank-game-row').hidden = rankTab !== 'arcade';
+  if (!gsel.options.length) gsel.innerHTML = ARCADE.filter((g) => g.ranked).map((g) => `<option value="${g.id}">${g.icon} ${g.name}</option>`).join('');
+  gsel.value = rankGame;
+  const boardNow = () => ({ arcade: 'A-' + rankGame, game: 'game', daily: 'D' + today(), rush: 'rush' }[rankTab] || 'L' + rankLevel);
   const board = boardNow();
   const list = $('#rank-list');
   const mine = rankTab === 'game' ? `⭐ ${totalStars(save)} stars` : rankTab === 'daily' ? (save.daily.done[today()] ? `${save.daily.done[today()]}s` : 'not played yet')
+    : rankTab === 'arcade' ? (save.arcade[rankGame]?.best ? `best ${save.arcade[rankGame].best}` : 'not played yet')
     : rankTab === 'rush' ? (save.rushBest ? `best ${save.rushBest} solved` : 'not played yet') : (save.best[rankLevel] ? `${save.best[rankLevel]}s` : 'not finished yet');
   list.innerHTML = '<p class="muted">Loading…</p>';
   try {
     const r = await api(`/api/top?board=${board}&player=${save.player}`);
     if (board !== boardNow()) return; // tab changed meanwhile
-    const val = (e) => (board === 'game' ? `★${e.stars} · ${e.levels} lv · ${e.time}s` : board === 'rush' ? `✅ ${e.solved} · ${e.time}s` : `${'★'.repeat(e.stars)} ${e.time}s`);
+    const val = (e) => (board === 'game' ? `★${e.stars} · ${e.levels} lv · ${e.time}s` : board === 'rush' ? `✅ ${e.solved} · ${e.time}s` : board.startsWith('A-') ? `🎮 ${e.score}` : `${'★'.repeat(e.stars)} ${e.time}s`);
     // the server keeps no avatars, so only your own row shows yours (from this device)
     const youAv = `<span class="av rank-av" style="--pc:#8a5cf0" title="${esc(avatarName(avatarOf(save)))}">${avatarIcon(avatarOf(save))}</span>`;
     const rows = r.top.map((e, i) => {
@@ -2637,6 +2665,7 @@ async function renderRanks() {
     });
     if (r.me && r.me.rank > 10) rows.push(`<tr class="me"><td>${r.me.rank}</td><td>${youAv}${esc(r.me.name)} (you)</td><td>${val(r.me)}</td></tr>`);
     const intro = board === 'game' ? 'Total stars across Adventure, then total time.' : board === 'rush' ? 'Most puzzles solved in a 2-minute Rush, then the quickest.'
+      : board.startsWith('A-') ? `Highest score in ${arcadeInfo(rankGame).name}.`
       : board.startsWith('D') ? 'Fastest time on today’s Daily Challenge (then more stars).' : 'Fastest on this level (more stars first).';
     list.innerHTML = `<p class="muted">${intro} You: ${mine}</p>` + (rows.length ? `<table class="rank-table">${rows.join('')}</table>` : '<p>No one yet. Be the first! 🚂</p>');
   } catch {
@@ -2645,7 +2674,101 @@ async function renderRanks() {
 }
 $$('#rank-tabs button').forEach((b) => b.addEventListener('click', () => { sfx.click(); rankTab = b.dataset.b; renderRanks(); }));
 $('#rank-level').addEventListener('change', (e) => { rankLevel = Number(e.target.value); renderRanks(); });
+$('#rank-game').addEventListener('change', (e) => { rankGame = e.target.value; renderRanks(); });
 $('#rank-name').addEventListener('change', (e) => { save.name = e.target.value.trim().slice(0, 16); persist(); });
+
+// ---------------- mini-games (arcade.js, js/arcade/*) ----------------
+let arcadeToken = 0;
+function renderArcade() {
+  $('#arcade-list').innerHTML = ARCADE.map((g) => {
+    const best = save.arcade[g.id]?.best;
+    return `<button class="game-card" data-game="${g.id}" style="--gc:${g.color}"><i>${g.icon}</i><b>${esc(g.name)}</b><span>${esc(g.blurb)}</span>${best && g.unit ? `<small>🏆 ${best} ${esc(g.unit)}</small>` : ''}</button>`;
+  }).join('');
+}
+$('#btn-builder').addEventListener('click', () => { sfx.click(); startArcade('builder'); });
+$('#arcade-list').addEventListener('click', (e) => { const b = e.target.closest('[data-game]'); if (b) { sfx.click(); startArcade(b.dataset.game); } });
+
+const arcadeEnv = () => ({
+  $, save, persist, toast, showModal, hideModal, sfx, buzz, layout, noteEvent, skin: skinOf(save),
+  rewardLines: (ev, data) => missionLines(missionEvent(save, ev, data)) + stickerLines(stickerEvent(save, ev, data)),
+  submit: submitArcade, restart: startArcade, openScreen: (name) => goMenu(name),
+  boardChanged: (view) => { if (view.controls) { view.controls.dispose(); view.controls = null; } arcadeOrbit(view); },
+});
+function submitArcade(id, score, time) {
+  api('/api/score', { board: 'A-' + id, player: save.player, name: save.name || 'Engineer', score, time }).then((r) => {
+    const el = $('#rank-line');
+    if (el && r.me) el.textContent = `🏆 You're #${r.me.rank} of ${r.count} in ${arcadeInfo(id).name}`;
+  }).catch((e) => { const el = $('#rank-line'); if (el) el.textContent = rankFailText(e); });
+}
+function arcadeOrbit(view) {
+  if (!arcade?.game.orbit) return;
+  view.controls = new OrbitControls(view.board.camera, canvas);
+  Object.assign(view.controls, { enableDamping: true, enablePan: false, minPolarAngle: 0.25, maxPolarAngle: 1.2 });
+}
+async function startArcade(id, opts = {}) {
+  const info = arcadeInfo(id);
+  if (!info) return;
+  unlockAudio();
+  const token = ++arcadeToken;
+  let mod;
+  try { mod = await info.load(); } catch { if (token === arcadeToken) toast('Could not open the game', 'Check the connection and try again', 'bad'); return; }
+  if (token !== arcadeToken) return; // another game (or the menu) was opened meanwhile
+  demoToken++;
+  endGame({ keepMic: !!mod.voice });
+  hideScreens();
+  hideModal();
+  disposeViews();
+  document.body.classList.add('arcade', 'solo');
+  $('#topbar').hidden = false;
+  $('#btn-mic').hidden = !mod.voice;
+  arcade = new ArcadeRun(arcadeEnv(), info, mod, opts);
+  views.push(arcade.view);
+  arcadeOrbit(arcade.view);
+  $('#voice-bubble').hidden = !voice.active;
+  if (mod.voice) resumeMic();
+  layout();
+  requestAnimationFrame(layout);
+  arcade.begin();
+}
+function endArcade() {
+  arcadeToken++;
+  if (!arcade) return;
+  const run = arcade;
+  arcade = null;
+  run.dispose();
+  arcadeDowns.clear();
+  document.body.classList.remove('arcade');
+  $('#btn-mic').hidden = false;
+}
+function arcadePause() {
+  const run = arcade;
+  if (modalOpen() || run.finished) return;
+  showModal(`<h2>⏸ Paused</h2><p>${run.info.icon} ${esc(run.info.name)}</p>`, [
+    { label: '▶ Resume', resume: true, onClick: () => hideModal() },
+    { label: '❓ How to play', cls: 'c-purple', onClick: () => showModal(run.howHtml(), [{ label: '▶ Resume', resume: true, onClick: () => hideModal() }]) },
+    { label: '↺ Restart', cls: 'c-orange', onClick: () => startArcade(run.info.id, run.opts) },
+    { label: '🎮 Games', cls: 'c-blue', onClick: () => goMenu('arcade') },
+  ]);
+}
+const arcadeDowns = new Map(); // pointerId -> { x, y, moved }
+function arcadePointer(type, e) {
+  const v = arcade.view;
+  if (!v.rect || modalOpen()) { if (type !== 'down') { arcadeDowns.delete(e.pointerId); if (v.controls) v.controls.enabled = true; } return; }
+  let d = arcadeDowns.get(e.pointerId);
+  if (type === 'down') { d = { x: e.clientX, y: e.clientY, moved: 0 }; arcadeDowns.set(e.pointerId, d); }
+  if (d) d.moved = Math.max(d.moved, Math.hypot(e.clientX - d.x, e.clientY - d.y));
+  const ndc = ndcIn(v, e.clientX, e.clientY);
+  const L = v.board.level, cell = v.board.pick(...ndc);
+  const used = arcade.pointer(type, {
+    id: e.pointerId, x: e.clientX, y: e.clientY, ndc, moved: d ? d.moved : 0,
+    cell: cell && cell.x >= 0 && cell.y >= 0 && cell.x < L.w && cell.y < L.h ? cell : null, point: v.board.pickPoint(...ndc),
+  });
+  if (type === 'down' && used) {
+    if (v.controls) v.controls.enabled = false;
+    try { canvas.setPointerCapture?.(e.pointerId); } catch { /* the pointer is already gone */ }
+  }
+  if (type === 'up' || type === 'cancel') { arcadeDowns.delete(e.pointerId); if (v.controls) v.controls.enabled = true; }
+}
 
 // ---------------- boot ----------------
 startDemo();
@@ -2694,6 +2817,7 @@ $('#btn-install').addEventListener('click', async () => {
 window.addEventListener('appinstalled', () => { $('#btn-install').hidden = true; });
 
 window.__rq = {
+  startArcade, get arcade() { return arcade; },
   // test helper: screen position (CSS px) of the centre of grid cell x, y on player i's board
   cellScreen(x, y, i = 0) {
     const v = views.filter((w) => w.player)[i];

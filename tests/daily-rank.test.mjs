@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { register } from 'node:module';
 import { createScores, orderFor } from '../scores.js';
 
-const DAY = 'D2026-11-18';
+// today (UTC): a Daily board only takes scores within a day of the server's date, so a fixed date here would expire
+const DAY = 'D' + new Date().toISOString().slice(0, 10);
 const P = (n) => 'player' + String(n).padStart(4, '0');
 
 function scoreApi(seed = {}) {

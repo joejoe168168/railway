@@ -11,6 +11,7 @@
     "dev:cf": "wrangler dev",
     "deploy": "wrangler deploy",
     "test": "node --test --test-concurrency=1 tests/*.test.mjs",
+    "test:fast": "node scripts/test-fast.mjs",
     "test:unit": "node --test tests/level.test.mjs",
     "shots": "node tests/shots.mjs"
   },

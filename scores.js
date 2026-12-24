@@ -8,7 +8,11 @@
 import { TOTAL_LEVELS } from './public/js/level.js';
 
 const KEEP = 100;
-const BOARD = /^(L[1-9]\d{0,2}|D\d{4}-\d\d-\d\d|rush)$/;
+// Mini-game boards (public/js/arcade.js, the ranked ones): most points, then the quicker game.
+export const ARCADE_BOARDS = ['A-signal', 'A-snake', 'A-twist'];
+export const MAX_ARCADE_SCORE = 1_000_000;
+const BOARD = /^(L[1-9]\d{0,2}|D\d{4}-\d\d-\d\d|rush|A-[a-z]{1,12})$/;
+const isArcade = (board) => board.startsWith('A-');
 export const PLAYER = /^[a-z0-9]{8,32}$/;
 
 /** A board you can submit to: L1..L<TOTAL_LEVELS> (every Adventure level), a real daily date, or rush. */
@@ -20,6 +24,7 @@ export function validBoard(board) {
     const d = new Date(day + 'T00:00:00Z');
     return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === day;
   }
+  if (isArcade(board)) return ARCADE_BOARDS.includes(board);
   return true;
 }
 /** How many days either side of the server's UTC date a Daily board takes new scores. */
@@ -48,11 +53,11 @@ export function badFields(body) {
   if (!validBoard(body.board) || !validPlayer(body.player)) return 'bad request';
   if (body.name !== undefined && body.name !== null && typeof body.name !== 'string') return 'bad field: name';
   if (!isNum(body.time)) return 'bad field: time';
-  for (const k of ['stars', 'solved']) if (body[k] !== undefined && body[k] !== null && !isNum(body[k])) return `bad field: ${k}`;
+  for (const k of ['stars', 'solved', 'score']) if (body[k] !== undefined && body[k] !== null && !isNum(body[k])) return `bad field: ${k}`;
   return null;
 }
 // Adventure levels, the whole-game board and Rush: more puzzles (Rush), more stars, then faster.
-const better = (a, b) => (b.solved || 0) - (a.solved || 0) || (b.stars || 0) - (a.stars || 0) || a.time - b.time;
+const better = (a, b) => (b.score || 0) - (a.score || 0) || (b.solved || 0) - (a.solved || 0) || (b.stars || 0) - (a.stars || 0) || a.time - b.time;
 // Daily Challenge: fastest time, then more stars. Equal rows keep their stored order (Array#sort is
 // stable and a new or improved entry is pushed last), so the earlier submission stays ahead.
 const dailyBetter = (a, b) => a.time - b.time || (b.stars || 0) - (a.stars || 0);
@@ -125,7 +130,7 @@ export function createScores(store, { now = () => Date.now() } = {}) {
     if (player !== null && player !== undefined && !validPlayer(player)) return { error: 'bad player' };
     const list = await load(board);
     const i = list.findIndex((e) => e.player === player);
-    const strip = ({ name, time, stars, levels, solved }) => ({ name, time, stars, levels, solved });
+    const strip = ({ name, time, stars, levels, solved, score }) => ({ name, time, stars, levels, solved, score });
     return { board, top: list.slice(0, 10).map(strip), me: i >= 0 ? { rank: i + 1, ...strip(list[i]) } : null, count: list.length };
   }
 
@@ -138,14 +143,15 @@ export function createScores(store, { now = () => Date.now() } = {}) {
     if (board[0] === 'D' && !dailyOpen(board, now())) return { error: 'daily closed' };
     const name = (body.name ?? '').replace(/[<>]/g, '').trim().slice(0, 16) || 'Engineer';
     const time = Math.round(body.time * 10) / 10;
-    const { stars, solved } = body;
-    const rush = board === 'rush';
-    if (rush ? !(Number.isInteger(solved) && solved >= 1 && solved <= 200 && time > 0 && time <= 120)
+    const { stars, solved, score } = body;
+    const rush = board === 'rush', arcade = isArcade(board);
+    if (arcade ? !(Number.isInteger(score) && score >= 1 && score <= MAX_ARCADE_SCORE && time > 0 && time <= 86400)
+      : rush ? !(Number.isInteger(solved) && solved >= 1 && solved <= 200 && time > 0 && time <= 120)
       : !(time >= 1 && time <= 3600) || ![1, 2, 3].includes(stars)) return { error: 'bad score' };
 
     const list = await load(board);
     const old = list.find((e) => e.player === player);
-    const entry = rush ? { player, name, time, solved } : { player, name, time, stars };
+    const entry = arcade ? { player, name, time, score } : rush ? { player, name, time, solved } : { player, name, time, stars };
     const w = batch(store);
     const order = orderFor(board);
     let best = entry; // this player's best on the board once this submit is stored

@@ -165,6 +165,30 @@ function pickWeighted(rng, list) {
   return list[0][0];
 }
 
+/**
+ * Scenery for the empty cells of a board and its rim. `reserved` ("x,y") cells stay clear.
+ * The order of rng() calls is part of every level's look (and of saved seeds): do not change it.
+ */
+export function scatterScenery({ rng, w, h, theme, tiles, reserved = new Set(), inside: dIn = 0.45, outside: dOut = 0.55 }) {
+  const kinds = SCENERY[theme] || SCENERY.meadow;
+  const scenery = [];
+  const R = 2;
+  for (let y = -R; y < h + R; y++) {
+    for (let x = -R; x < w + R; x++) {
+      const inside = x >= 0 && y >= 0 && x < w && y < h;
+      if (inside && tiles[y][x]) continue;
+      if (reserved.has(x + ',' + y)) continue;
+      if (rng() > (inside ? dIn : dOut)) continue;
+      let kind = pickWeighted(rng, kinds);
+      if (!inside && (kind === 'pond' || kind === 'house') && rng() < 0.5) kind = kinds[0][0];
+      if (inside && (kind === 'tower' || kind === 'peak')) kind = kind === 'tower' ? 'house' : 'rock'; // tall things would hide the track
+      if (inside && kind === 'balloon') kind = 'toyBlocks'; // a balloon on its string would hang over the rails
+      scenery.push({ x, y, kind, rot: rng() * Math.PI * 2, scale: 0.8 + rng() * 0.4, ox: (rng() - 0.5) * 0.5, oz: (rng() - 0.5) * 0.5, r: rng() });
+    }
+  }
+  return scenery;
+}
+
 /** Build a level from parameters. Deterministic for a given seed. */
 export function generateLevel(params) {
   for (let attempt = 0; attempt < 600; attempt++) {
@@ -373,8 +397,6 @@ function tryGenerate(rng, p, dropForced) {
   if ((p.cross || p.tunnels) && countSolutions(level) !== 1) return null;
 
   // Scenery inside the grid.
-  const kinds = SCENERY[level.theme] || SCENERY.meadow;
-  const scenery = [];
   const reserved = new Set();
   const reserve = (x, y) => reserved.add(x + ',' + y);
   // keep the station approaches clear
@@ -386,21 +408,7 @@ function tryGenerate(rng, p, dropForced) {
       for (const d of [(out + 1) % 4, (out + 3) % 4]) reserve(x + DX[d], y + DY[d]);
     }
   }
-  const R = 2;
-  for (let y = -R; y < h + R; y++) {
-    for (let x = -R; x < w + R; x++) {
-      const inside = inGrid(x, y);
-      if (inside && tiles[y][x]) continue;
-      if (reserved.has(x + ',' + y)) continue;
-      const density = inside ? 0.45 : 0.55;
-      if (rng() > density) continue;
-      let kind = pickWeighted(rng, kinds);
-      if (!inside && (kind === 'pond' || kind === 'house') && rng() < 0.5) kind = kinds[0][0];
-      if (inside && (kind === 'tower' || kind === 'peak')) kind = kind === 'tower' ? 'house' : 'rock'; // tall things would hide the track
-      if (inside && kind === 'balloon') kind = 'toyBlocks'; // a balloon on its string would hang over the rails
-      scenery.push({ x, y, kind, rot: rng() * Math.PI * 2, scale: 0.8 + rng() * 0.4, ox: (rng() - 0.5) * 0.5, oz: (rng() - 0.5) * 0.5, r: rng() });
-    }
-  }
+  const scenery = scatterScenery({ rng, w, h, theme: level.theme, tiles, reserved });
   level.scenery = scenery;
   return level;
 }

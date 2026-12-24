@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { DX, DY, opp, turn, simulate } from './level.js';
+import { DX, DY, opp, turn, simulate, scatterScenery } from './level.js';
 import { ROUTE_START, TRAVEL_STEP, STEPS_PER_SEC, TRAIN_VMAX, stepTrain, travelSteps, winRouteLength } from './travel.js';
 import { CELL, M, mat, tileSampler, trackGeoms, trackPiece, bufferStop, makeScenery, station, makeTrain, textSprite, tunnelHill, tunnelPortal } from './models.js';
 import { fxTime, skyDome, waterMaterial, addOutlines, bean, starTexture, miniIsland, puffyCloud, mergeParts, HIDDEN_LAYER } from './fx.js';
@@ -234,12 +234,16 @@ export class Board {
       }
     }
     this.buildTunnels(rnd);
-    const sh = L.start.heading, dh = L.dest.heading;
-    addTrack(L.start.ox, L.start.oy, opp(sh), sh);
-    addTrack(L.start.ox - DX[sh], L.start.oy - DY[sh], opp(sh), sh);
-    addTrack(L.dest.ox, L.dest.oy, opp(dh), dh);
-    addBuffer(L.dest.ox + DX[dh], L.dest.oy + DY[dh], opp(dh));
-    for (const [list, m] of [[bal, M.ballast()], [sle, M.sleeper()], [rai, M.rail()]]) {
+    // `bare` boards (arcade games, bareLevel below) have terrain, sky and scenery but no stations and no train
+    const bare = !!L.bare;
+    const sh = L.start?.heading, dh = L.dest?.heading;
+    if (!bare) {
+      addTrack(L.start.ox, L.start.oy, opp(sh), sh);
+      addTrack(L.start.ox - DX[sh], L.start.oy - DY[sh], opp(sh), sh);
+      addTrack(L.dest.ox, L.dest.oy, opp(dh), dh);
+      addBuffer(L.dest.ox + DX[dh], L.dest.oy + DY[dh], opp(dh));
+    }
+    if (bal.length) for (const [list, m] of [[bal, M.ballast()], [sle, M.sleeper()], [rai, M.rail()]]) {
       const mesh = new THREE.Mesh(mergeGeometries(list), m);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
@@ -278,8 +282,10 @@ export class Board {
       this.animators.push((t, dt) => { const mood = t < (this.waveUntil || 0) && this.mood[kind] !== 'sad' ? 'wave' : this.mood[kind]; for (const b of folks) b.userData.anim(t, dt, mood); });
       this.root.add(st);
     };
-    placeStation('start', L.start.ox, L.start.oy, sh);
-    placeStation('goal', L.dest.ox, L.dest.oy, dh);
+    if (!bare) {
+      placeStation('start', L.start.ox, L.start.oy, sh);
+      placeStation('goal', L.dest.ox, L.dest.oy, dh);
+    }
 
     // ---- scenery ----
     const still = []; // scenery with nothing animated, merged below
@@ -343,8 +349,8 @@ export class Board {
       const block = (x, y, r) => { const p = this.cellPos(x, y, tmpV); blocked.push({ x: p.x, z: p.z, r }); };
       for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) if (L.tiles[y][x]) block(x, y, 1.6);
       for (const g of L.gaps || []) block(g.x, g.y, 1.6);
-      block(L.start.ox, L.start.oy, 3.6);
-      block(L.dest.ox, L.dest.oy, 3);
+      if (!bare) { block(L.start.ox, L.start.oy, 3.6); block(L.dest.ox, L.dest.oy, 3); }
+      for (const c of L.keepClear || []) block(c.x, c.y, 1.6);
       this.critters = critters(kinds, this.root, rnd, { x: sx / 2, z: sz / 2 }, Q, { birdColor: T.birdColor, ponds, blocked, props, lanterns, nests, birdScale: T.birdScale, sleeper });
       this.animators.push(...this.critters.anims);
     }
@@ -407,11 +413,14 @@ export class Board {
     this.root.add(this.piecesGroup);
 
     // ---- train ----
-    this.train = makeTrain(this.color, { skin: this.skin, driver: true });
-    if (Q.outlines) addOutlines(this.train.group);
-    this.root.add(this.train.group);
     this.mood = { start: 'wave', goal: 'idle', driver: 'idle' };
-    this.resetTrain();
+    this.train = null; // bare boards bring their own trains
+    if (!bare) {
+      this.train = makeTrain(this.color, { skin: this.skin, driver: true });
+      if (Q.outlines) addOutlines(this.train.group);
+      this.root.add(this.train.group);
+      this.resetTrain();
+    }
 
     this.trackExtent = { x: sx / 2, z: sz / 2 };
     if (T.tod === 'night') this.nightLights(rnd, R0);
@@ -450,6 +459,7 @@ export class Board {
         pm.opacity = 0.7 + Math.sin(t * 3) * 0.3;
       });
     }
+    if (!this.train) return;
     // the engine blinks every few seconds (sometimes twice)
     const eyes = this.train.parts[0].userData.eyes;
     if (eyes) {
@@ -573,6 +583,7 @@ export class Board {
   /** Apply the player's choices: piece k goes on gap k. Rebuilds pieces and markers. Returns the simulation. */
   setChoices(choices) {
     const L = this.level;
+    if (L.bare) { this.pointer.visible = this.headingArrow.visible = false; return null; }
     this.choices = choices.slice(0, L.gapCount);
     const sim = simulate(L, this.choices);
     this.sim = sim;
@@ -1170,7 +1181,7 @@ export class Board {
       if (k < 1) lb.position.y = Math.sin(k * Math.PI) * 0.22;
       else if (lb.position.y !== 0) lb.position.y = 0; // always land back on the rails, even after a slow frame
     }
-    if (this.train.driver) this.train.driver.userData.anim(t, dt, this.mood.driver);
+    if (this.train?.driver) this.train.driver.userData.anim(t, dt, this.mood.driver);
     if (this.traps) {
       this.traps.mat.opacity = 0.35 + 0.3 * Math.abs(Math.sin(t * 6));
       if (t > this.traps.until) { this.root.remove(this.traps.group); this.traps = null; }
@@ -1252,7 +1263,7 @@ export class Board {
     const corners = this._corners || (this._corners = []);
     corners.length = 0;
     for (const x of [-ex, ex]) for (const z of [-ez, ez]) for (const y of [0, 1.2]) corners.push(new THREE.Vector3(x, y, z));
-    if (tight) {
+    if (tight && !this.level.bare) {
       // the waiting train sits two tiles outside the grid: keep all of it (and the goal) on screen
       const L = this.level, sh = L.start.heading, dh = L.dest.heading;
       for (const [cx, cy] of [[L.start.ox - DX[sh] * 1.4, L.start.oy - DY[sh] * 1.4], [L.dest.ox + DX[dh], L.dest.oy + DY[dh]]]) {
@@ -1440,6 +1451,19 @@ export class Board {
       if (o.geometry) o.geometry.dispose();
     });
   }
+}
+
+/**
+ * A level for a bare Board: terrain, sky, critters and scenery of a world, no stations, gaps or train.
+ * tiles: optional [h][w] of level.js tiles ({type:'track',a,b} / 'cross' / 'buffer' / 'rock') drawn as fixed track.
+ * keepClear: cells ({x, y}, may lie outside the grid) that get no scenery. inside: scenery density in the grid.
+ */
+export function bareLevel({ w, h, theme = 'meadow', tod = 'day', seed = 1, tiles = null, keepClear = [], inside = 0, outside = 0.5 }) {
+  const grid = tiles || Array.from({ length: h }, () => Array(w).fill(null));
+  return {
+    bare: true, name: '', params: { tod }, seed, w, h, theme, tiles: grid, path: [], gapCount: 0, gaps: [], solution: [], start: null, dest: null, keepClear,
+    scenery: scatterScenery({ rng: mulberry(seed * 13 + 1), w, h, theme, tiles: grid, reserved: new Set(keepClear.map((c) => c.x + ',' + c.y)), inside, outside }),
+  };
 }
 
 const halfCache = new Map();

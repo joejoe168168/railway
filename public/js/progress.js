@@ -131,6 +131,8 @@ export const MISSIONS = [
   { id: 'moon1', text: 'Wake up the Moon on a night puzzle 🌙', goal: 1, ev: 'poke', test: (e) => e.kind === 'moon' },
   { id: 'clean5', text: 'Finish 5 levels without crashing', goal: 5, ev: 'win', test: (e) => e.crashes === 0 },
   { id: 'rush8', text: 'Solve 8 puzzles in one Rush ⏱️', goal: 1, ev: 'rush', test: (e) => e.solved >= 8 },
+  { id: 'mini1', text: 'Play a mini-game 🎮', goal: 1, ev: 'arcade' },
+  { id: 'mini3', text: 'Play 3 mini-games 🎮', goal: 3, ev: 'arcade' },
   { id: 'tap5', text: 'Tap 5 things that move on the boards 👆', goal: 5, ev: 'poke' },
 ];
 export const MISSION_COINS = 20;
@@ -154,6 +156,7 @@ export function upgradeSave(s, d) {
   s.stickers = d.stickers || {}; // sticker id -> date earned
   s.tally = { crash: 0, voice: 0, gadgets: [], horns: [], ...(d.tally || {}) }; // running counts for stickers
   s.rushBest = d.rushBest || 0;
+  s.arcade = d.arcade && typeof d.arcade === 'object' && !Array.isArray(d.arcade) ? d.arcade : {}; // mini-games: id -> { best, plays, ... } (arcade.js)
   s.condition = d.condition ?? maxCondition(s);
   s.daily = { last: '', streak: 0, best: 0, done: {}, ...(d.daily || {}) };
   s.best = d.best || {}; // level number -> best time in seconds
@@ -377,6 +380,17 @@ export const STICKER_GROUPS = [
     { id: 'rush10', icon: '🚄', name: 'Express', how: 'Solve 10 puzzles in one Rush', ev: 'rush', test: (e) => e.solved >= 10 },
     { id: 'rush15', icon: '🚀', name: 'Rocket train', how: 'Solve 15 puzzles in one Rush', ev: 'rush', test: (e) => e.solved >= 15 },
   ]],
+  // mini-games: the 'arcade' event is { id, score, win, stars, time }
+  ['🎮 Mini-games', [
+    { id: 'mini', icon: '🎮', name: 'Game on!', how: 'Play any mini-game', ev: 'arcade' },
+    { id: 'miniall', icon: '🕹️', name: 'All-rounder', how: 'Play all four mini-games', check: (s) => ['signal', 'snake', 'twist', 'builder'].every((g) => (s.tally.arcade || []).includes(g)) },
+    { id: 'signal15', icon: '🚥', name: 'Signal master', how: 'Send 15 trains home in one Signal Box game', ev: 'arcade', test: (e) => e.id === 'signal' && e.score >= 15 },
+    { id: 'signal40', icon: '🎛️', name: 'Station controller', how: 'Send 40 trains home in one Signal Box game', ev: 'arcade', test: (e) => e.id === 'signal' && e.score >= 40 },
+    { id: 'snake10', icon: '🐍', name: 'Longer and longer', how: 'Pull 10 wagons in Long Train', ev: 'arcade', test: (e) => e.id === 'snake' && e.score >= 10 },
+    { id: 'snake25', icon: '🐉', name: 'Dragon train', how: 'Pull 25 wagons in Long Train', ev: 'arcade', test: (e) => e.id === 'snake' && e.score >= 25 },
+    { id: 'twist3', icon: '🔄', name: 'Twist and shout', how: 'Solve a Track Twist puzzle with ★★★', ev: 'arcade', test: (e) => e.id === 'twist' && e.stars === 3 },
+    { id: 'built', icon: '🛠️', name: 'Track architect', how: 'Build your own track and drive it to the goal', ev: 'arcade', test: (e) => e.id === 'builder' && e.win },
+  ]],
 ];
 export const STICKERS = STICKER_GROUPS.flatMap(([, list]) => list);
 
@@ -386,6 +400,7 @@ export function stickerEvent(s, ev, d = {}) {
   if (ev === 'voice') s.tally.voice++;
   if (ev === 'gadget' && d.id && !s.tally.gadgets.includes(d.id)) s.tally.gadgets.push(d.id);
   if (ev === 'toot' && d.engine && !s.tally.horns.includes(d.engine)) s.tally.horns.push(d.engine);
+  if (ev === 'arcade' && d.id && !(s.tally.arcade ||= []).includes(d.id)) s.tally.arcade.push(d.id);
   if (ev === 'win' && d.night) s.tally.nights = (s.tally.nights || 0) + 1;
   const out = [];
   for (const k of STICKERS) {
