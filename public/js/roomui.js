@@ -22,12 +22,12 @@ export function roomUi({ net, onReact = () => {} }) {
   floats.setAttribute('aria-hidden', 'true');
   toggle.type = 'button';
   toggle.textContent = '😊';
-  let names = new Map(), lastSent = -Infinity, closeTimer = null;
+  let names = new Map(), lastSent = -Infinity, closeTimer = null, shown = 0;
 
   function show(e, name) {
     if (floats.childElementCount >= MAX_FLOATS) floats.firstElementChild.remove();
     const el = make('react-float');
-    el.style.left = `${20 + Math.random() * 60}%`;
+    el.style.left = `${18 + ((shown++ * 27) % 65)}%`; // side by side, never on top of the one before
     el.innerHTML = `<i>${e}</i><b>${esc(name)}</b>`;
     el.addEventListener('animationend', () => el.remove());
     floats.append(el);

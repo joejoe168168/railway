@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import WebSocket from 'ws';
 import { openRig } from './browser.mjs';
 import { PROTOCOL_VERSION as V, REACTIONS } from '../rooms.js';
+import { generateLevel, randomParams } from '../public/js/level.js';
 
 const shot = (page, name) => (process.env.SHOTS ? page.screenshot({ path: `${process.env.SHOTS}/${name}.png` }) : null);
 
@@ -31,11 +32,12 @@ test('online on a phone: lobby, reactions, a lost connection mid-race and back i
 
   await page.evaluate(() => document.querySelector('#lobby-start').click());
   await page.waitForFunction(() => window.__rq.game?.mode === 'online' && !window.__rq.game.locked);
-  const { roundId } = await until((m) => m.t === 'round');
+  const { roundId, difficulty, seed } = await until((m) => m.t === 'round');
   await page.evaluate(() => { const g = window.__rq.game; window.__rq.action?.(g.players[0], 'S'); window.__mark = g; });
   // (in one step: the open row closes by itself after 5 s, and this machine may be slow)
   const boxes = await page.evaluate(() => {
     document.querySelector('.react-toggle').click();
+    for (const an of document.querySelector('.react-bar').getAnimations({ subtree: true })) an.finish(); // the size after the pop-in
     return [...document.querySelectorAll('.react-bar button')].map((b) => { const r = b.getBoundingClientRect(); return [r.width, r.height, r.left, r.right]; });
   });
   assert.equal(boxes.length, 7);
@@ -53,6 +55,22 @@ test('online on a phone: lobby, reactions, a lost connection mid-race and back i
   await page.waitForFunction(() => !window.__rq.net.reconnecting && document.querySelector('.net-lost').hidden);
   const now = await page.evaluate(() => ({ same: window.__rq.game === window.__mark, round: window.__rq.game.roundId, players: window.__rq.online.players.map((p) => [p.name, !!p.away]), me: window.__rq.online.players[0].id === window.__rq.net.id }));
   assert.deepEqual(now, { same: true, round: roundId, players: [['Mia', false], ['Leo', false]], me: true }, 'the same board, nothing restarted');
+
+  // Leo wins; the results window has the emoji too, also on a phone held sideways
+  say({ t: 'run', roundId, attempt: 1, choices: generateLevel(randomParams(difficulty, seed)).solution });
+  const { eligibleAt } = await until((m) => m.t === 'runAck');
+  await shot(page, 'back');
+  await new Promise((r) => setTimeout(r, Math.max(0, eligibleAt - Date.now()) + 200));
+  say({ t: 'arrived', roundId, attempt: 1 });
+  await until((m) => m.t === 'roundOver');
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.waitForFunction(() => !document.querySelector('#modal').hidden && document.querySelectorAll('#modal-body .react-btn').length === 6);
+  await shot(page, 'results-landscape');
+  assert.ok(await page.evaluate(() => document.querySelector('#modal .modal-card').scrollWidth <= document.querySelector('#modal .modal-card').clientWidth));
+  await page.evaluate(() => [...document.querySelectorAll('#modal-btns button')][0].click());
+  await page.waitForFunction((id) => window.__rq.game?.roundId !== id && !window.__rq.game.locked, roundId);
+  await page.evaluate(() => { document.querySelector('.react-toggle').click(); window.__rq.net.emit('react', { e: '👏', id: '' }); });
+  await shot(page, 'race-landscape');
 
   say({ t: 'leave' });
   await page.waitForFunction(() => window.__rq.online.players.length === 1);
