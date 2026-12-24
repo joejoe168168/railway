@@ -6,7 +6,7 @@ export default {
   'Drive through the station 🚉 to drop everyone off. A longer train earns many more coins!': '駛過車站 🚉 就可以讓大家下車。列車越長，金幣越多！',
   '⭐ two wagons at once · 🧲 pulls things in · ⏰ slows time · 🌀 tunnels go to each other': '⭐ 一次加兩節車廂 · 🧲 把東西吸過來 · ⏰ 時間變慢 · 🌀 兩個隧道互相連接',
   'Phew!': '好險！',
-  '{n} in a row!': '連續 {n} 個！',
+  '{n} in a row!': '連續 {n} 次！',
   '🌀 Magic tunnels!': '🌀 魔法隧道！',
   'In one side, out of the other': '這邊入，那邊出',
   '⭐ Golden star!': '⭐ 金星星！',

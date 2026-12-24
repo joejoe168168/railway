@@ -440,7 +440,11 @@
   <script>
     // How far the page has got: the little engine moves as the game's files arrive. If they never do, say so kindly.
     (function () {
-      var bar = document.getElementById('load-bar'), text = document.getElementById('load-text'), total = 36, done = false;
+      var bar = document.getElementById('load-bar'), text = document.getElementById('load-text'), total = 38, done = false;
+      // Too early for js/i18n.js, so these few words are here in both languages (the same rule as browserLang there).
+      var saved = null, zh = false;
+      try { saved = localStorage.getItem('railquest.v1'); zh = saved === null ? /^(zh-(hk|tw|mo|hant)|yue)/i.test(navigator.language || '') : (JSON.parse(saved).settings || {}).uiLang === 'zh'; } catch (e) { /* English */ }
+      if (zh) { document.documentElement.lang = 'zh-Hant-HK'; text.textContent = '正在鋪路軌……'; }
       function step() {
         if (done) return;
         var n = performance.getEntriesByType('resource').filter(function (r) { return /\.js(\?|$)/.test(r.name); }).length;
@@ -451,10 +455,10 @@
       function fail() {
         if (done) return;
         stop();
-        text.innerHTML = 'The train could not leave the station. Check the internet and try again.<br><button class="pill" type="button">↻ Try again</button>';
+        text.innerHTML = (zh ? '火車開不出車站。請檢查網絡，再試一次。' : 'The train could not leave the station. Check the internet and try again.') + '<br><button class="pill" type="button">' + (zh ? '↻ 再試一次' : '↻ Try again') + '</button>';
         text.querySelector('button').onclick = function () { location.reload(); };
       }
-      var slow = setTimeout(function () { if (!done) text.textContent = 'Still coming… the track is long today'; }, 9000);
+      var slow = setTimeout(function () { if (!done) text.textContent = zh ? '就快到了……今日的路軌特別長' : 'Still coming… the track is long today'; }, 9000);
       window.__loaded = function () { bar.style.width = '100%'; stop(); };
       window.__loadFail = fail;
       window.addEventListener('error', function (e) { if (!window.__rq && (!e.target || e.target === window || e.target.tagName === 'SCRIPT')) fail(); }, true);

@@ -4,6 +4,8 @@
 // A game module (js/arcade/<id>.js) exports:
 //   export const how = ['short line', ...];        // "How to play", shown before the first game and from the pause menu
 //   export const voice = true | false;             // does it take spoken left / right / straight / go?
+//   export const padB = true;                      // optional: a gamepad's B arrives as the action 'B' (without it B is
+//                                                  // 'UNDO', which is also what the stick or D-pad sends for "down")
 //   export function create(ctx, opts) → game
 // Pure rules live in js/arcade/<id>-core.js (no DOM, no three.js) so node --test can cover them.
 //
@@ -14,7 +16,7 @@
 //   start()          the board is on screen (after the first-time how-to window was closed)
 //   update(dt)       every frame while playing. dt in seconds, at most 0.05. Never called while a window is open.
 //                    The host already calls board.update(dt). Tests may call update several times per frame.
-//   action(a)        'L' 'R' 'S' 'UNDO' 'GO' 'HINT' 'CLEAR' from keys, gamepad, voice; and any id from ctx.controls()
+//   action(a)        'L' 'R' 'S' 'UNDO' 'GO' 'HINT' 'CLEAR' (and 'B', see padB) from keys, gamepad, voice; and any id from ctx.controls()
 //   key(e)           a raw keydown first; return true if used
 //   pointer(type, p) type 'down' | 'move' | 'up' | 'cancel'; p = { id, x, y, cell: {x, y} | null, point: {x, y} | null (fractional
 //                    cell), moved (px since down), ndc: [x, y] }. Return true from 'down' to keep the camera still.
@@ -33,6 +35,7 @@
 //   exit()           back to the games screen
 //   relayout()       after the panel changed size
 import { esc } from './util.js';
+import { t } from './i18n.js';
 
 export const ARCADE = [
   { id: 'signal', name: 'Signal Box', icon: '🚦', color: '#e8453c', blurb: 'Flip the switches: send every train to its own colour', unit: 'trains home', ranked: true, load: () => import('./arcade/signal.js') },
@@ -68,7 +71,7 @@ export class ArcadeRun {
     this.hudKey = '';
     this.view = { board: null, rect: null, player: { panel: null, arcade: true }, frameOpts: null };
     const { $ } = env;
-    $('#tb-level').innerHTML = `<b>${info.icon} ${esc(info.name)}</b>`;
+    this.title(t(info.name));
     $('#tb-arcade').innerHTML = '';
     this.game = mod.create(this.context(), opts);
     this.view.board = this.game.board;
@@ -85,7 +88,7 @@ export class ArcadeRun {
       modal: live((html, buttons) => env.showModal(html, buttons)),
       closeModal: live(() => env.hideModal()),
       hud: live((chips) => run.hud(chips)),
-      title: live((t) => { env.$('#tb-level').innerHTML = `<b>${info.icon} ${esc(t)}</b>`; }),
+      title: live((text) => run.title(text)),
       controls: live((list, head) => run.controls(list, head)),
       setBoard: live((b) => run.setBoard(b)),
       over: live((r) => run.over(r)),
@@ -93,6 +96,17 @@ export class ArcadeRun {
       exit: live(() => env.openScreen('arcade')),
       relayout: live(() => env.layout()),
     };
+  }
+
+  title(text) {
+    this.env.$('#tb-level').innerHTML = `<b>${this.info.icon}<span class="tb-name"> ${esc(text)}</span></b>`;
+    this.fitTitle();
+  }
+  /** A narrow phone: when the chips leave no room for the whole name, its picture says enough ("Lon…" does not). */
+  fitTitle() {
+    const el = this.env.$('#tb-level');
+    el.classList.remove('icon-only');
+    el.classList.toggle('icon-only', el.scrollWidth > el.clientWidth + 1);
   }
 
   /** The board is on screen: explain the game the first time, then start it. */
@@ -104,7 +118,7 @@ export class ArcadeRun {
     this.env.showModal(this.howHtml(), [{ label: '▶ Play', onClick: () => { this.env.hideModal(); go(); } }]);
   }
   howHtml() {
-    return `<h2>${this.info.icon} ${esc(this.info.name)}</h2><ul class="how-list">${(this.mod.how || []).map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`;
+    return `<h2>${this.info.icon} ${esc(t(this.info.name))}</h2><ul class="how-list">${(this.mod.how || []).map((l) => `<li>${esc(t(l))}</li>`).join('')}</ul>`;
   }
 
   tick(dt) { if (this.started && !this.finished && !this.dead) this.game.update?.(dt); }
@@ -126,6 +140,7 @@ export class ArcadeRun {
     if (key === this.hudKey) return;
     this.hudKey = key;
     this.env.$('#tb-arcade').innerHTML = chips.map((c) => `<span class="tb-chip ${esc(c.cls || '')}" title="${esc(c.title || '')}">${esc(c.text)}</span>`).join('');
+    this.fitTitle();
   }
 
   controls(list, head = '') {
@@ -162,7 +177,7 @@ export class ArcadeRun {
   }
 
   /** The result window. Safe to call once per game. */
-  over({ title, score = 0, scoreLabel = this.info.unit, time = 0, stars = null, win = true, coins = 0, lines = [], again = '↺ Play again', next = null } = {}) {
+  over({ title, score = 0, scoreLabel = t(this.info.unit), time = 0, stars = null, win = true, coins = 0, lines = [], again = t('↺ Play again'), next = null } = {}) {
     if (this.finished) return;
     this.finished = true;
     const { env, info, data } = this;
@@ -179,15 +194,15 @@ export class ArcadeRun {
     const rewards = env.rewardLines('arcade', { id: info.id, score, win, stars, time });
     env.persist();
     const starHtml = stars === null ? '' : `<div class="stars">${[0, 1, 2].map((i) => `<span class="${i < stars ? 'on' : ''}">★</span>`).join('')}</div>`;
-    const record = score > best && best ? ' · 🎯 new best!' : best ? ` · best ${best}` : '';
+    const record = score > best && best ? ' · ' + t('🎯 new best!') : best ? ' · ' + t('best {n}', { n: best }) : '';
     const ranked = info.ranked && score > 0;
-    const body = `<h2>${esc(title || (win ? '🎉 Well done!' : '💥 Game over'))}</h2>${starHtml}`
+    const body = `<h2>${esc(title || (win ? t('🎉 Well done!') : t('💥 Game over')))}</h2>${starHtml}`
       + (scoreLabel ? `<div class="rush-score">${score}</div><p>${esc(scoreLabel)}${record}</p>` : '')
       + lines.map((l) => `<p>${esc(l)}</p>`).join('')
       + (coins ? `<p class="coins-won">+🪙 ${coins}</p>` : '') + rewards
-      + (ranked ? '<p class="muted" id="rank-line">Checking the rankings…</p>' : '');
+      + (ranked ? `<p class="muted" id="rank-line">${t('Checking the rankings…')}</p>` : '');
     const btns = [];
-    if (next) btns.push({ label: next.label || 'Next ▶', onClick: () => env.restart(info.id, next.opts || {}) });
+    if (next) btns.push({ label: next.label || t('Next ▶'), onClick: () => env.restart(info.id, next.opts || {}) });
     btns.push({ label: again, cls: next ? 'c-orange' : 'c-green', onClick: () => env.restart(info.id, this.opts) });
     btns.push({ label: '🎮 Games', cls: 'c-blue', onClick: () => env.openScreen('arcade') });
     env.showModal(body, btns);

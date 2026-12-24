@@ -456,7 +456,7 @@ export function missionEvent(s, ev, data = {}, rnd = Math.random) {
 // on the event data) or is a `check` on the save that is looked at after every event.
 // Events: 'win' { stars, hints, crashes, gaps, time, tunnels, cross, traps, superSec, daily, frozen, quick },
 // 'crash' { reason, tunnel, shield }, 'gadget' { id }, 'voice', 'race', 'rush' { solved }, 'check'.
-// Secret stickers show as ❓ until you find them.
+// Secret stickers show as ❓ until you find them. `vars` fill the {holes} of `how` when it is shown (main.js howTo).
 export const STICKER_COINS = 10;
 const worldDone = (s, w) => Array.from({ length: LEVELS_PER_WORLD }, (_, i) => w * LEVELS_PER_WORLD + i + 1).every((n) => s.stars[n]);
 export const STICKER_GROUPS = [
@@ -515,10 +515,10 @@ export const STICKER_GROUPS = [
     { id: 'dark', icon: '🙈', name: 'Dead-end tunnel', how: 'Crash inside a hill', ev: 'crash', test: (e) => e.tunnel, secret: true },
     { id: 'circles', icon: '🔄', name: 'Round and round', how: 'Drive the train in a circle', ev: 'crash', test: (e) => e.reason === 'loop', secret: true },
   ]],
-  ['🗺️ Worlds', WORLDS.map((w, i) => ({ id: 'w' + (i + 1), icon: w.icon, name: w.name, how: `Finish all ${LEVELS_PER_WORLD} levels of ${w.name}`, check: (s) => worldDone(s, i) }))],
+  ['🗺️ Worlds', WORLDS.map((w, i) => ({ id: 'w' + (i + 1), icon: w.icon, name: w.name, how: 'Finish all {n} levels of {world}', vars: { n: LEVELS_PER_WORLD, world: w.name }, check: (s) => worldDone(s, i) }))],
   ['🌟 Collecting', [
     { id: 'stars100', icon: '🌟', name: 'Star collector', how: 'Collect 100 stars', check: (s) => totalStars(s) >= 100 },
-    { id: 'stars-all', icon: '👑', name: 'All the stars', how: `Collect all ${TOTAL_LEVELS * 3} stars`, check: (s) => totalStars(s) >= TOTAL_LEVELS * 3 },
+    { id: 'stars-all', icon: '👑', name: 'All the stars', how: 'Collect all {n} stars', vars: { n: TOTAL_LEVELS * 3 }, check: (s) => totalStars(s) >= TOTAL_LEVELS * 3 },
     { id: 'streak3', icon: '🔥', name: 'On fire', how: 'Check in 3 days in a row', check: (s) => (s.daily.best || 0) >= 3 },
     { id: 'streak7', icon: '🌈', name: 'Super streak', how: 'Check in 7 days in a row', check: (s) => (s.daily.best || 0) >= 7 },
     { id: 'piggy', icon: '🐷', name: 'Piggy bank', how: 'Have 500 coins at once', check: (s) => s.coins >= 500 },

@@ -25,6 +25,7 @@ const HOW = [
 ];
 export const how = [...HOW]; // put into the player's language by create(), before the host shows it
 export const voice = false;
+export const padB = true; // B takes a turn back; the stick moves the cursor down
 
 const QUARTER = Math.PI / 2;
 const LINE = '#ffb300'; // the lit line between the rails
@@ -719,7 +720,8 @@ export function create(ctx, opts = {}) {
       // from a gamepad (keys are taken by key() below): the stick moves the cursor, A turns, B takes back, Start departs
       else if (a === 'S') move(0);
       else if (a === 'R') move(1);
-      else if (a === 'UNDO') { if (pad(1)) undo(); else move(2); }
+      else if (a === 'B') undo();
+      else if (a === 'UNDO') move(2);
       else if (a === 'L') move(3);
       else if (a === 'GO') { if (pad(9) && phase === 'play' && at.joined) depart(); else press(); }
     },

@@ -3,7 +3,7 @@
 //
 // During a race one round 😊 button hangs under the live leaderboard (#opponents) and opens the six emoji, so the
 // board stays free. In the lobby and on the results window the six stand in a row (dock).
-import { t, addStrings } from './i18n.js';
+import { t } from './i18n.js';
 import { esc } from './util.js';
 
 /** What the room server relays (rooms.js REACTIONS). */
@@ -11,8 +11,6 @@ export const REACTIONS = ['👍', '😂', '😮', '👏', '🚂', '❤️'];
 const GAP_MS = 350; // between two of your own (the server's limit is not reached by tapping)
 const OPEN_MS = 5000; // the open row in a race closes by itself
 const MAX_FLOATS = 10; // on screen at once: a room of eager tappers must not slow a phone down
-
-addStrings({ 'Reconnecting…': '重新連線中…', 'Send an emoji': '傳送表情', 'Send {e}': '傳送 {e}', 'You': '你' });
 
 export function roomUi({ net, onReact = () => {} }) {
   const make = (cls, tag = 'div') => { const el = document.createElement(tag); el.className = cls; return el; };

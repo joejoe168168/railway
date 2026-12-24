@@ -15,7 +15,7 @@ export default {
   'Send each train to its own colour!': '把火車送到相同顏色的車站！',
   'A new station: {icon}': '新車站：{icon}',
   'All stations, faster trains!': '車站全開，火車更快！',
-  '{n} in a row!': '連續 {n} 列！',
+  '{n} in a row!': '連續 {n} 次！',
   'Oops, wrong station!': '哎呀，去錯車站了！',
   'Match the colour and the shape': '顏色和圖案都要相同啊',
   'Stage {n} clear!': '第 {n} 關完成！',
