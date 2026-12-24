@@ -365,10 +365,16 @@ function driveRoute(board, line) {
 }
 
 // ---------------------------------------------------------------- the game
+// The panel's buttons share one row over its whole width: a longer label (another language) must not stack them.
+const CSS = `
+.arcade-panel:has(.twist-taps) .btns { width: 100%; }
+.arcade-panel:not(.side):has(.twist-taps) .pbtn:not(.go) { flex: 1 1 0; min-width: 0; min-height: 48px; white-space: nowrap; }
+.arcade-panel:not(.side):has(.twist-taps) { min-width: min(300px, 100%); }`;
 export function create(ctx, opts = {}) {
   const { data, sfx } = ctx;
   how.splice(0, how.length, ...HOW.map((s) => t(s)));
   const game = { board: null, frameOpts: { elevation: tilt() } };
+  const css = document.head.appendChild(Object.assign(document.createElement('style'), { textContent: CSS }));
   let mode = opts.mode || 'run';
   let run = null; // { seed, stage, score, stars: [], time }: what is saved after every stage
   let p, play, tiles, at; // this stage: puzzle, turns, meshes, the line as it lies now
@@ -468,7 +474,7 @@ export function create(ctx, opts = {}) {
     const playing = phase === 'play', ready = playing && at.joined; // joined, but a star is still waiting
     const par = p.par, left = play.hints ? 2 : stageStars({ par, taps: play.taps, got: p.starCount, starCount: p.starCount });
     const goal = left === 3 ? `★★★ ≤ ${tapsFor3(par)}` : left === 2 ? `★★ ≤ ${tapsFor2(par)}` : '★';
-    const head = `<span>🔄 ${play.taps}</span><span class="status">${goal}</span>`
+    const head = `<span class="twist-taps">🔄 ${play.taps}</span><span class="status">${goal}</span>`
       + (p.starCount ? `<span class="score">⭐ ${at.stars.length}/${p.starCount}</span>` : '');
     const list = [
       { a: 'BACK', icon: '↩️', label: t('Undo'), disabled: !playing || !play.undo.length },
@@ -680,11 +686,14 @@ export function create(ctx, opts = {}) {
         stageTime += dt;
         idle += dt;
         if (Math.floor(stageTime) !== second) hud();
-        if (idle > 7) { // nothing happened for a while: the tile where the line stops gives a little hop
+        if (at.joined && idle > 1.5) { // joined, but a star was missed: it keeps waving until it is caught or the train goes
+          idle = 0;
+          for (const i of tiles.starCells) if (!at.stars.includes(i)) tiles.hop(i, 5);
+        } else if (idle > 7) { // nothing happened for a while: the tile where the line stops gives a little hop
           idle = 4;
           let i = at.next;
           if (i < 0 || !canTurn(p.cells[i])) i = [...at.line].reverse().find((v) => canTurn(p.cells[v.i]))?.i ?? -1;
-          if (i >= 0 && !at.joined) tiles.hop(i, 4);
+          if (i >= 0) tiles.hop(i, 4);
         }
         if (wide() !== !!p.flipped) { if ((turnedFor += dt) > 0.3) { turnedFor = 0; reorient(); refresh(); } } else turnedFor = 0;
       } else if (phase === 'joined') {
@@ -734,7 +743,7 @@ export function create(ctx, opts = {}) {
       else if (b.poke(...q.ndc)) sfx.boing();
       return true;
     },
-    dispose() { if (!disposed) { disposed = true; tiles.dispose(); } },
+    dispose() { if (!disposed) { disposed = true; css.remove(); tiles.dispose(); } },
   });
   // for tests: the running stage
   Object.defineProperty(game, 'state', { get: () => ({ mode, phase, run, puzzle: p, play, line: at, shown: tiles.shown, settled: tiles.settled, cursor, result }) });

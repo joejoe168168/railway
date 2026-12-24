@@ -9,6 +9,7 @@ const CORE = [
   'vendor/three/build/three.module.js', 'vendor/three/build/three.core.js',
   'vendor/three/addons/controls/OrbitControls.js', 'vendor/three/addons/geometries/RoundedBoxGeometry.js', 'vendor/three/addons/utils/BufferGeometryUtils.js',
   'icons/icon-192.png',
+  'js/arcade/twist-core.js',
 ];
 
 self.addEventListener('install', (e) => {

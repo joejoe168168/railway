@@ -32,6 +32,9 @@ test('a stage by touch and keys: turns, undo, turning the phone, the drive, the 
   await page.click('.arcade-panel [data-a="BACK"]');
   const s1 = await state(page);
   assert.deepEqual([s1.taps, s1.rot], [0, s0.rot], 'undo');
+  // a long label (as in another language) keeps both buttons side by side, big enough for a finger
+  const [b1, b2] = await page.$$eval('.arcade-panel .pbtn', (l) => { l[1].querySelector('small').textContent = '一個很長的提示 −50'; return l.map((b) => { const r = b.getBoundingClientRect(); return [r.top, r.width, r.height]; }); });
+  assert.ok(b1[0] === b2[0] && Math.min(b1[1], b1[2], b2[1], b2[2]) >= 44, JSON.stringify([b1, b2]));
   // the phone is turned: the same puzzle, lying down
   await page.setViewportSize({ width: 640, height: 390 });
   await page.waitForFunction(() => window.__rq.arcade.game.state.puzzle.flipped);
@@ -60,7 +63,7 @@ test('a stage by touch and keys: turns, undo, turning the phone, the drive, the 
 
 test('coming back: the saved journey goes on, the last stage ends in a result with Endless', async () => {
   const run = { seed: 5, stage: 7, score: 4000, stars: [3, 3, 3, 3, 3, 3, 3], time: 300 };
-  const { page, errors } = await rig.page({ width: 640, height: 400, save: { arcade: { twist: { best: 0, plays: 0, tips: seen, run } } } });
+  const { page, errors } = await rig.page({ width: 640, height: 400, save: { arcade: { twist: { best: 0, plays: 0, seen: true, tips: seen, run } } } });
   await rig.arcade(page, 'twist');
   await page.evaluate(() => { window.__rq.timeScale = 4; });
   await page.click('#modal-btns button:has-text("Continue: stage 8")');
