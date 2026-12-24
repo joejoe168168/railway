@@ -27,6 +27,8 @@ export const voice = false; // far too quick for spoken commands
 // a new world every stage; after the last one they come round again at night
 const WORLDS = ['meadow', 'autumn', 'snow', 'toy', 'candy', 'garden', 'desert', 'city', 'dino', 'reef', 'mountain', 'space'];
 const LIVE = '#ffd21f', DARK = '#2c2a45';
+// A signal in front of its track (free side south) is short and stands a little apart, or its arrow would hide the train.
+const POST_TOP = (j) => (j.free === 2 ? 0.75 : 1.5), POST_AT = (j) => (j.free === 2 ? 1.12 : 0.86);
 const HOME_DEPTH = 0.62; // cells behind a station's door where a car is out of sight
 
 // ---------- shared pictures (made once, kept between games) ----------
@@ -210,12 +212,12 @@ export function create(ctx, opts = {}) {
       const plate = (r, h, c) => { const o = new THREE.Mesh(new THREE.CylinderGeometry(r, r + 0.04, h, 32), mat(c)); o.position.set(p.x, h / 2, p.z); o.receiveShadow = true; still.add(o); };
       plate(1.13, 0.05, DARK); plate(1.04, 0.075, '#ffffff');
       // the post of the signal stands on the side without rails
-      const px = p.x + DX[j.free] * 0.86, pz = p.z + DY[j.free] * 0.86;
+      const px = p.x + DX[j.free] * 0.86, pz = p.z + DY[j.free] * POST_AT(j), top = POST_TOP(j);
       const part = (geo, c, y) => { const o = new THREE.Mesh(geo, mat(c)); o.position.set(px, y, pz); o.castShadow = true; still.add(o); };
       part(new THREE.CylinderGeometry(0.24, 0.3, 0.2, 12), DARK, 0.1);
-      part(new THREE.CylinderGeometry(0.08, 0.1, 1.3, 8), '#ffffff', 0.75);
-      part(new THREE.CylinderGeometry(0.105, 0.105, 0.22, 8), '#ef3b36', 0.62);
-      part(new THREE.CylinderGeometry(0.2, 0.2, 0.1, 12), DARK, 1.4);
+      part(new THREE.CylinderGeometry(0.08, 0.1, top - 0.2, 8), '#ffffff', top / 2);
+      part(new THREE.CylinderGeometry(0.105, 0.105, 0.22, 8), '#ef3b36', top * 0.45);
+      part(new THREE.CylinderGeometry(0.2, 0.2, 0.1, 12), DARK, top - 0.1);
     }
     for (const [list, m] of [[bal, M.ballast()], [sle, M.sleeper()], [rai, M.rail()]]) { const o = new THREE.Mesh(mergeGeometries(list), m); o.receiveShadow = true; group.add(o); }
     mergeParts(still, { uniform: true });
@@ -241,12 +243,12 @@ export function create(ctx, opts = {}) {
         return mesh;
       });
       const head = new THREE.Mesh(arrow, arrowM);
-      head.position.set(p.x + DX[j.free] * 0.86, 1.5, p.z + DY[j.free] * 0.86);
+      head.position.set(p.x + DX[j.free] * 0.86, POST_TOP(j), p.z + DY[j.free] * POST_AT(j));
       head.castShadow = true;
       if (Q.outlines) addOutlines(head);
       const no = new THREE.Sprite(numberMat(i + 1));
       no.scale.setScalar(0.72);
-      no.position.set(head.position.x, 2.3, head.position.z);
+      no.position.set(head.position.x, head.position.y + (j.free === 2 ? 0.45 : 0.8), head.position.z);
       group.add(head, no);
       const yaw = (b) => Math.PI / 2 - j.outs[b] * Math.PI / 2;
       return { j, p, beds, head, no, yaw, turn: yaw(core.switches[i]), pop: 0 };
@@ -269,11 +271,12 @@ export function create(ctx, opts = {}) {
       const sign = new THREE.Sprite(badgeMat(s.color));
       sign.position.set(p.x, 2.7, p.z);
       group.add(sign);
-      // passengers wait in front of the door, on the sides the track does not come from
+      // passengers wait in front of the door, on the sides the track does not come from (no caps: seen from above
+      // a cap hides the station's colour)
       const from = L.tiles.get((s.x - DX[s.dir]) + ',' + (s.y - DY[s.dir])), folk = [];
       for (const side of [(s.dir + 1) % 4, (s.dir + 3) % 4]) {
         if (from.in === side || from.out.includes(side) || (Q.name === 'low' && folk.length)) continue;
-        const b = bean(rnd(), { color: hex, scale: 1.5, merge: true });
+        const b = bean(rnd(), { color: hex, hat: folk.length ? 'bow' : 'none', scale: 1.5, merge: true });
         b.position.set(p.x - DX[s.dir] * 1.2 + DX[side] * 0.84, 0, p.z - DY[s.dir] * 1.2 + DY[side] * 0.84);
         b.rotation.y = (rnd() - 0.5) * 0.7; // facing the camera
         if (Q.outlines) addOutlines(b, { minSize: 0.2 });
@@ -305,7 +308,8 @@ export function create(ctx, opts = {}) {
 
     const ring = new THREE.Mesh(new THREE.TorusGeometry(1.24, 0.09, 8, 40).rotateX(Math.PI / 2), once('ringM', () => new THREE.MeshBasicMaterial({ color: '#19c2ff' })));
     ring.visible = false;
-    const hand = textSprite('👆', { bg: null, size: 3 });
+    const hand = once('hand', () => textSprite('👆', { bg: '#ffffff', border: '#19c2ff', radius: 50, pad: 14, size: 2.6 }));
+    hand.material.depthTest = false; // never lost behind the arrow it points at
     hand.renderOrder = 4;
     hand.visible = false;
     const floats = Array.from({ length: 6 }, () => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ depthWrite: false, depthTest: false, transparent: true })); s.visible = false; s.renderOrder = 5; group.add(s); return { s, k: 1 }; });
@@ -330,8 +334,15 @@ export function create(ctx, opts = {}) {
     m.group.removeFromParent();
     spare[m.color].push(m);
   }
+  /** Free what this stage made for itself (the host disposes the board and its geometry). */
+  function clear() {
+    if (!W) return;
+    W.chev.dispose();
+    for (const f of W.floats) f.s.material.dispose();
+  }
   function showStage(first) {
     for (const tr of [...shown.keys()]) park(tr); // off the old board first, so its dispose() leaves them alone
+    clear();
     W = buildStage();
     if (chosen >= core.switches.length) chosen = 0;
     if (!first) ctx.setBoard(W.board);
@@ -448,7 +459,7 @@ export function create(ctx, opts = {}) {
       core.switches.forEach((b, i) => { const w = core.wanted(i); if (w && w.b !== b) help = W.switches[i]; });
     }
     W.hand.visible = !!help;
-    if (help) W.hand.position.set(help.head.position.x + 0.15, 1.15 + Math.abs(Math.sin(time * 5)) * 0.35, help.head.position.z + 0.9);
+    if (help) W.hand.position.set(help.head.position.x, 0.5 - Math.abs(Math.sin(time * 5)) * 0.35, help.head.position.z + 1.2);
   }
 
   function hud() {
@@ -478,7 +489,7 @@ export function create(ctx, opts = {}) {
       s.pop = 1;
       ctx.sfx.place();
       ctx.buzz(12);
-      W.board.burstStars(s.head.position.x, 1.5, s.head.position.z, 5, 0.4);
+      W.board.burstStars(s.head.position.x, s.head.position.y, s.head.position.z, 5, 0.4);
     },
     astray({ train }) {
       const m = shown.get(train);
@@ -527,7 +538,7 @@ export function create(ctx, opts = {}) {
   }
 
   function finish() {
-    const good = core.stage > 1;
+    const good = core.delivered >= 8; // about the whole first stage
     ctx.over({
       title: good ? '🎉 ' + t('Great signalling!') : '🚦 ' + t('Good try!'), win: good, score: core.delivered, scoreLabel: t('trains home'), time: core.time, coins: coinsFor(core),
       lines: ['🚦 ' + t('Reached stage {n}', { n: core.stage }), '🔥 ' + t('Best streak: {n} in a row', { n: core.bestStreak })], again: '↺ ' + t('Play again'),
@@ -549,7 +560,7 @@ export function create(ctx, opts = {}) {
     v3.set(CELL, 0, 0).project(cam);
     const reach = Math.max(40, Math.hypot((v3.x - mx) * w, (v3.y - my) * h) * 1.1);
     let best = null, d = reach;
-    W.switches.forEach((s, i) => { const q = Math.min(dist(s.p.x, 0.2, s.p.z), dist(s.head.position.x, 1.6, s.head.position.z)); if (q < d) { d = q; best = i; } });
+    W.switches.forEach((s, i) => { const q = Math.min(dist(s.p.x, 0.2, s.p.z), dist(s.head.position.x, s.head.position.y, s.head.position.z)); if (q < d) { d = q; best = i; } });
     const q = Math.min(dist(W.dp.x, 0.8, W.dp.z), dist(W.bp.x, W.bp.y, W.dp.z));
     return q < d ? 'depot' : best;
   }
@@ -586,7 +597,7 @@ export function create(ctx, opts = {}) {
       else if (a === 'GO' || a === 'S') { if (chosen < 0) chosen = 0; flip(chosen); }
       else if (a === 'UNDO') hurry();
     },
-    dispose() { for (const tr of [...shown.keys()]) park(tr); },
+    dispose() { for (const tr of [...shown.keys()]) park(tr); clear(); },
   };
   return game;
 }

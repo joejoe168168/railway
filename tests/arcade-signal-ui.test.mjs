@@ -22,6 +22,7 @@ test('Signal Box: tap a signal, use the keys, finish a stage, lose the game', { 
     } };
   });
   // every switch answers a tap on its own plate, and every plate is a big target
+  await page.evaluate(() => { window.sb.run(() => window.sb.c.phase === 'play', true); return new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(ok)))); }); // the fly-in is over
   const taps = await page.evaluate(() => {
     const { c, g } = window.sb, one = window.__rq.cellScreen(0, 0), two = window.__rq.cellScreen(1, 0);
     return { cell: two[0] - one[0], left: g.world.stations.length, spots: c.layout.junctions.map((j) => window.__rq.cellScreen(j.x, j.y)) };
