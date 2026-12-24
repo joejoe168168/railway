@@ -178,8 +178,8 @@ test('P2-1 Worker Lobby: coupled forward jumps neither open the countdown nor sh
     b.say({ t: 'ping', c: 2 });
     const d = b.last('pong').now - p1;
     assert.ok(d >= 250 && d <= 250 + HEARTBEAT_MS, `pong moved ${d} ms in 250 ms`);
-    // every socket gone (peer close, error, or a close by the room): the heartbeat stops
-    a.s.emit('close', {});
+    // every socket gone for good (a normal close, or one by the room): the heartbeat stops
+    a.s.emit('close', { code: 1000 });
     a.s.emit('error', {});
     assert.equal(rig.live().length, 1, 'b is still connected');
     b.s.emit('message', { data: new Uint8Array(3).buffer }); // binary: the room closes it with 1003
@@ -333,7 +333,7 @@ test('P2-1 what this catches: the Node default clock on coupled Worker sources f
   // worker.js wires the heartbeat clock, not the default
   const worker = readFileSync(new URL('../worker.js', import.meta.url), 'utf8');
   assert.match(worker, /this\.clock = workerClock\(\);/);
-  assert.match(worker, /createRooms\(\{ now: this\.clock \}\)/);
+  assert.match(worker, /createRooms\(\{ now: this\.clock\b/);
   assert.match(worker, /setInterval\(\(\) => this\.clock\.beat\(\), HEARTBEAT_MS\)/);
   const rooms = readFileSync(new URL('../rooms.js', import.meta.url), 'utf8');
   assert.doesNotMatch(rooms, /Cloudflare (documents|guarantees) (that )?performance\.now\(\) is monotonic/i);

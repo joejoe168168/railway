@@ -49,6 +49,7 @@ export class RaceLink {
     this.seq = 0;
     this.cur = null;
     this.timer = null;
+    this.held = false; // the connection is down: launches and finishes wait for resume()
   }
 
   /** The attempt in flight (0: none). */
@@ -57,6 +58,7 @@ export class RaceLink {
   /** A new round: forget every earlier attempt and timer. */
   begin(roundId) {
     this.end();
+    this.held = false; // a round only ever starts on a working connection
     this.roundId = typeof roundId === 'string' ? roundId : null;
     this.seq = 0;
   }
@@ -92,7 +94,7 @@ export class RaceLink {
 
   sendRun() {
     const c = this.cur;
-    if (!c || c.failed) return;
+    if (!c || c.failed || this.held) return;
     if (c.runSends >= this.maxSends) {
       c.gaveUp = true; // the server never confirmed this launch
       if (c.arrived) this.fail('run', 'no-ack');
@@ -145,12 +147,38 @@ export class RaceLink {
 
   sendArrived() {
     const c = this.cur;
-    if (!c || c.failed) return;
+    if (!c || c.failed || this.held) return;
     if (this.unanswered(c) >= this.maxSends) { this.fail('arrived', 'no-ack'); return; }
     c.arriveSends += 1;
     // no answer (dropped, or lost on the way back): ask again; the server answers a decided round with its roundOver
     this.after(this.gap(this.unanswered(c)), () => this.sendArrived());
     this.send({ t: 'arrived', roundId: this.roundId, attempt: c.attempt, n: c.arriveSends });
+  }
+
+  /** The connection dropped (net.js 'reconnecting'): nothing can be sent, so no tries are used up meanwhile. */
+  hold() {
+    this.held = true;
+    this.clear();
+  }
+
+  /**
+   * Back in the room with the same seat (net.js 'resumed'): the server still knows the last launch it accepted, so
+   * go on where this attempt stood, with a fresh send budget. The same attempt again changes nothing there.
+   */
+  resume() {
+    this.held = false;
+    const c = this.cur;
+    if (!c || c.failed || !this.roundId) return;
+    if (!c.acked) {
+      c.runSends = 0;
+      c.gaveUp = false;
+      this.sendRun();
+    } else if (c.arrived) {
+      c.arriveAnswers = c.arriveSends; // whatever was out is lost
+      c.fastTries = 0;
+      c.fastDeadline = null;
+      this.arriveWhenEligible(0);
+    }
   }
 
   matches(m) { return !!this.cur && !!this.roundId && m?.roundId === this.roundId && m?.attempt === this.cur.attempt; }

@@ -2,7 +2,7 @@
 const CONNECT_TIMEOUT_MS = 8000;
 // Protocol this page speaks (rooms.js PROTOCOL_VERSION). Sent on create/join; a server that says hello
 // with a lower `v` (or none) is too old to race with, and a server whose `minV` is higher wants a reload.
-export const CLIENT_PROTOCOL = 4;
+export const CLIENT_PROTOCOL = 5;
 
 /** null when this page and the server can play together, else 'reload' (page too old) or 'server' (server too old). */
 export function protocolMismatch(serverV, serverMinV) {
@@ -108,6 +108,23 @@ export function runCountdown({ startAt, serverNow, mono = monoNow, setTimer = (f
 
 export const REQUEST_TIMEOUT_MS = 10000; // a create / join with no answer by then has an unknown outcome
 
+// Getting back into the room after the connection dropped (rooms.js Seats). Tries follow each other after
+// RESUME_WAITS (the last one repeats), for RESUME_FOR_MS; the server decides whether the seat is still there.
+export const RESUME_WAITS = [200, 700, 1500, 3000, 4000];
+export const RESUME_FOR_MS = 100_000; // a little longer than the longest time a seat is kept
+export const WAKE_FOR_MS = 15_000; // a phone that wakes up later than that still gets this long to try
+export const PROBE_MS = 5000; // a ping with no sign of life by then: the connection is dead, whatever the browser says
+const KEEPALIVE_MS = 20_000;
+const LOST_CODE = 4000; // closing a connection given up on: not a goodbye (no code would free the seat, see rooms.js close)
+
+/**
+ * Events besides the server's messages (net.on):
+ *   reconnecting   the connection dropped while in a room; Net is getting the seat back by itself
+ *   resumed        back in the room (after the `room` message, before a `round` this page has not seen)
+ *   link           `reconnecting` changed (also when the page leaves the room meanwhile)
+ *   close          disconnected for good (or while not in a room)
+ *   requestLost    see request()
+ */
 export class Net {
   /** opts (tests): setTimer / clearTimer, requestTimeoutMs */
   constructor({ setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (t) => clearTimeout(t), requestTimeoutMs = REQUEST_TIMEOUT_MS } = {}) {
@@ -127,7 +144,22 @@ export class Net {
     this.attempt = 0; // the attempt in flight (0: none)
     this.req = 0; // the room request waiting for its answer (0: none)
     this.reqTimer = null;
+    this.seat = null; // { token }: this page's seat in a room, from the answer to create / join
+    this.roundId = null; // the last round the page was given
+    this.back = null; // getting the seat back: { until, tries, timer, req }
+    this.probeTimer = null;
+    // A phone that wakes up, or finds a network again: check the connection now, not at the next keepalive.
+    const wake = () => { if (globalThis.document?.visibilityState !== 'hidden') this.wake(); };
+    globalThis.document?.addEventListener?.('visibilitychange', wake);
+    globalThis.addEventListener?.('online', wake);
+    // The page is closed or reloaded for good: free the seat (a page the browser keeps may come back).
+    globalThis.addEventListener?.('pagehide', (e) => { if (!e.persisted && this.seat) this.send({ t: 'leave' }); });
   }
+
+  emit(type, m) { for (const fn of this.handlers.get(type) || []) { try { fn(m); } catch (e) { console.error(e); } } }
+
+  /** Is the connection to this page's room lost, and being restored? */
+  get reconnecting() { return this.back !== null; }
 
   /** See protocolMismatch(); only meaningful once connected. */
   get mismatch() { return protocolMismatch(this.serverV, this.serverMinV); }
@@ -192,7 +224,107 @@ export class Net {
   lose(reason) {
     this.settle();
     this.close();
-    for (const fn of this.handlers.get('requestLost') || []) { try { fn({ reason }); } catch (e) { console.error(e); } }
+    this.emit('requestLost', { reason });
+  }
+
+  // ---- getting the seat back ----
+  /** The connection dropped while in a room: drop the socket and start trying (the page hears 'reconnecting'). */
+  dropped() {
+    const ws = this.ws;
+    this.ws = null;
+    this.stopProbe();
+    try { ws?.close(LOST_CODE); } catch { /* already closed */ }
+    if (this.back) return;
+    this.back = { until: this.clock.mono() + RESUME_FOR_MS, tries: 0, timer: null, req: 0 };
+    this.nextTry();
+    this.emit('link');
+    this.emit('reconnecting');
+  }
+
+  nextTry() {
+    const b = this.back;
+    if (!b) return;
+    if (b.timer !== null) this.clearTimer(b.timer);
+    if (this.clock.mono() >= b.until) { this.giveUp(); return; }
+    const wait = RESUME_WAITS[Math.min(b.tries, RESUME_WAITS.length - 1)];
+    b.timer = this.setTimer(() => { b.timer = null; if (this.back === b) this.tryResume(b); }, wait);
+  }
+
+  async tryResume(b) {
+    b.tries += 1;
+    try { await this.connect(); } catch { if (this.back === b) this.nextTry(); return; }
+    if (this.back !== b || !this.connected) { if (this.back === b) this.nextTry(); return; }
+    b.req = ++this.attemptSeq;
+    b.timer = this.setTimer(() => { b.timer = null; if (this.back === b) this.failTry(); }, this.requestTimeoutMs);
+    this.send({ t: 'resume', v: CLIENT_PROTOCOL, req: b.req, token: this.seat.token, ...(this.roundId ? { roundId: this.roundId } : {}) });
+  }
+
+  /** This try's connection is no good: drop it and try again. */
+  failTry() {
+    const ws = this.ws;
+    this.ws = null;
+    this.stopProbe();
+    this.back.req = 0;
+    try { ws?.close(LOST_CODE); } catch { /* already closed */ }
+    this.nextTry();
+  }
+
+  /** The seat is gone, or the server cannot be reached: the page is told it is disconnected. */
+  giveUp() {
+    this.close();
+    this.emit('close');
+  }
+
+  /** The page came to the front, or the network is back. */
+  wake() {
+    if (!this.seat) return;
+    const b = this.back;
+    if (!b) { this.probe(); return; }
+    b.until = Math.max(b.until, this.clock.mono() + WAKE_FOR_MS);
+    if (b.timer !== null && !b.req) { b.tries = 0; this.nextTry(); } // waiting between tries: start again quickly
+  }
+
+  /** Ping, and expect any message at all within PROBE_MS; else the connection is dead (a slept phone's often is). */
+  probe() {
+    if (!this.connected) return;
+    if (this.probeTimer !== null) { this.ping(); return; }
+    const ws = this.ws, due = this.clock.mono() + PROBE_MS;
+    this.probeTimer = this.setTimer(() => {
+      this.probeTimer = null;
+      if (this.ws !== ws || !this.seat || this.back) return;
+      // fired much too late: this page was asleep, and the answer may be waiting behind this timer. Ask again.
+      if (this.clock.mono() > due + 1000) this.probe();
+      else this.dropped();
+    }, PROBE_MS);
+    this.ping(); // (after the timer is set: any answer, however fast, stops it)
+  }
+
+  stopProbe() {
+    if (this.probeTimer !== null) this.clearTimer(this.probeTimer);
+    this.probeTimer = null;
+  }
+
+  /** What Net itself keeps from a message. Returns false when the page need not see it. */
+  note(m) {
+    const answer = this.back !== null && this.back.req !== 0 && m.req === this.back.req;
+    if (m.t === 'room') {
+      if (m.seat && (answer || this.claims(m)) && typeof m.seat.token === 'string') {
+        this.seat = { token: m.seat.token };
+        this.id = m.seat.id;
+      }
+      if (answer) {
+        if (this.back.timer !== null) this.clearTimer(this.back.timer);
+        this.back = null;
+        this.emit('link');
+      }
+      if (m.state === 'lobby') this.roundId = null;
+    } else if (m.t === 'round') {
+      this.roundId = typeof m.roundId === 'string' ? m.roundId : null;
+    } else if (m.t === 'error' && answer && m.code !== 'update') {
+      this.giveUp();
+      return false;
+    }
+    return true;
   }
 
   connect() {
@@ -205,9 +337,9 @@ export class Net {
     const p = new Promise((resolve, reject) => {
       const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
       this.ws = ws;
-      this.id = null;
+      // (while getting a seat back the page keeps its id and its clock: the board is still on screen)
+      if (!this.back) { this.id = null; this.clock.reset(); }
       this.serverV = this.serverMinV = null;
-      this.clock.reset();
       let settled = false;
       const live = () => this.ws === ws; // messages from a replaced or closed socket are ignored
       const fail = (msg = 'Could not reach the game server.') => {
@@ -227,16 +359,19 @@ export class Net {
       ws.onerror = () => fail();
       ws.onopen = () => {
         // Keepalive so hosts with idle timeouts (Cloudflare, proxies) keep the socket open; each pong
-        // is also a fresh clock sample (older ones expire, see ServerClock).
-        ws.keepalive = setInterval(() => { if (live()) this.ping(); }, 20000);
+        // is also a fresh clock sample (older ones expire, see ServerClock), and none means a dead connection.
+        ws.keepalive = setInterval(() => { if (live()) this.probe(); }, KEEPALIVE_MS);
+        ws.keepalive?.unref?.(); // (Node tests only)
       };
       ws.onmessage = (ev) => {
         if (!live()) return;
         let m;
         try { m = JSON.parse(ev.data); } catch { return; }
         if (!m || typeof m !== 'object' || typeof m.t !== 'string') return;
+        this.stopProbe();
         if (m.t === 'hello') {
-          this.id = m.id;
+          if (this.back) this.clock.reset();
+          else this.id = m.id;
           this.serverV = Number.isInteger(m.v) ? m.v : null;
           this.serverMinV = Number.isInteger(m.minV) ? m.minV : null;
           // first guess from hello (late by the one-way delay); a few pings below tighten it
@@ -246,17 +381,22 @@ export class Net {
         } else if (m.t === 'pong') {
           this.onPong(m);
         }
-        for (const fn of this.handlers.get(m.t) || []) { try { fn(m); } catch (e) { console.error(e); } }
+        const wasBack = this.back !== null;
+        if (!this.note(m)) return;
+        this.emit(m.t, m);
+        if (wasBack && this.back === null && live()) this.emit('resumed');
       };
       ws.onclose = () => {
         clearInterval(ws.keepalive);
         fail(); // close before hello: reject (no-op once resolved)
         if (!live()) return;
+        if (this.back) { if (this.back.req) this.failTry(); else this.ws = null; return; } // (before hello: connect() rejects)
+        if (this.seat) { this.dropped(); return; }
         // closed while a room request was waiting: no answer will come (the server dropped any membership)
         if (this.req) { this.lose('closed'); return; }
         this.ws = null;
         this.id = null;
-        for (const fn of this.handlers.get('close') || []) { try { fn(); } catch (e) { console.error(e); } }
+        this.emit('close');
       };
     });
     this.pending = p;
@@ -280,8 +420,14 @@ export class Net {
 
   send(msg) { if (this.connected) this.ws.send(JSON.stringify(msg)); }
 
+  /** Disconnect on purpose: out of any room (say `leave` first), and no trying to get back. */
   close() {
     const ws = this.ws;
+    const back = this.back;
+    if (back && back.timer !== null) this.clearTimer(back.timer);
+    this.back = this.seat = this.roundId = null;
+    if (back) this.emit('link');
+    this.stopProbe();
     this.ws = null;
     this.id = null;
     this.pending = null;

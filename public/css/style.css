@@ -214,6 +214,24 @@ kbd { display: inline-block; min-width: 24px; padding: 0 6px; border-radius: 6px
 #opponents .opp .pr { grid-column: 4; font-size: 12px; white-space: nowrap; text-align: right; }
 #opponents .opp.me { box-shadow: 0 3px 0 var(--line), 0 0 0 3px #ffd23f; }
 #opponents .opp.won { background: #fff6d6; }
+#opponents .opp.away { opacity: .65; }
+/* online: emoji reactions and the "Reconnecting…" pill (roomui.js) */
+.react-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
+.lobby-players + .react-row, table + .react-row { margin-top: 12px; }
+.react-btn, .react-toggle { width: 44px; height: 44px; padding: 0; display: grid; place-items: center; border-radius: 50%; background: #fff; box-shadow: 0 3px 0 var(--line); font-size: 24px; line-height: 1; transition: transform .1s; }
+.react-btn:active, .react-toggle:active { transform: scale(1.2); }
+.react-bar { position: fixed; z-index: 10; display: flex; flex-direction: row-reverse; gap: 6px; align-items: center; }
+.react-bar.left { flex-direction: row; }
+.react-bar .react-row { flex-wrap: nowrap; padding: 4px; border-radius: 999px; background: var(--card); box-shadow: 0 6px 18px rgba(30, 30, 80, .25); animation: chipin .2s; }
+.react-floats { position: fixed; inset: 0; z-index: 45; pointer-events: none; overflow: hidden; }
+.react-float { position: absolute; bottom: 24%; display: grid; justify-items: center; gap: 2px; margin-left: -40px; width: 80px; animation: reactup 2.4s ease-out forwards; }
+.react-float i { font-style: normal; font-size: 52px; line-height: 1.1; }
+.react-float b { max-width: 100%; padding: 0 10px; border-radius: 999px; background: #23224a; color: #fff; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.react-float b:empty { display: none; }
+@keyframes reactup { 0% { transform: translateY(30px) scale(.3); opacity: 0; } 15% { transform: none; opacity: 1; } 70% { opacity: 1; } 100% { transform: translateY(-34vh); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { @keyframes reactup { 0%, 100% { opacity: 0; } 15%, 80% { opacity: 1; } } }
+.net-lost { position: fixed; z-index: 46; left: 50%; top: calc(66px + env(safe-area-inset-top)); transform: translateX(-50%); padding: 8px 18px; border-radius: 999px; background: #ff8a2a; color: #fff; font-weight: 800; font-size: 17px; white-space: nowrap; box-shadow: 0 6px 18px rgba(30, 30, 80, .3); }
+@media (max-width: 640px) { body.online-race .net-lost { left: 10px; transform: none; font-size: 15px; padding: 7px 14px; } } /* beside the leaderboard, not on it */
 /* one glyph (avatar.js accepts a single emoji); the badge never grows, wraps or spills into the name beside it */
 .av { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: color-mix(in srgb, var(--pc) 22%, #fff); box-shadow: 0 0 0 2px var(--pc); font-size: 15px; line-height: 1; flex: none; box-sizing: border-box; overflow: hidden; white-space: nowrap; }
 #opponents .opp .av { width: 20px; height: 20px; font-size: 13px; }

@@ -17,8 +17,9 @@ const writable = (res) => new Promise((resolve) => {
  * caller serves it as a normal file). A missing part or a part of the wrong size is a logged 503 no-store;
  * otherwise 200 with the manifest total as Content-Length and the immutable cache. A part that changes size
  * while streaming destroys the response, so the client never gets a short body that looks complete.
+ * headOnly: a HEAD request, answered without reading the 28 MB.
  */
-export async function serveModel(res, dir, name, manifest = MODEL_PARTS, log = console) {
+export async function serveModel(res, dir, name, manifest = MODEL_PARTS, log = console, headOnly = false) {
   const sizes = modelParts(name, manifest);
   if (!sizes) return false;
   const files = sizes.map((_, i) => join(dir, `${name}.part${i}`));
@@ -30,6 +31,7 @@ export async function serveModel(res, dir, name, manifest = MODEL_PARTS, log = c
     return true;
   }
   res.writeHead(200, { 'Content-Type': 'application/gzip', 'Content-Length': sizes.reduce((a, b) => a + b, 0), 'Cache-Control': MODEL_CACHE });
+  if (headOnly) { res.end(); return true; }
   try {
     for (let i = 0; i < files.length; i++) {
       let n = 0;

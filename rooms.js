@@ -31,11 +31,16 @@
 //                                                 this finish; a rejection echoes it, so the client knows
 //                                                 which send an answer is for.
 //     ping     { c? }                             -> pong { now, c }
+//     resume   { v, req?, token, roundId? }       take your seat back on a new socket (see Seats). roundId: the
+//                                                 round this page already shows (it is not sent again)
+//     react    { e }                              a quick emoji (REACTIONS) for the others in the room
 //     leave
 //   server -> client
 //     hello    { id, v, minV, now }                     v = PROTOCOL_VERSION, minV = MIN_CLIENT_VERSION
 //     room     { code, hostId, players, standings, difficulty, rounds, superSec, pick, round, roundId, state,
-//                seed, level, startAt, now, last, maxPlayers, req? }   full snapshot (also after host handoff)
+//                seed, level, startAt, now, last, maxPlayers, req? }   full snapshot (also after host handoff).
+//              The answer to create / join / resume also has seat: { id, token }, for that player only.
+//              A player whose connection dropped has away: true in players and standings.
 //     round    { round, roundId, rounds, seed, level, difficulty, superSec, pick, startAt, now, players, standings }
 //     progress { id, filled, total, status }
 //     run      { id, choices, round, roundId }       another player's launch (ghost train)
@@ -52,7 +57,9 @@
 //              waitMs: the server's eligible launch time), no-level, no-run (no accepted run for that
 //              attempt: send it again), run-does-not-reach, too-fast (+ eligibleAt and waitMs)
 //     left     { id, name }
-//     error    { msg, code?, req? }                 code 'update': reload the page; 'level': no round started
+//     react    { id, e }                            another player's emoji
+//     error    { msg, code?, req? }                 code 'update': reload the page; 'level': no round started;
+//                                                 'gone': the seat to resume no longer exists
 //     pong     { now, c }
 //
 // Traffic: every frame a host delivers is charged to the sender's token bucket first, binary and oversized
@@ -65,6 +72,14 @@
 // publishes a round. A random pick retries a few seeds; if no level can be built the room stays where it
 // was and the host gets error { code: 'level' }. Nothing is ever played on an unverified level. Every
 // round gets a roundId that is never reused (not even when the match restarts from round 1).
+//
+// Seats: a player whose connection drops (a locked phone, a Wi-Fi blip) keeps the seat for GRACE_MS, or
+// LOBBY_GRACE_MS while the room is in the lobby (the host is often away in a chat app, sending the code). Score,
+// place, colour, accepted launch and attempt numbers all stay with the seat; `resume` with the secret token from
+// create / join puts it on the new socket, also when the server has not noticed yet that the old one is dead (the
+// old one is then closed with 4001). Nothing waits for an absent player: rounds run and are won without them, and
+// a room waiting for an absent host passes the host role on (see tend()). A page that leaves on purpose says
+// `leave`, or closes its socket with a normal code, and frees the seat at once.
 //
 // Clock: every server time (startAt, eligibleAt, `now` stamps, finish times) is read from one authority
 // clock that never runs backwards. On Node it is anchored to the wall clock once at startup and advanced by
@@ -89,8 +104,10 @@ const COLORS = ['#e8453c', '#2f7fe0', '#2fb36b', '#f2a516'];
 export const MAX_PLAYERS = 4;
 // 3: version negotiation on create/join, verified levels only, shared travel model (travel.js).
 // 4: roundId + per-launch attempt ids, runAck, server-only terminal statuses, request ids on create/join.
-export const PROTOCOL_VERSION = 4;
-export const MIN_CLIENT_VERSION = 4;
+// 5: seats that survive a dropped connection (resume), reactions, Adventure 141-160 and two new puzzle kinds
+//    (an older page would build other puzzles, so it must reload).
+export const PROTOCOL_VERSION = 5;
+export const MIN_CLIENT_VERSION = 5;
 export const UPDATE_MSG = 'Rail Quest has been updated. Please reload the page to play online.';
 export const MAX_GEN_TRIES = 5; // random picks: seeds tried before the round is refused
 // The client counts 3-2-1-GO (net.js runCountdown: NET_STEPS × NET_STEP_MS) and unlocks on GO at `startAt`
@@ -105,13 +122,28 @@ export const MAX_SEND_NO = 1_000_000; // an echoed send number `n` (arrived { n 
 export const RATE = { perSec: 15, burst: 40 }; // token bucket for every frame: sustained per second, burst
 export const PROGRESS_RESERVE = 12; // tokens cosmetic progress may not use (kept for run / arrived / ...)
 export const MAX_DROPS = 200; // a client that keeps flooding after this many dropped messages is disconnected
-const TYPES = new Set(['create', 'join', 'profile', 'settings', 'start', 'next', 'lobby', 'progress', 'run', 'arrived', 'leave', 'ping']);
+export const GRACE_MS = 30_000; // a dropped player's seat is kept this long
+export const LOBBY_GRACE_MS = 90_000; // ... and this long while the room is in the lobby
+export const HOST_WAIT_MS = 8_000; // results are up and the host's connection is gone: someone else becomes host
+export const HOST_QUIET_MS = 15_000; // results are up and the host has not sent a thing (its page presses Next after 7 s)
+export const SILENT_MS = 75_000; // no frame for this long (pages ping every 20 s): the connection is dead
+export const MAX_ROOMS = 5000; // bounds the memory held for rooms (dropped players keep theirs for a while)
+/** The only emoji `react` relays. */
+export const REACTIONS = ['👍', '😂', '😮', '👏', '🚂', '❤️'];
+const TYPES = new Set(['create', 'join', 'resume', 'profile', 'settings', 'start', 'next', 'lobby', 'progress', 'run', 'arrived', 'react', 'leave', 'ping']);
+/** Frames only for show: they may not use the last PROGRESS_RESERVE tokens. */
+const COSMETIC = new Set(['progress', 'react']);
 /** What a client may say about itself in `progress`. Terminal statuses (won/done) are the server's. */
 export const PROGRESS_STATUS = new Set(['build', 'running', 'crashed']);
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const int = (v, lo, hi) => (Number.isInteger(v) && v >= lo && v <= hi ? v : null);
 const ROUND_ID = /^[a-z0-9-]{1,40}$/;
+
+/** A seat's secret: 128 random bits in hex. (server.js passes its own source: Node 18 has no global crypto.) */
+function randomToken() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+}
 
 /** UTF-8 byte length (stops counting once past `cap`). */
 function utf8Bytes(s, cap) {
@@ -142,7 +174,7 @@ export function binaryBytes(data) {
 export function cleanName(v, fallback = 'Player') {
   if (typeof v !== 'string') return fallback;
   // eslint-disable-next-line no-control-regex
-  const s = v.replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 16).trim();
+  const s = v.replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 16).replace(/[\ud800-\udbff]$/, '').trim(); // never half an emoji
   return s || fallback;
 }
 
@@ -317,6 +349,9 @@ export function workerClock({ source = () => Date.now() } = {}) {
  *   countdownMs      time from `round` to startAt (COUNTDOWN_MS)
  *   generateLevel()  level builder (level.js generateLevel); tests inject failures
  *   instance         prefix of every roundId (default: random per process, so ids differ across restarts)
+ *   token()          a new secret seat token (default: 128 random bits)
+ *   setTimer(fn, ms) / clearTimer(t)   the seat timers (setTimeout; never keeps a Node process alive)
+ *   onEmpty()        called when the last room is gone (worker.js stops its heartbeat then)
  */
 export function createRooms(opts = {}) {
   const now = opts.now || authorityClock({ wall: opts.wall, mono: opts.mono });
@@ -325,7 +360,12 @@ export function createRooms(opts = {}) {
   const generateLevel = opts.generateLevel || realGenerateLevel;
   const instance = typeof opts.instance === 'string' && /^[a-z0-9]{1,16}$/.test(opts.instance) ? opts.instance
     : Date.now().toString(36) + Math.floor(Math.random() * 36 ** 4).toString(36);
+  const newToken = opts.token || randomToken;
+  const setTimer = opts.setTimer || ((fn, ms) => { const t = setTimeout(fn, ms); t?.unref?.(); return t; });
+  const clearTimer = opts.clearTimer || ((t) => clearTimeout(t));
+  const onEmpty = opts.onEmpty || (() => {});
   const rooms = new Map();
+  const seats = new Map(); // token -> the client in that seat
   let nextId = 1;
   let roundSeq = 0; // roundIds: `${instance}-${seq}`, never reused by this process
 
@@ -336,9 +376,13 @@ export function createRooms(opts = {}) {
     return c;
   }
 
-  const send = (client, msg) => { try { client.socket.send(JSON.stringify(msg)); } catch { /* socket already closed */ } };
+  const send = (client, msg) => {
+    if (client.away !== null) return; // no socket: the seat gets a full snapshot when its player is back
+    try { client.socket.send(JSON.stringify(msg)); } catch { /* socket already closed */ }
+  };
   const broadcast = (room, msg, except) => { for (const p of room.players) if (p !== except) send(p, msg); };
-  const publicPlayers = (room) => room.players.map((p) => ({ id: p.id, name: p.name, color: p.color, avatar: p.avatar, score: p.score }));
+  const gone = (p) => (p.away !== null ? { away: true } : {});
+  const publicPlayers = (room) => room.players.map((p) => ({ id: p.id, name: p.name, color: p.color, avatar: p.avatar, score: p.score, ...gone(p) }));
 
   /** This round's status for a player (fresh object when they have not touched this round yet). */
   function roundOf(room, p) {
@@ -355,7 +399,7 @@ export function createRooms(opts = {}) {
         status: rs ? rs.status : (room.state === 'lobby' ? 'lobby' : 'build'),
         filled: rs ? rs.filled : 0, total: room.gapCount || 0,
         time: rs && rs.finishMs !== null ? Math.round(rs.finishMs / 100) / 10 : null,
-        order: i,
+        ...gone(p), order: i,
       };
     });
     rows.sort((a, b) => b.score - a.score || (a.time ?? Infinity) - (b.time ?? Infinity) || b.filled - a.filled || a.order - b.order);
@@ -441,14 +485,92 @@ export function createRooms(opts = {}) {
     const room = client.room;
     if (!room) return;
     room.players = room.players.filter((p) => p !== client);
+    seats.delete(client.token);
+    client.token = null;
     client.room = null;
     client.rs = null;
-    if (!room.players.length) { rooms.delete(room.code); return; }
-    // Host handoff: the next player becomes host and everyone gets a full snapshot (incl. the last
-    // round result when between rounds), so the new host's client can show Next / Play again.
-    if (room.hostId === client.id) room.hostId = room.players[0].id;
+    if (!room.players.length) {
+      rooms.delete(room.code);
+      clearTimer(room.timer);
+      room.timer = null;
+      if (!rooms.size) onEmpty();
+      return;
+    }
+    // Host handoff: the next player (one who is here, if anyone is) becomes host and everyone gets a full
+    // snapshot (incl. the last round result when between rounds), so the new host's client can show Next /
+    // Play again.
+    if (room.hostId === client.id) room.hostId = (room.players.find((p) => p.away === null) || room.players[0]).id;
     broadcast(room, { t: 'left', id: client.id, name: client.name });
     broadcast(room, roomState(room));
+  }
+
+  /** Put `client` in a seat of `room` (a new player, last in join order). */
+  function seat(room, client) {
+    client.score = 0;
+    client.rs = null;
+    client.room = room;
+    client.token = newToken();
+    seats.set(client.token, client);
+    room.players.push(client);
+  }
+  /** `msg` for the player in the seat only: with the secret that gets the seat back after a lost connection. */
+  const withSeat = (client, msg) => ({ ...msg, seat: { id: client.id, token: client.token } });
+
+  /** The connection is gone but the player may come back: keep the seat, and let the others know. */
+  function hold(client) {
+    const room = client.room;
+    client.away = now();
+    broadcast(room, roomState(room));
+    tend(room);
+  }
+
+  /** When a dropped player's seat is given up. */
+  const seatEnds = (room, p) => p.away + (room.state === 'lobby' ? LOBBY_GRACE_MS : GRACE_MS);
+  /**
+   * When the host role moves on (null: it stays). Only while the room waits for the host, never during a round,
+   * and only when somebody else is here. A host whose connection dropped: HOST_WAIT_MS after the results came up
+   * or the connection went, whichever is later (GRACE_MS in the lobby). A host with an open connection who has not
+   * sent a single frame since the round ended (a phone asleep, its socket not yet closed): HOST_QUIET_MS, well
+   * after a working page would have pressed Next by itself.
+   */
+  function hostEnds(room) {
+    const host = room.players.find((p) => p.id === room.hostId);
+    if (!host || room.state === 'playing' || !room.players.some((p) => p !== host && p.away === null)) return null;
+    if (host.away !== null) return room.state === 'lobby' ? host.away + GRACE_MS : Math.max(host.away, room.overAt) + HOST_WAIT_MS;
+    return room.state === 'roundOver' && host.seenAt <= room.overAt ? room.overAt + HOST_QUIET_MS : null;
+  }
+
+  /**
+   * Look after a room's seats: give up the ones whose time is over, pass on the host role when it is due, and
+   * set the room's one timer for the next such moment. Called whenever one of those times may have changed. From
+   * the timer (`timed`) also players who went silent (a dead connection nobody closed) are treated as dropped: a
+   * page that was only slow gets a close event and takes its seat back.
+   */
+  function tend(room, timed = false) {
+    clearTimer(room.timer);
+    room.timer = null;
+    const t = now();
+    if (timed) for (const p of [...room.players]) if (p.away === null && t - p.seenAt >= SILENT_MS) drop(p, 4002, 'no answer');
+    for (const p of [...room.players]) if (p.away !== null && t >= seatEnds(room, p)) leave(p);
+    if (!room.players.length) return;
+    let due = hostEnds(room);
+    if (due !== null && t >= due) {
+      room.hostId = room.players.find((p) => p.id !== room.hostId && p.away === null).id;
+      broadcast(room, roomState(room));
+      due = null; // the new host is here
+    }
+    const next = Math.min(due ?? Infinity, ...room.players.map((p) => (p.away !== null ? seatEnds(room, p) : p.seenAt + SILENT_MS)));
+    clearTimer(room.timer); // (a drop above may have set one)
+    // at least 100 ms: the Worker clock moves by heartbeats and can still be behind when a timer fires
+    room.timer = setTimer(() => { try { if (rooms.get(room.code) === room) tend(room, true); } catch { /* never out of a timer */ } }, Math.max(100, next - t));
+  }
+
+  /** Close a connection the server gives up on, keeping the player's seat. */
+  function drop(client, code, reason) {
+    if (client.closed) return;
+    client.closed = true;
+    if (client.room) hold(client);
+    try { client.socket.close?.(code, reason); } catch { /* already closed */ }
   }
 
   function freeColor(room) {
@@ -456,7 +578,7 @@ export function createRooms(opts = {}) {
   }
 
   function open(socket) {
-    const client = { id: String(nextId++), socket, name: 'Player', avatar: null, room: null, score: 0, color: COLORS[0], rs: null, tokens: RATE.burst, refillAt: now(), drops: 0, closed: false };
+    const client = { id: String(nextId++), socket, name: 'Player', avatar: null, room: null, score: 0, color: COLORS[0], rs: null, tokens: RATE.burst, refillAt: now(), drops: 0, closed: false, token: null, away: null, seenAt: now() };
     send(client, { t: 'hello', id: client.id, v: PROTOCOL_VERSION, minV: MIN_CLIENT_VERSION, now: now() });
     return client;
   }
@@ -546,11 +668,12 @@ export function createRooms(opts = {}) {
       if (!text) { charge(client); shut(client, 1003, 'text frames only'); return; }
       if (data.length > MAX_MESSAGE_CHARS) { if (allow(client)) send(client, { t: 'error', msg: 'Message too large.' }); return; }
       refill(client);
+      client.seenAt = client.refillAt;
       if (client.tokens < 1) { take(client); return; } // no token at all: dropped (and counted) unparsed
       let m = null;
       try { m = JSON.parse(data); } catch { /* charged below like any frame */ }
       const ok = isObj(m) && typeof m.t === 'string' && TYPES.has(m.t);
-      if (!take(client, ok && m.t === 'progress' ? PROGRESS_RESERVE : 0) || !ok) return;
+      if (!take(client, ok && COSMETIC.has(m.t) ? PROGRESS_RESERVE : 0) || !ok) return;
       handle(client, m);
     } catch {
       // A bad message must never take the socket (or the Durable Object) down.
@@ -566,17 +689,16 @@ export function createRooms(opts = {}) {
     switch (m.t) {
       case 'create': {
         if (!upToDate(m)) { needUpdate(client, m); break; }
+        if (!room && rooms.size >= MAX_ROOMS) { fail(client, m, 'The game server is full. Try again in a minute.'); break; }
         leave(client);
-        const r = { code: makeCode(), hostId: client.id, players: [], difficulty: 'easy', rounds: 5, superSec: 0, pick: { type: 'random' }, round: 0, roundId: null, state: 'lobby', winner: null, seed: 0, levelNo: null, roundDifficulty: 'easy', levelData: null, gapCount: 0, startAt: null, last: null };
+        const r = { code: makeCode(), hostId: client.id, players: [], difficulty: 'easy', rounds: 5, superSec: 0, pick: { type: 'random' }, round: 0, roundId: null, state: 'lobby', winner: null, seed: 0, levelNo: null, roundDifficulty: 'easy', levelData: null, gapCount: 0, startAt: null, last: null, overAt: 0, timer: null };
         rooms.set(r.code, r);
         client.name = cleanName(m.name);
         client.avatar = cleanAvatar(m.avatar);
-        client.score = 0;
         client.color = COLORS[0];
-        client.rs = null;
-        client.room = r;
-        r.players.push(client);
-        send(client, withReq(roomState(r), m));
+        seat(r, client);
+        send(client, withReq(withSeat(client, roomState(r)), m));
+        tend(r);
         break;
       }
       case 'join': {
@@ -584,23 +706,48 @@ export function createRooms(opts = {}) {
         const code = typeof m.code === 'string' ? m.code.toUpperCase().trim() : '';
         const r = /^[A-Z]{4}$/.test(code) ? rooms.get(code) : null;
         if (!r) { fail(client, m, 'Room not found. Check the code.'); break; }
-        if (r === room) { send(client, withReq(roomState(r), m)); break; }
+        if (r === room) { send(client, withReq(withSeat(client, roomState(r)), m)); break; }
         if (r.players.length >= MAX_PLAYERS) { fail(client, m, 'Room is full (max 4 players).'); break; }
         leave(client);
         client.name = cleanName(m.name);
         client.avatar = cleanAvatar(m.avatar);
-        client.score = 0;
         client.color = freeColor(r);
-        client.rs = null;
-        client.room = r;
-        r.players.push(client);
+        seat(r, client);
         if (r.state === 'playing') roundOf(r, client);
         const snap = roomState(r);
         // the joiner's copy answers its request; everyone else just gets the new roster
-        for (const p of r.players) send(p, p === client ? withReq(snap, m) : snap);
+        for (const p of r.players) send(p, p === client ? withReq(withSeat(client, snap), m) : snap);
         if (r.state === 'playing') send(client, roundMsg(r));
+        tend(r);
         break;
       }
+      case 'resume': {
+        if (!upToDate(m)) { needUpdate(client, m); break; }
+        const old = typeof m.token === 'string' ? seats.get(m.token) : null;
+        const r = old?.room;
+        if (!r) { fail(client, m, 'You were away too long, so your place in the room is gone.', { code: 'gone' }); break; }
+        if (old !== client) {
+          leave(client); // (a page only resumes on a fresh socket)
+          // the seat moves to this connection as it is: id, score, colour, accepted launch, place in join order
+          for (const k of ['id', 'name', 'avatar', 'color', 'score', 'rs', 'room', 'token']) client[k] = old[k];
+          seats.set(client.token, client);
+          r.players[r.players.indexOf(old)] = client;
+          old.room = old.rs = old.token = null;
+          if (!old.closed) { // the server had not noticed that the old connection is dead
+            old.closed = true;
+            try { old.socket.close?.(4001, 'resumed on another connection'); } catch { /* already closed */ }
+          }
+        }
+        const snap = roomState(r);
+        for (const p of r.players) send(p, p === client ? withReq(withSeat(client, snap), m) : snap);
+        // a round this page has not seen: start it there. The one it is already showing goes on as it is.
+        if (r.state === 'playing' && m.roundId !== r.roundId) send(client, roundMsg(r));
+        tend(r);
+        break;
+      }
+      case 'react':
+        if (room && REACTIONS.includes(m.e)) broadcast(room, { t: 'react', id: client.id, e: m.e }, client);
+        break;
       case 'profile':
         if (!room) break;
         if (m.name !== undefined) client.name = cleanName(m.name, client.name);
@@ -622,6 +769,7 @@ export function createRooms(opts = {}) {
           const prev = room.players.map((p) => [p, p.score, p.rs]);
           for (const p of room.players) { p.score = 0; p.rs = null; }
           if (!newRound(room, 1)) { for (const [p, score, rs] of prev) { p.score = score; p.rs = rs; } break; }
+          tend(room); // seats are kept for a shorter time outside the lobby
         }
         broadcast(room, roomState(room));
         break;
@@ -720,7 +868,9 @@ export function createRooms(opts = {}) {
           level: room.levelNo, difficulty: room.roundDifficulty, players: publicPlayers(room), standings: standings(room),
         };
         room.last = over;
+        room.overAt = t;
         broadcast(room, over);
+        tend(room); // the room now waits for its host
         break;
       }
       case 'ping':
@@ -732,10 +882,19 @@ export function createRooms(opts = {}) {
     }
   }
 
-  /** Safe close: never throws (Workers can fire both `close` and `error`). */
-  function close(client) {
-    try { client.closed = true; leave(client); } catch { /* ignore */ }
+  /**
+   * The connection is over. Never throws (Workers can fire both `close` and `error`). `code` is the close code
+   * the host saw: a lost connection (1006, 1001 ...) keeps the seat for a while, a normal close (1000, or 1005: no
+   * code, what a page's own socket.close() gives) or no code at all is a player leaving.
+   */
+  function close(client, code) {
+    try {
+      if (client.closed) return;
+      client.closed = true;
+      if (client.room && Number.isInteger(code) && code !== 1000 && code !== 1005) hold(client);
+      else leave(client);
+    } catch { /* ignore */ }
   }
 
-  return { open, frame, message, close, _rooms: rooms };
+  return { open, frame, message, close, get size() { return rooms.size; }, _rooms: rooms };
 }

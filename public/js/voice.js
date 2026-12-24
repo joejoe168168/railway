@@ -17,10 +17,10 @@
 // Secondary only: kids need undo; clear is rare but useful. Gadgets / hint / next are buttons — not voice —
 // so they do not compete with the four cores.
 const INTENT_TABLE = [
-  { cmd: 'CLEAR', re: /\b(start over|clear|reset|restart)\b|重新開始|重新开始|清除|重來|重来|重新/ },
-  { cmd: 'UNDO', re: /\bgo back\b|\b(undo|back|oops|remove|delete|cancel)\b|返回|取消|撤銷|撤销|刪除|删除|退後|退后/ },
+  { cmd: 'CLEAR', re: /\b(start (?:over|again)|clear|reset|restart)\b|重新開始|重新开始|清除|清空|重來|重来|重新|(?:從頭|从头|重頭|重头)(?:再?[來来嚟]過?过?)?|再[來来嚟](?:一次|過|过)/ },
+  { cmd: 'UNDO', re: /\bgo back\b|\b(undo|back|oops|remove|delete|cancel)\b|返回|取消|撤銷|撤销|撤回|刪除|删除|刪掉|删掉|退後|退后|後退|后退|倒退|還原|还原|上一步/ },
   // Keep "go" out of "go straight/left/right" so queuing a turn does not also launch.
-  { cmd: 'GO', re: /\b(start|run|launch|depart|choo|all aboard|full steam|let'?s go|go go|go train|go now|goat|gold|ghost|goal)\b|(?<![a-z])go(?!\s+(straight|straights|strait|forward|forwards|ahead|up|left|right|turn))(?![a-z])|開車|开车|出發|出发|開始|开始|起行/ },
+  { cmd: 'GO', re: /\b(start|run|launch|depart|choo|all aboard|full steam|let'?s go|go go|go train|go now|goat|gold|ghost|goal)\b|(?<![a-z])go(?!\s+(straight|straights|strait|forward|forwards|ahead|up|left|right|turn))(?![a-z])|開火?車|开火?车|開動|开动|啟動|启动|發車|发车|出發|出发|開始|开始|起行/ },
   { cmd: 'S', re: /\b(straight|straights|strait|straight's|forward|forwards|ahead|up)\b|直|前/ },
   { cmd: 'L', re: /\b(left|lefts|lift|laughed|laugh|leaf|lefty|leapt|loft)\b|左/ },
   { cmd: 'R', re: /\b(right|rights|write|rite|wright|white|bright|ride)\b|右/ },
@@ -115,11 +115,22 @@ const STRAIGHT_TAIL = new Set(['ahead', 'forward', 'forwards', 'on', 'up']);
 const GO_TAIL = new Set(['ahead', 'forward', 'forwards']);
 const ZH_STRAIGHT = /一?直[行走去]?(?:[向往]?前[進进行走去]?)?|[向往]?前[進进行走去]?(?:直[行走去]?)?/g;
 
+// Characters that sound like 左 / 右 / 直 and that recognisers write instead, only where a turn or a drive follows
+// (又轉 = 右轉, 执行 = 直行). Not before a 左 / 右 that is there: 又轉左 is "left again".
+const ZH_SOUNDS = [
+  [/[咗阻佐昨做作坐座](?=[轉转拐](?![左右]))/g, '左'],
+  [/[又有佑幼柚](?=[轉转拐](?![左右]))/g, '右'],
+  [/[執执值植姪侄](?=行)/g, '直'],
+  [/直直(?=[行走去])/g, '直'], // 直直走 is one "straight on"
+];
+
 /** Strip fillers and rewrite left/right/go/straight near-misses before command matching. */
 export function normalizeVoiceText(text) {
   let t = String(text || '').toLowerCase();
   t = t.replace(/[^\p{L}\p{N}\s'+-]/gu, ' ');
   t = t.replace(FILLERS, ' ');
+  t = t.replace(/\b(ready|steady|get)\s+set\b/g, ' ').replace(/\blet (us|him|her|it)\b|\blet(?=\s+try\b)/g, ' '); // "ready, set, go": not "straight"; "let me try": not "left"
+  for (const [re, c] of ZH_SOUNDS) t = t.replace(re, c);
   t = t.replace(ZH_STRAIGHT, ' 直 ');
   const out = [];
   for (const w of t.split(/\s+/)) {
@@ -149,8 +160,10 @@ export function parseIntents(text) {
     for (let k = 0; k < INTENT_TABLE.length; k++) if (m.groups[`c${k}`] !== undefined) { out.push(INTENT_TABLE[k].cmd); break; }
     if (!m[0]) INTENT_RE.lastIndex++;
   }
-  if (!out.includes('GO') && /^\s*(go|goat|gold|ghost|goal|開|走)\s*[.!]?\s*$/.test(t)) out.push('GO'); // a lone "go"
-  return out;
+  // a lone "go" (行啦 / 走吧 only on their own: 向左行啦 is just "left")
+  if (!out.includes('GO') && /^\s*(go|goat|gold|ghost|goal|開|开|走|行|[走行][啦吧咯囉])\s*[.!]?\s*$/.test(t)) out.push('GO');
+  // "go go go" / "choo choo" is one start
+  return out.filter((c, i) => !((c === 'GO' || c === 'CLEAR') && out[i - 1] === c));
 }
 
 /**
@@ -229,6 +242,7 @@ export class Voice {
     this.onControl = () => {};
     this.onTranscript = () => {};
     this.onState = () => {};
+    this.growing = new Map(); // result index -> { text, count } of a "final" with confidence 0 (see onresult)
     this.applied = new Map(); // result index -> number of its intents (parsePhrase) already applied
     this.local = new Map();   // lang -> on-device recognition is installed (Chrome 139+)
     this.noPhrases = false;
@@ -323,6 +337,7 @@ export class Voice {
       try { rec.phrases = PHRASES[this.lang.startsWith('zh') ? 'zh' : 'en'].map((p) => new window.SpeechRecognitionPhrase(p, 5)); } catch { /* ignore */ }
     }
     this.applied = new Map();
+    this.growing = new Map();
     // Only the current recognizer may reach the game: once it is replaced (_spawn, setLang) or stopped, its
     // late events (a final result that stop() flushes, an error, its end) belong to an obsolete session.
     const live = () => this.rec === rec;
@@ -344,6 +359,7 @@ export class Voice {
     };
     rec.onresult = (ev) => {
       if (!live()) return;
+      const android = /Android/i.test(globalThis.navigator?.userAgent || '');
       for (let i = ev.resultIndex; i < ev.results.length && live(); i++) {
         const r = ev.results[i];
         const alts = [];
@@ -353,7 +369,12 @@ export class Voice {
         this.onTranscript(text, final);
         if (!final) continue; // provisional: shown, not played (see the top of this file)
         const { intents } = parsePhrase(text, { final });
-        const done = this.applied.get(i) || 0; // a final result delivered again is not applied twice
+        // Chrome on Android can call every step of one utterance final: "left", "left right", "left right go", all
+        // but the last with confidence 0. Each is a new result that says the earlier words again: skip those.
+        const before = android && this.growing.get(i - 1);
+        const again = before && (text.trim() + ' ').toLowerCase().startsWith(before.text) ? before.count : 0;
+        if (r[0].confidence === 0) this.growing.set(i, { text: (text.trim() + ' ').toLowerCase(), count: intents.length });
+        const done = Math.max(this.applied.get(i) || 0, again); // a final result delivered again is not applied twice
         const k = applyIntents(intents, done, final, { onDirection: (c) => this.onDirection(c), onControl: (c) => this.onControl(c), alive: live });
         this.applied.set(i, Math.max(done, k));
       }

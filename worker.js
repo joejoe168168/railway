@@ -3,7 +3,7 @@
 //   npx wrangler deploy
 import { DurableObject } from 'cloudflare:workers';
 import { createRooms, workerClock, HEARTBEAT_MS } from './rooms.js';
-import { createScores, bodyReader, TOO_LARGE } from './scores.js';
+import { createScores, bodyReader, createLimiter, TOO_LARGE, TOO_MANY } from './scores.js';
 import { joinParts, MODEL_CACHE } from './models.js';
 
 export default {
@@ -47,19 +47,23 @@ export class Lobby extends DurableObject {
     // neither open a countdown nor shorten a drive by more than HEARTBEAT_MS per beat interval with a forward
     // step (a source recovering from a backward step can count as one; backward steps alone never gain).
     this.clock = workerClock();
-    this.rooms = createRooms({ now: this.clock });
+    // Dropped players keep their seats for a while (rooms.js Seats), so a room can outlive its sockets.
+    this.rooms = createRooms({ now: this.clock, onEmpty: () => this.connected(0) });
     this.sockets = 0;
     this.heartbeat = null;
   }
 
-  /** The clock's heartbeat runs while at least one socket is connected (the object is awake then anyway). */
+  /**
+   * The clock's heartbeat runs while at least one socket is connected (the object is awake then anyway) or a room
+   * still waits for its players to come back: with a round on, its deadlines need a clock that never stopped.
+   */
   connected(n) {
     this.sockets = Math.max(0, this.sockets + n);
     if (this.sockets > 0 && this.heartbeat === null) {
-      this.clock.resync(); // no socket until now, so no room and no deadline: take the full elapsed time
+      this.clock.resync(); // no socket and no room until now, so no deadline: take the full elapsed time
       this.heartbeat = setInterval(() => this.clock.beat(), HEARTBEAT_MS);
       this.heartbeat?.unref?.(); // (Node tests only: a Workers interval id is a number)
-    } else if (this.sockets === 0 && this.heartbeat !== null) {
+    } else if (this.sockets === 0 && this.rooms.size === 0 && this.heartbeat !== null) {
       clearInterval(this.heartbeat);
       this.heartbeat = null;
     }
@@ -74,8 +78,9 @@ export class Lobby extends DurableObject {
     let client = null, gone = false, closeSent = false;
     // The socket ends once: closed by the peer (close / error, which may both fire) or by rooms.js (1003 /
     // 1008 / 1009). Only then does it stop counting towards the heartbeat.
-    const drop = () => {
-      if (client) this.rooms.close(client);
+    // code: how it ended (rooms.js close: a lost connection keeps the player's seat for a while).
+    const drop = (code) => {
+      if (client) this.rooms.close(client, code);
       if (!gone) { gone = true; this.connected(-1); }
     };
     client = this.rooms.open({
@@ -98,8 +103,8 @@ export class Lobby extends DurableObject {
       // binary) close with 1009 and other binary frames with 1003: size before type, like Node's maxPayload.
       try { this.rooms.frame(client, ev.data); } catch { /* ignore */ }
     });
-    serverSide.addEventListener('close', (ev) => { try { reciprocate(ev); } finally { drop(); } });
-    serverSide.addEventListener('error', drop);
+    serverSide.addEventListener('close', (ev) => { try { reciprocate(ev); } finally { drop(ev?.code ?? 1006); } });
+    serverSide.addEventListener('error', () => drop(1006));
     return new Response(null, { status: 101, webSocket: clientSide });
   }
 }
@@ -112,10 +117,13 @@ function sendableCloseCode(code) {
   return Number.isInteger(code) && ((code >= 1000 && code <= 1003) || (code >= 1007 && code <= 1014) || (code >= 3000 && code <= 4999));
 }
 
+const API_HEADERS = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
+
 export class Scores extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     // putAll: one atomic multi-key put, so a submit's level, player and whole-game writes land together
+    this.submits = createLimiter();
     this.scores = createScores({ get: (k) => ctx.storage.get(k), put: (k, v) => ctx.storage.put(k, v), putAll: (entries) => ctx.storage.put(entries) });
   }
 
@@ -125,6 +133,10 @@ export class Scores extends DurableObject {
     try {
       const url = new URL(request.url);
       let body = null, over = false;
+      if (request.method === 'POST' && !this.submits(request.headers.get('CF-Connecting-IP'))) {
+        request.body?.cancel().catch(() => {});
+        return Response.json(TOO_MANY[1], { status: TOO_MANY[0], headers: { ...API_HEADERS, 'Retry-After': '5' } });
+      }
       if (request.method === 'POST') {
         const read = await readBody(request);
         over = read.over;
@@ -133,7 +145,7 @@ export class Scores extends DurableObject {
       if (over) [status, json] = TOO_LARGE;
       else [status, json] = await this.scores.handle(request.method, url.pathname, url.searchParams, body);
     } catch { /* keep the JSON 500 */ }
-    return Response.json(json, { status, headers: { 'Cache-Control': 'no-store' } });
+    return Response.json(json, { status, headers: API_HEADERS });
   }
 }
 

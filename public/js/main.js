@@ -9,6 +9,7 @@ import { Voice, VOICE_LANGS } from './voice.js';
 import { OfflineVoice, prepareOfflineModel, preloadOfflineModel, connectionIsCheap, onModelProgress, getModelProgress, modelSaved } from './voice-offline.js';
 import { Net, CLIENT_PROTOCOL, runCountdown } from './net.js';
 import { RaceLink } from './racelink.js';
+import { roomUi } from './roomui.js';
 import { rankRows, resultRows, champions, progressStatus, resultToApply, whileLive, resultsActions, failedAdvance, settleLocal } from './standings.js';
 import { makeTrain, patternTexture, trackGeoms, M } from './models.js';
 import { PAINTS, PATTERN_SHOP, ENGINES, hasEngine, ADDONS, CHECKIN_REWARDS, REPAIR_PRICE, upgradeSave, maxCondition, turboSpeed, skinOf, hasPattern, parTimes, starsFor, checkIn, checkInDue, dailyChallenge, totalStars, today,
@@ -120,6 +121,7 @@ const net = new Net();
 let online = null;
 // launches and finishes of the online round in play: acked, retried, tied to roundId + attempt (racelink.js)
 const race = new RaceLink({ send: (m) => net.send(m), serverNow: () => net.serverNow(), onFail: (what, reason) => raceFailed(what, reason) });
+const roomUI = roomUi({ net, onReact: () => sfx.click() }); // emoji reactions and the "Reconnecting…" pill
 
 // ---------------- screens ----------------
 const SCREENS = ['title', 'levels', 'quick', 'local', 'online', 'lobby', 'settings', 'help', 'garage', 'ranks', 'stickers', 'arcade'];
@@ -1184,8 +1186,8 @@ function renderLiveBoard() {
     const won = r.status === 'won';
     const pct = won ? 100 : Math.round(Math.min(1, r.filled / total) * 100);
     const me = r.id === net.id;
-    const pr = won ? `🏁${Number.isFinite(r.time) ? ` ${r.time.toFixed(1)}s` : ''}` : `${STATUS_ICON[r.status] || '🛠️'} ${r.filled}/${total}`;
-    return `<div class="opp${me ? ' me' : ''}${won ? ' won' : ''}" style="--pc:${r.color}"><span class="rk">${r.rank}</span>${whoHtml(r)}<span class="nm">${esc(r.name)}${me ? ' (you)' : ''}</span><span class="sc">★${r.score}</span><span class="bar"><i style="width:${pct}%"></i></span><span class="pr">${pr}</span></div>`;
+    const pr = r.away && !me ? '📶 …' : won ? `🏁${Number.isFinite(r.time) ? ` ${r.time.toFixed(1)}s` : ''}` : `${STATUS_ICON[r.status] || '🛠️'} ${r.filled}/${total}`;
+    return `<div class="opp${me ? ' me' : ''}${won ? ' won' : ''}${r.away && !me ? ' away' : ''}" style="--pc:${r.color}"><span class="rk">${r.rank}</span>${whoHtml(r)}<span class="nm">${esc(r.name)}${me ? ' (you)' : ''}</span><span class="sc">★${r.score}</span><span class="bar"><i style="width:${pct}%"></i></span><span class="pr">${pr}</span></div>`;
   }).join('') + (rows.length < 2 ? '<div class="opp lb-wait" style="--pc:#aaa"><span class="nm">Waiting for friends…</span></div>' : '');
 }
 
@@ -1243,6 +1245,7 @@ function renderResults() {
     showModal(body + (host ? note : '<p class="muted center">Waiting for the host: play again or back to the lobby…</p>'), buttons, opts);
     if (first) sfx.win();
   }
+  roomUI.dock($('#modal-body table'));
 }
 
 /**
@@ -1275,7 +1278,8 @@ function renderLobby() {
   $('#lobby-link').textContent = `${location.origin}${location.pathname}?room=${online.code}`;
   $('#lobby-share').hidden = !navigator.share;
   $('#lobby-count').textContent = `Players ${online.players.length}/${online.maxPlayers || 4}`;
-  $('#lobby-players').innerHTML = online.players.map((p) => `<li style="--pc:${p.color}">${whoHtml(p)}${esc(p.name)}${p.id === net.id ? ' (you)' : ''}${p.id === online.hostId ? '<span class="host">👑 host</span>' : ''}</li>`).join('');
+  $('#lobby-players').innerHTML = online.players.map((p) => `<li style="--pc:${p.color}">${whoHtml(p)}${esc(p.name)}${p.id === net.id ? ' (you)' : ''}${p.away ? ' <small class="muted">📶 …</small>' : ''}${p.id === online.hostId ? '<span class="host">👑 host</span>' : ''}</li>`).join('');
+  roomUI.dock($('#lobby-players'));
   const host = online.hostId === net.id;
   const pick = pickOf(online);
   $('#lobby-pick').value = pick.type;
@@ -1596,12 +1600,21 @@ function raceFailed(what, reason) {
   peek(me);
   sendProgress(me);
 }
+// The connection dropped mid-room (a locked phone, a Wi-Fi blip): net.js gets the seat back by itself while the
+// board stays as it is; launches and finishes wait. 'close' only comes when the seat is really gone.
+net.on('reconnecting', () => race.hold());
+net.on('resumed', () => {
+  race.resume();
+  if (online && game?.mode === 'online' && !game.roundOver && game.roundId === online.roundId) sendProgress(game.players[0]);
+});
 net.on('close', () => {
   race.end();
   if (online) {
+    const { code } = online;
     online = null;
     toast('Disconnected', 'Lost connection to the game server', 'bad', { life: 2.5 });
-    goMenu();
+    goMenu('online');
+    $('#online-code').value = code; // one tap on Join gets back in, if the room is still there
   }
 });
 
