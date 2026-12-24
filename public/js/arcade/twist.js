@@ -387,7 +387,8 @@ export function create(ctx, opts = {}) {
   const newSeed = () => (Number.isFinite(opts.seed) ? opts.seed >>> 0 : Math.floor(Math.random() * 0xffffffff));
   function freshRun(m) {
     if (m === 'run' && validRun(data.run)) return { ...data.run, stars: [...data.run.stars], time: data.run.time || 0 };
-    return { seed: m === 'daily' ? dailySeed(today()) : newSeed(), stage: 0, score: 0, stars: [], time: 0 };
+    const day = today(); // a daily belongs to the day it was started, also when it is finished after midnight
+    return { seed: m === 'daily' ? dailySeed(day) : newSeed(), stage: 0, score: 0, stars: [], time: 0, ...(m === 'daily' ? { day } : {}) };
   }
   // (leaving during the very last drive: the last stage is played again)
   const save = () => { if (mode === 'run' && run.stage < STAGES.length) { data.run = { ...run, stars: [...run.stars] }; ctx.persist(); } };
@@ -622,8 +623,8 @@ export function create(ctx, opts = {}) {
       data.done = (data.done || 0) + 1;
       ctx.over({ title: t('🎉 All tracks joined!'), score: run.score, scoreLabel: t('points'), time: run.time, stars, coins: 10 + total * 2, lines: n > 6 ? [t('{n} of {of} stars', { n: total, of: n * 3 })] : lines, next: { label: t('♾️ Endless'), opts: { mode: 'endless' } } });
     } else if (mode === 'daily') {
-      const first = data.daily?.date !== today();
-      data.daily = { date: today(), best: Math.max(run.score, first ? 0 : data.daily.best || 0) };
+      const first = data.daily?.date !== run.day;
+      data.daily = { date: run.day, best: Math.max(run.score, first ? 0 : data.daily.best || 0) };
       ctx.over({ title: t('📅 Daily puzzle done!'), score: run.score, scoreLabel: t('points'), time: run.time, stars, coins: first ? 10 + total * 3 : 3, lines: [...lines, t('Come back tomorrow for a new one')] });
     } else {
       // not sent to the rankings: there the full run counts, not who can stay up longest
@@ -655,7 +656,7 @@ export function create(ctx, opts = {}) {
     btns.push({ label: saved ? t('↺ Start again') : t('▶ Play: 8 stages'), cls: saved ? 'c-orange' : 'c-green', onClick: () => pickMode('run', { anew: !!saved }) });
     btns.push({ label: (did ? '✅ ' : '📅 ') + t('Daily puzzle'), cls: 'c-purple', onClick: () => pickMode('daily') });
     if (data.done) btns.push({ label: t('♾️ Endless'), cls: 'c-blue', onClick: () => pickMode('endless') });
-    ctx.modal(`<h2>🔄 ${t('Track Twist')}</h2><p>${saved ? t('Your journey is saved: {score} points so far', { score: saved.score }) : did ? t('Daily best: {score} points', { score: data.daily.best }) : t('Turn the tiles until the line joins up')}</p>`, btns);
+    ctx.modal(`<h2>🔄 ${t('Track Twist')}</h2><p>${saved ? t('Your journey is saved: {score} points so far', { score: saved.score }) : did ? t('Daily best: {score} points', { score: Number(data.daily.best) || 0 }) : t('Turn the tiles until the line joins up')}</p>`, btns);
   }
   function begin() { phase = 'play'; idle = clock = 0; saidAt = -9; refresh(); stageHello(); }
 

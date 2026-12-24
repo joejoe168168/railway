@@ -151,6 +151,9 @@ export const today = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth
 // screen that trusts it). Unknown levels, mini-games and settings are kept, so a save touched by a newer
 // version survives.
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+/** A mini-game's own data may come from somebody else's progress code: no text in it may carry markup. */
+const plainText = (v, deep = 0) => (typeof v === 'string' ? v.replace(/[<>"]/g, '') : !v || typeof v !== 'object' ? v : deep > 6 ? null
+  : Array.isArray(v) ? v.map((x) => plainText(x, deep + 1)) : Object.fromEntries(Object.entries(v).map(([k, x]) => [plainText(k), plainText(x, deep + 1)])));
 const obj = (v) => (isObj(v) ? v : {});
 const num = (v, def = 0, min = 0, max = 1e9) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : def);
 const int = (v, def = 0, min = 0, max = 1e9) => Math.floor(num(v, def, min, max));
@@ -217,7 +220,7 @@ export function upgradeSave(s, d) {
     wins: int(tally.wins, Object.keys(s.stars).length), worlds: entries(tally.worlds, /^[a-z]{1,16}$/, (v) => int(v)) };
   s.rushBest = int(d.rushBest);
   // mini-games: id -> { best, plays, ... } (arcade.js); the rest of each object belongs to its game
-  s.arcade = entries(d.arcade, /^[a-z]{1,16}$/, (v) => (isObj(v) ? { ...v, best: int(v.best), plays: int(v.plays) } : null));
+  s.arcade = entries(d.arcade, /^[a-z]{1,16}$/, (v) => (isObj(v) ? { ...plainText(v), best: int(v.best), plays: int(v.plays) } : null));
   s.condition = int(d.condition, maxCondition(s), 0, maxCondition(s));
   const daily = obj(d.daily);
   s.daily = { last: DATE.test(daily.last) ? daily.last : '', streak: int(daily.streak), best: int(daily.best), done: entries(daily.done, DATE, seconds) };
@@ -551,7 +554,7 @@ export const STICKER_GROUPS = [
     { id: 'snake10', icon: '🐍', name: 'Longer and longer', how: 'Pull 10 wagons in Long Train', ev: 'arcade', test: (e) => e.id === 'snake' && e.score >= 10 },
     { id: 'snake25', icon: '🐉', name: 'Dragon train', how: 'Pull 25 wagons in Long Train', ev: 'arcade', test: (e) => e.id === 'snake' && e.score >= 25 },
     { id: 'twist3', icon: '🔄', name: 'Twist and shout', how: 'Solve a Track Twist puzzle with ★★★', ev: 'arcade', test: (e) => e.id === 'twist' && e.stars === 3 },
-    { id: 'built', icon: '🛠️', name: 'Track architect', how: 'Build your own track and drive it to the goal', ev: 'arcade', test: (e) => e.id === 'builder' && e.win },
+    { id: 'built', icon: '🛠️', name: 'Track architect', how: 'Build your own track and drive it to the goal', ev: 'arcade', test: (e) => e.id === 'builder' && e.win && !!e.own },
   ]],
 ];
 export const STICKERS = STICKER_GROUPS.flatMap(([, list]) => list);

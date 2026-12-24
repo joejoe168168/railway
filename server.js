@@ -37,6 +37,15 @@ const SECURITY = {
 const SCORES_FILE = process.env.SCORES_FILE || join(ROOT, 'data', 'scores.json');
 const scores = createScores(createFileStore(SCORES_FILE, await loadStore(SCORES_FILE)));
 const submits = createLimiter();
+/**
+ * Who is asking. Behind a tunnel or proxy on this machine (cloudflared, nginx) every visitor comes from loopback;
+ * the proxy names the real one. Those headers are believed only from loopback: anybody else could make them up.
+ */
+function addressOf(req) {
+  const at = req.socket.remoteAddress || '';
+  if (!/^(::1|(::ffff:)?127\.)/.test(at)) return at;
+  return String(req.headers['cf-connecting-ip'] || String(req.headers['x-forwarded-for'] || '').split(',').pop().trim() || at).slice(0, 64);
+}
 // One submit at a time: a submit reads boards, then saves; another submit's read in between would miss it.
 const oneAtATime = serial();
 /**
@@ -59,7 +68,7 @@ async function api(req, res, url) {
   let status = 500, json = { error: 'server error' }, close = false;
   try {
     let body = null, over = false;
-    if (req.method === 'POST' && !submits(req.socket.remoteAddress)) {
+    if (req.method === 'POST' && !submits(addressOf(req))) {
       req.resume();
       res.writeHead(TOO_MANY[0], { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Retry-After': '5', Connection: 'close', ...SECURITY }).end(JSON.stringify(TOO_MANY[1]));
       return;

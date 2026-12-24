@@ -127,7 +127,7 @@ const LOST_CODE = 4000; // closing a connection given up on: not a goodbye (no c
  */
 export class Net {
   /** opts (tests): setTimer / clearTimer, requestTimeoutMs */
-  constructor({ setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (t) => clearTimeout(t), requestTimeoutMs = REQUEST_TIMEOUT_MS } = {}) {
+  constructor({ setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (t) => clearTimeout(t), requestTimeoutMs = REQUEST_TIMEOUT_MS, listen = true } = {}) {
     this.ws = null;
     this.handlers = new Map();
     this.id = null;
@@ -148,6 +148,7 @@ export class Net {
     this.roundId = null; // the last round the page was given
     this.back = null; // getting the seat back: { until, tries, timer, req }
     this.probeTimer = null;
+    if (!listen) return;
     // A phone that wakes up, or finds a network again: check the connection now, not at the next keepalive.
     const wake = () => { if (globalThis.document?.visibilityState !== 'hidden') this.wake(); };
     globalThis.document?.addEventListener?.('visibilitychange', wake);
@@ -419,6 +420,30 @@ export class Net {
   }
 
   send(msg) { if (this.connected) this.ws.send(JSON.stringify(msg)); }
+
+  /**
+   * The player leaves the room. While the connection is down there is nobody to tell yet, and the seat would wait for
+   * them (the others could not even start without their host): a second connection gives it back in the background.
+   */
+  leave() {
+    const token = this.back ? this.seat?.token : null;
+    this.send({ t: 'leave' });
+    this.close();
+    if (token) this.returnSeat(token);
+  }
+
+  async returnSeat(token, tries = 4) {
+    const n = new Net({ setTimer: this.setTimer, clearTimer: this.clearTimer, requestTimeoutMs: this.requestTimeoutMs, listen: false });
+    try {
+      await n.connect();
+      n.send({ t: 'resume', v: CLIENT_PROTOCOL, req: 1, token });
+      n.send({ t: 'leave' });
+      this.setTimer(() => n.close(), 1500);
+    } catch {
+      n.close();
+      if (tries > 1) this.setTimer(() => this.returnSeat(token, tries - 1), 4000);
+    }
+  }
 
   /** Disconnect on purpose: out of any room (say `leave` first), and no trying to get back. */
   close() {

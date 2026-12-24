@@ -172,3 +172,11 @@ test('mini-game boards: more points first, then the quicker game, then who was f
   for (const bad of [{ score: 0 }, { score: 1.5 }, { score: 1e9 }, { score: '5' }, { score: undefined }, { time: 0 }, { time: -1 }, { time: 1e6 }]) assert.ok((await put('player05', 5, 5, bad)).error, JSON.stringify(bad));
   assert.equal((await s.submit({ board: 'A-builder', player: 'player05', score: 5, time: 5 })).error, 'bad request');
 });
+
+test('behind a tunnel on this machine every visitor has their own score limit', { timeout: 30000 }, async (t) => {
+  const { ask } = await start(t);
+  const post = (ip) => ask('/api/score', { method: 'POST', headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': ip }, body: '{}' });
+  const flood = await Promise.all(Array.from({ length: 200 }, () => post('203.0.113.7')));
+  assert.ok(flood.some((r) => r.status === 429), 'the flooder is stopped');
+  assert.equal((await post('203.0.113.8')).status, 400, 'somebody else is not (400: an empty score)');
+});

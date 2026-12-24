@@ -113,3 +113,13 @@ test('mini-game result: a NaN score, coins or time never reaches the save', () =
   run.over({ title: 'x', score: 9, coins: 1e6 });
   assert.equal(s.coins, 50 + MAX_ARCADE_COINS); assert.equal(run.data.best, 9);
 });
+
+test('mini-game data in somebody else\'s progress code carries no markup', () => {
+  const s = readSave(null), evil = '"><img src=x onerror=alert(1)>';
+  s.arcade = { builder: { best: 0, plays: 1, tracks: [{ id: evil, code: 'abc' }] }, twist: { best: evil, plays: 2, daily: { date: '2026-12-24', best: evil }, [evil]: [evil, 5] } };
+  const got = importSave(exportSave(s)).save.arcade;
+  assert.doesNotMatch(JSON.stringify(got).replace(/\\?"/g, ''), /[<>]/);
+  for (const v of [got.builder.tracks[0].id, got.twist.daily.best]) assert.doesNotMatch(v, /["<>]/);
+  assert.equal(got.twist.best, 0);
+  assert.equal(got.twist.plays, 2);
+});

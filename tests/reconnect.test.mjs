@@ -206,15 +206,43 @@ test('a silent, half-open connection is treated as dropped; a page that was only
   assert.equal(back(r, b).last('room').players[1].away, undefined);
 });
 
-test('rooms are bounded', () => {
+test('rooms are bounded; rooms where nobody is left make place first', () => {
   const r = room(1);
-  for (let i = r.rooms.size; i < MAX_ROOMS; i++) { const p = r.mk(); p.say({ t: 'create', v: V }); p.drop(); }
+  let q = null;
+  for (let i = r.rooms.size; i < MAX_ROOMS; i++) { q = r.mk(); q.say({ t: 'create', v: V }); }
   const p = r.mk();
   p.say({ t: 'create', v: V, req: 3 });
   assert.match(p.last('error').msg, /full/);
-  r.tick(LOBBY_GRACE_MS + 1000);
+  q.drop();
   p.say({ t: 'create', v: V, req: 4 });
-  assert.equal(p.last('room').req, 4, 'dropped rooms are cleaned up');
+  assert.equal(p.last('room').req, 4, 'the room of a player who is gone was given up');
+  assert.equal(r.rooms.size, MAX_ROOMS);
+});
+
+test('a page that died: the player joins again under the same name and gets the old place back, never a double', () => {
+  const r = room(4), [a, b] = r.ps, join = (name, extra = {}) => { const p = r.mk(); p.say({ t: 'join', v: V, code: r.code, name, ...extra }); return p; };
+  a.say({ t: 'start' });
+  r.tick(COUNTDOWN_MS);
+  a.drop(); // the host's page is killed: its seat token is lost
+  assert.match(join('Zoe').last('error').msg, /full/, 'in a race a seat waits for its player');
+  const a2 = join('A');
+  assert.deepEqual(a2.last('room').players.map((p) => p.name), ['A', 'B', 'C', 'D']);
+  assert.equal(a2.last('room').hostId, a2.c.id, 'still the host');
+  assert.ok(a2.last('round'), 'and in the round');
+  a2.say({ t: 'run', roundId: a2.last('round').roundId, attempt: 1, choices: r.level.solution });
+  assert.equal(a2.last('runAck').result, 'win');
+  assert.equal(back(r, a).last('error').code, 'gone', 'the old secret is dead');
+  assert.match(join('B').last('error').msg, /full/, 'somebody who is here keeps the seat, whatever name is sent');
+  assert.equal(b.last('room').players.length, 4);
+});
+
+test('a full lobby lets a new player in for the one who has been gone the longest', () => {
+  const r = room(4), [a, b, c] = r.ps;
+  c.drop(); r.tick(1000); b.drop();
+  const z = r.mk();
+  z.say({ t: 'join', v: V, code: r.code, name: 'Zoe' });
+  assert.deepEqual(z.last('room').players.map((p) => p.name), ['A', 'B', 'D', 'Zoe']);
+  assert.equal(a.last('left').name, 'C');
 });
 
 test('reactions: only the six emoji, only to the others, and a flood never costs a launch or a finish', () => {
@@ -419,4 +447,20 @@ test('page: leaving while reconnecting stops the tries', async (t) => {
   p.link.up = true;
   await p.run(10_000);
   assert.deepEqual([b.count('resumed'), b.count('close'), b.net.reconnecting], [0, 0, false]);
+});
+
+test('page: leaving while the connection is down still gives the seat back, as soon as there is a network', async (t) => {
+  const p = await pages(t, 2), [a, b] = p.list;
+  p.link.up = false;
+  a.socket().cut();
+  await p.run(500);
+  a.net.leave();
+  assert.equal(a.net.reconnecting, false);
+  await p.run(1000);
+  assert.equal(p.rooms._rooms.get(p.code).players.length, 2);
+  p.link.up = true;
+  await p.run(6000); // well before the lobby's 30 s for an absent host
+  assert.deepEqual(b.last('room').players.map((x) => x.name), ['B']);
+  assert.equal(b.last('room').hostId, b.net.id, 'the others can go on');
+  assert.equal(a.net.connected, false, 'and the page that left stays out');
 });

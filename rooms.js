@@ -513,6 +513,25 @@ export function createRooms(opts = {}) {
     seats.set(client.token, client);
     room.players.push(client);
   }
+  /**
+   * The seat of somebody whose page died (no token left to resume with) and who now joins again as a new player:
+   * away, with the same chosen name and avatar. Not one who has finished this round: that result stands.
+   */
+  const ghostOf = (room, name, avatar) => (name === 'Player' ? null : room.players.find((p) => p.away !== null && p.name === name && p.avatar === avatar
+    && !(room.state === 'playing' && p.rs?.roundId === room.roundId && p.rs.finishMs !== null)) || null);
+  /** `client` gets `ghost`'s place: score, colour, join order and host role. The round starts afresh on the new page. */
+  function takeOver(room, ghost, client) {
+    seats.delete(ghost.token);
+    Object.assign(client, { score: ghost.score, color: ghost.color, rs: null, room, token: newToken() });
+    seats.set(client.token, client);
+    room.players[room.players.indexOf(ghost)] = client;
+    if (room.hostId === ghost.id) room.hostId = client.id;
+    ghost.room = ghost.rs = ghost.token = null;
+  }
+  /** No room left on the server: the rooms where nobody is here any more go first. */
+  function dropEmptyRooms() {
+    for (const r of [...rooms.values()]) if (r.players.every((p) => p.away !== null)) for (const p of [...r.players]) leave(p);
+  }
   /** `msg` for the player in the seat only: with the secret that gets the seat back after a lost connection. */
   const withSeat = (client, msg) => ({ ...msg, seat: { id: client.id, token: client.token } });
 
@@ -689,6 +708,7 @@ export function createRooms(opts = {}) {
     switch (m.t) {
       case 'create': {
         if (!upToDate(m)) { needUpdate(client, m); break; }
+        if (!room && rooms.size >= MAX_ROOMS) dropEmptyRooms();
         if (!room && rooms.size >= MAX_ROOMS) { fail(client, m, 'The game server is full. Try again in a minute.'); break; }
         leave(client);
         const r = { code: makeCode(), hostId: client.id, players: [], difficulty: 'easy', rounds: 5, superSec: 0, pick: { type: 'random' }, round: 0, roundId: null, state: 'lobby', winner: null, seed: 0, levelNo: null, roundDifficulty: 'easy', levelData: null, gapCount: 0, startAt: null, last: null, overAt: 0, timer: null };
@@ -707,12 +727,19 @@ export function createRooms(opts = {}) {
         const r = /^[A-Z]{4}$/.test(code) ? rooms.get(code) : null;
         if (!r) { fail(client, m, 'Room not found. Check the code.'); break; }
         if (r === room) { send(client, withReq(withSeat(client, roomState(r)), m)); break; }
-        if (r.players.length >= MAX_PLAYERS) { fail(client, m, 'Room is full (max 4 players).'); break; }
+        const name = cleanName(m.name), avatar = cleanAvatar(m.avatar);
+        const ghost = ghostOf(r, name, avatar);
+        // a full lobby: somebody at the door goes before the player who has been gone the longest
+        if (!ghost && r.players.length >= MAX_PLAYERS && r.state === 'lobby') {
+          const gone = r.players.filter((p) => p.away !== null).sort((a, b) => a.away - b.away)[0];
+          if (gone) leave(gone);
+        }
+        if (!ghost && r.players.length >= MAX_PLAYERS) { fail(client, m, 'Room is full (max 4 players).'); break; }
         leave(client);
-        client.name = cleanName(m.name);
-        client.avatar = cleanAvatar(m.avatar);
-        client.color = freeColor(r);
-        seat(r, client);
+        client.name = name;
+        client.avatar = avatar;
+        if (ghost) takeOver(r, ghost, client);
+        else { client.color = freeColor(r); seat(r, client); }
         if (r.state === 'playing') roundOf(r, client);
         const snap = roomState(r);
         // the joiner's copy answers its request; everyone else just gets the new roster

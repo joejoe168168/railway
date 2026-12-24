@@ -29,7 +29,7 @@
 //   title(text)      the name in the top bar
 //   controls([{ a, icon, label, cls, disabled }], headHtml)   the button panel under the board ([] removes it)
 //   setBoard(board)  show another board (the old one is disposed)
-//   over({ title, score, scoreLabel, time, stars, win, coins, lines, again, next })   the result window: pays coins,
+//   over({ title, score, scoreLabel, time, stars, win, coins, lines, again, next, own })   the result window: pays coins,
 //                    saves the best score, counts missions and stickers, sends the ranking (score > 0)
 //   event(name, data)  count something for missions / stickers (progress.js)
 //   exit()           back to the games screen
@@ -177,7 +177,7 @@ export class ArcadeRun {
   }
 
   /** The result window. Safe to call once per game. */
-  over({ title, score = 0, scoreLabel = t(this.info.unit), time = 0, stars = null, win = true, coins = 0, lines = [], again = t('↺ Play again'), next = null } = {}) {
+  over({ title, score = 0, scoreLabel = t(this.info.unit), time = 0, stars = null, win = true, coins = 0, lines = [], again = t('↺ Play again'), next = null, own = false } = {}) {
     if (this.finished) return;
     this.finished = true;
     const { env, info, data } = this;
@@ -191,7 +191,7 @@ export class ArcadeRun {
     data.plays = (data.plays || 0) + 1;
     if (score > best) data.best = score;
     env.save.coins += coins;
-    const rewards = env.rewardLines('arcade', { id: info.id, score, win, stars, time });
+    const rewards = env.rewardLines('arcade', { id: info.id, score, win, stars, time, own });
     env.persist();
     const starHtml = stars === null ? '' : `<div class="stars">${[0, 1, 2].map((i) => `<span class="${i < stars ? 'on' : ''}">★</span>`).join('')}</div>`;
     const record = score > best && best ? ' · ' + t('🎯 new best!') : best ? ' · ' + t('best {n}', { n: best }) : '';

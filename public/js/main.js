@@ -1579,8 +1579,7 @@ $('#lobby-level').addEventListener('keydown', (e) => { if (e.key === 'Enter') $(
 $('#lobby-start').addEventListener('click', () => { sfx.click(); net.send({ t: 'start' }); });
 
 function leaveOnline() {
-  net.send({ t: 'leave' });
-  net.close();
+  net.leave();
   race.end();
   online = null;
   goMenu();
@@ -2174,7 +2173,7 @@ function onVoiceTranscript(text) {
   bubble(`“${esc(text)}”`);
 }
 function onVoiceDirection(c) {
-  if (arcade) { if (!modalOpen()) { arcade.action(c); noteEvent('voice'); } return; }
+  if (arcade) { if (!modalOpen()) arcade.action(c); return; } // (steering places no pieces: not for the voice mission)
   const p = voicePlayer();
   if (!p || p.state !== 'build' || modalOpen()) return;
   action(p, c);
@@ -3144,7 +3143,7 @@ if (trackCode !== null) {
   history.replaceState(null, '', location.pathname + (String(bootQuery) && '?' + bootQuery) + location.hash);
   show('arcade'); // what is there should the game not load
   demoToken++; disposeViews(); // no menu backdrop to draw first: on a slow phone that alone takes seconds
-  startArcade('builder', { code: trackCode, skipHow: true }).then(() => { if (!arcade) startDemo(); });
+  startArcade('builder', { code: trackCode, skipHow: true }).then(() => { if (!arcade && !game) startDemo(); }); // (left while it loaded, and playing something else: keep that)
 }
 // (the daily check-in is scheduled by show('title') above)
 // Stickers for things done before the sticker book existed (stars, worlds, streaks, coins…)

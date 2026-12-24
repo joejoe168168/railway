@@ -721,11 +721,12 @@ export function create(ctx, opts = {}) {
     cheer(1.2);
   }
   // The steering buttons act on touch-down: a click only comes when the finger is lifted, too late for a train.
-  let pressed = -9999;
+  let handled = false; // this press has steered already: its click, however late it comes, must not steer again
   const press = (e) => {
+    handled = false;
     const b = e.target.closest?.('.arcade-panel [data-a]');
     if (!b || b.disabled || !started || g.over || !document.querySelector('#modal')?.hidden) return;
-    pressed = performance.now();
+    handled = true;
     act(b.dataset.a);
   };
   function act(a) { if (a === 'LEFT') side('L'); else if (a === 'RIGHT') side('R'); else if (a === 'TOOT') toot(); }
@@ -803,7 +804,7 @@ export function create(ctx, opts = {}) {
       return true; // used: the host must not send it again as left / right
     },
     action(a) {
-      if (a === 'LEFT' || a === 'RIGHT' || a === 'TOOT') { if (performance.now() - pressed > 700) act(a); return; } // (a click after our own touch-down)
+      if (a === 'LEFT' || a === 'RIGHT' || a === 'TOOT') { if (!handled) act(a); handled = false; return; }
       const d = padHeading(a);
       if (d >= 0) { go(d); return; }
       if (a === 'L' || a === 'R') { if (!touch) showArrows = true; side(a); } // by voice
@@ -832,6 +833,7 @@ export function create(ctx, opts = {}) {
       for (const sp of wordCache.values()) { sp.material.map.dispose(); sp.material.dispose(); }
       for (const im of [...wagonsOf, trackS, trackC]) { im.userData.hull?.geometry.dispose(); im.dispose(); }
       board().rocks.dispose();
+      for (const list of spare.values()) for (const th of list) stage.add(th.grp); // back on the board, so the host frees them with it
       hullMat?.dispose();
     },
   };

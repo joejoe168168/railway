@@ -43,7 +43,7 @@ export function create(ctx, opts = {}) {
   style();
   const { sfx, data } = ctx, look = { color: ctx.color, skin: ctx.skin };
   if (!Array.isArray(data.tracks)) data.tracks = [];
-  data.tracks = data.tracks.filter((s) => s && typeof s === 'object' && B.decode(s.code).t).slice(0, MAX_SAVED);
+  data.tracks = data.tracks.filter((s) => s && typeof s === 'object' && /^\w{1,24}$/.test(s.id) && B.decode(s.code).t).slice(0, MAX_SAVED);
 
   let mode = 'edit'; // 'edit' | 'drive' (a test run on the drawing table) | 'play' (the real puzzle)
   let track = null, tool = 'draw', brush = 0, hist = [], at = 0, fromId = null; // fromId: the saved track being changed
@@ -464,7 +464,7 @@ export function create(ctx, opts = {}) {
     if (!own && tr.by) lines.push(t('Made by {name}', { name: tr.by }));
     if (own) lines.push(t('Send it to a friend with 📤'));
     ctx.over({
-      title: own ? t('🎉 Your track works!') : t('🎉 You solved it!'), win: true, time, stars: Math.max(1, 3 - tries - hints), coins: pay(tr, (own ? 2 : 4) + level.gapCount), lines,
+      title: own ? t('🎉 Your track works!') : t('🎉 You solved it!'), win: true, own, time, stars: Math.max(1, 3 - tries - hints), coins: pay(tr, (own ? 2 : 4) + level.gapCount), lines,
       again: '↺ ' + esc(t('Play again')), next: own ? { label: '✏️ ' + esc(t('Keep building')), opts: { skipHow: true, open: own } } : { label: '🛠️ ' + esc(t('Build my own')), opts: {} },
     });
   }
