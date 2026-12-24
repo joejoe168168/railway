@@ -463,12 +463,14 @@ export function create(ctx, opts = {}) {
   }
 
   function hud() {
-    const small = window.innerWidth < 620, icons = core.queue.slice(0, small ? 2 : 4).map((c) => COLORS[c].icon).join('');
+    // a phone's top bar has room for about ten characters: short chips there, and the streak bonus joins the score
+    const w = window.innerWidth, small = w < 620, bonus = core.mult > 1;
+    const icons = core.queue.slice(0, small ? (w < 350 ? 0 : bonus || w < 380 ? 1 : 2) : 4).map((c) => COLORS[c].icon).join('');
     ctx.title(small ? String(core.stage) : t('Stage {n}', { n: core.stage }));
     const chips = [];
     if (icons) chips.push({ id: 'next', text: (small ? '▸' : t('Next') + ' ') + icons, title: t('Next trains') });
-    if (core.mult > 1) chips.push({ id: 'mult', text: `🔥×${core.mult}`, title: t('Streak bonus') });
-    chips.push({ id: 'score', text: `🚂 ${core.delivered}`, title: t('Trains home') });
+    if (bonus && !small) chips.push({ id: 'mult', text: `🔥×${core.mult}`, title: t('Streak bonus') });
+    chips.push({ id: 'score', text: small ? `${bonus ? '🔥' : '🚂'}${core.delivered}${bonus ? ` ×${core.mult}` : ''}` : `🚂 ${core.delivered}`, title: t('Trains home') });
     chips.push({ id: 'lives', text: small ? `❤️${core.lives}` : '❤️'.repeat(core.lives) + '🤍'.repeat(LIVES - core.lives), title: t('Hearts'), cls: core.lives === 1 ? 'bad' : '' });
     ctx.hud(chips);
   }

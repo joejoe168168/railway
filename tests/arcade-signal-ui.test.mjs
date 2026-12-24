@@ -45,8 +45,20 @@ test('Signal Box: tap a signal, use the keys, finish a stage, lose the game', { 
   const old = await page.evaluate(() => { window.sb.was = window.sb.g.board; return window.sb.run(() => window.sb.c.stage === 3 && window.sb.c.trains.length === 1, true); });
   assert.ok(old);
   assert.deepEqual(await page.evaluate(() => [window.sb.g.board !== window.sb.was, window.__rq.arcade.view.board === window.sb.g.board, window.sb.g.world.stations.length, window.sb.c.wrong]), [true, true, 4, 0]);
-  const over = await page.evaluate(() => document.querySelector('#topbar').getBoundingClientRect().right <= innerWidth && [...document.querySelectorAll('#topbar *')].every((e) => e.getBoundingClientRect().right <= innerWidth + 1));
-  assert.ok(over, 'the top bar fits a phone');
+  // the top bar holds every chip on a phone, also with a long streak and a three-figure score
+  for (const width of [390, 360, 320]) {
+    await page.setViewportSize({ width, height: 640 });
+    const right = await page.evaluate(() => {
+      const { c, g } = window.sb, was = [c.streak, c.delivered];
+      Object.assign(c, { streak: 24, delivered: 128 });
+      g.start(); // redraws the chips
+      const r = Math.max(...[...document.querySelectorAll('#topbar *')].map((e) => e.getBoundingClientRect().right));
+      [c.streak, c.delivered] = was;
+      g.start();
+      return Math.round(r);
+    });
+    assert.ok(right <= width, `the top bar fits ${width} px: ${right}`);
+  }
   // now send everything the wrong way
   assert.ok(await page.evaluate(() => window.sb.run(() => window.__rq.arcade.finished, false)));
   await page.waitForSelector('#modal:not([hidden]) .rush-score');
