@@ -522,6 +522,7 @@ export const EXTRA_SCENERY = { fern, cycad, dinoEgg: bigger(1.3, dinoEgg), toyBl
 
 /** Per-object animation for the new scenery, or null. */
 export function extraAnimator(obj, seed) {
+  if (obj.userData.animate) return obj.userData.animate; // the newer kinds bring their own (scenery3.js)
   if (obj.userData.kelp) {
     const blades = obj.children;
     return (t) => {

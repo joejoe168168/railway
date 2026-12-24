@@ -6,6 +6,7 @@
 // is a single draw call.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { critters3 } from './scenery3.js';
 
 const WINGS = ['#ff8a3d', '#ffd23f', '#5ec8f2', '#ff6fa8', '#b388ff', '#ffffff'];
 
@@ -419,7 +420,7 @@ function setWing(im, i, pos, yaw, flap, side, scale, pitch = 0) {
  * blocked: [{ x, z, r }] places walkers keep clear of (track, stations).
  * Returns { anims, hit(raycaster) } — hit() makes a tapped butterfly, duck or penguin react and returns its kind.
  */
-export function critters(kinds, root, rnd, extent, Q, { birdColor = '#3d3a4a', ponds = [], blocked = [], props = [], lanterns = [], nests = [], birdScale = 1, sleeper = null } = {}) {
+export function critters(kinds, root, rnd, extent, Q, { birdColor = '#3d3a4a', ponds = [], blocked = [], props = [], lanterns = [], nests = [], birdScale = 1, sleeper = null, tod = 'day' } = {}) {
   const anims = [];
   const hitters = [];
   const out = { anims, hit: (ray) => { for (const h of hitters) { const k = h(ray); if (k) return k; } return null; } };
@@ -1291,5 +1292,6 @@ export function critters(kinds, root, rnd, extent, Q, { birdColor = '#3d3a4a', p
       show(on) { grp.visible = fx.visible = on; },
     };
   }
+  critters3(kinds, { root, rnd, extent, Q, blocked, props, tod, anims, hitters, out, edgeRing }); // Harbour City, Spooky Hollow
   return out;
 }

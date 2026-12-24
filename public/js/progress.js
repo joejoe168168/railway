@@ -334,6 +334,8 @@ export const STICKER_GROUPS = [
     { id: 'sleepy', icon: '😴', name: 'Sleepyhead', how: 'Tap an animal asleep on a night puzzle (shh!)', ev: 'poke', test: (e) => e.kind === 'sleeper' },
     { id: 'hatch', icon: '🐣', name: 'Hatchling', how: 'Tap a nest of eggs in Dino Valley', ev: 'poke', test: (e) => e.kind === 'hatch' },
     { id: 'roar', icon: '🦖', name: 'Roar!', how: 'Tap the long-neck dinosaur in Dino Valley', ev: 'poke', test: (e) => e.kind === 'dino' },
+    { id: 'ferry', icon: '⛴️', name: 'All aboard!', how: 'Tap the star ferry in Harbour City to hear it toot', ev: 'poke', test: (e) => e.kind === 'ferry' },
+    { id: 'boo', icon: '👻', name: 'Boo!', how: 'Tap a friendly ghost in Spooky Hollow', ev: 'poke', test: (e) => e.kind === 'ghost' },
     { id: 'skylantern', icon: '🏮', name: 'Sky lantern', how: 'Tap a red lantern in Blossom Garden and watch a lantern float away', ev: 'poke', test: (e) => e.kind === 'lantern' },
     { id: 'tumble', icon: '🌵', name: 'Tumble!', how: 'Tap a tumbleweed in Sunny Canyon', ev: 'poke', test: (e) => e.kind === 'tumbleweed' },
     { id: 'turtle', icon: '🐢', name: 'Turtle twirl', how: 'Tap the sea turtle in Coral Reef', ev: 'poke', test: (e) => e.kind === 'turtle' },
@@ -416,8 +418,8 @@ export function stickerEvent(s, ev, d = {}) {
 
 // ---------------------------------------------------------------- adaptive difficulty & Today's Trip
 /** Puzzle kinds from gentle to hard. A player's skill (0-10) is a position on this ladder. */
-export const SKILL_LADDER = ['easy', 'moderate', 'hard', 'reef', 'junction', 'expert', 'tricky', 'tunnel', 'space', 'garden', 'master', 'toy', 'dino', 'ultimate'];
-export const TRIP_THEMES = ['meadow', 'autumn', 'snow', 'desert', 'quarry', 'volcano', 'city', 'mountain', 'candy', 'reef', 'space', 'garden', 'toy', 'dino'];
+export const SKILL_LADDER = ['easy', 'moderate', 'hard', 'reef', 'junction', 'expert', 'tricky', 'tunnel', 'space', 'garden', 'master', 'toy', 'dino', 'harbour', 'spooky', 'ultimate'];
+export const TRIP_THEMES = ['meadow', 'autumn', 'snow', 'desert', 'quarry', 'volcano', 'city', 'mountain', 'candy', 'reef', 'space', 'garden', 'toy', 'dino', 'harbour', 'spooky'];
 export const TRIP_BONUS = 40;
 
 /** Starting skill for a save that has none yet: from how far they got in Adventure. */

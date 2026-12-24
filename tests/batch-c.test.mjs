@@ -54,7 +54,7 @@ async function workerScores() {
 // ---------------------------------------------------------------- C1 (review P1.4)
 
 async function checkLevelBoards(api) {
-  for (const n of [100, 120, 140]) {
+  for (const n of [100, 120, 160]) {
     const res = await api.post({ board: 'L' + n, player: P, name: 'Jo', time: 30 + n / 10, stars: 3 });
     assert.equal(res.status, 200, 'POST L' + n);
     assert.equal((await res.json()).me.rank, 1);
@@ -62,13 +62,13 @@ async function checkLevelBoards(api) {
     assert.equal(top.status, 200, 'GET L' + n);
     assert.equal((await top.json()).top[0].name, 'Jo');
   }
-  // the whole-game aggregate includes levels 100..140
+  // the whole-game aggregate includes levels 100..160
   const game = await api.get({ player: P });
   assert.equal(game.status, 200);
   const me = (await game.json()).me;
   assert.equal(me.levels, 3);
   assert.equal(me.stars, 9);
-  for (const board of ['L141', 'L0', 'L999', 'L1000', 'L01']) {
+  for (const board of ['L161', 'L0', 'L999', 'L1000', 'L01']) {
     const res = await api.post({ board, player: P, name: 'Jo', time: 20, stars: 3 });
     assert.equal(res.status, 400, 'POST ' + board);
     assert.ok((await res.json()).error);
@@ -80,11 +80,11 @@ async function checkLevelBoards(api) {
   assert.equal((await (await api.get({ player: P })).json()).me.levels, 3);
 }
 
-test('C1 Worker: L100–L140 accepted and reach the whole-game board; L0/L141 rejected; bad board GET is 400', async () => {
+test('C1 Worker: L100–L160 accepted and reach the whole-game board; L0/L161 rejected; bad board GET is 400', async () => {
   await checkLevelBoards(await workerScores());
 });
 
-test('C1 Node: L100–L140 accepted and reach the whole-game board; L0/L141 rejected; bad board GET is 400', { timeout: 30000 }, async (t) => {
+test('C1 Node: L100–L160 accepted and reach the whole-game board; L0/L161 rejected; bad board GET is 400', { timeout: 30000 }, async (t) => {
   await checkLevelBoards(await startNode(t));
 });
 
@@ -233,12 +233,12 @@ test('C3 per-player aggregate: at most one entry per real Adventure level', asyn
   const data = {};
   const s = createScores({ get: async (k) => structuredClone(data[k]), put: async (k, v) => { data[k] = structuredClone(v); } });
   for (let n = 0; n <= 150; n++) await s.submit({ board: 'L' + n, player: P, name: 'Jo', time: 20, stars: 2 });
-  for (let n = 1; n <= 140; n++) await s.submit({ board: 'L' + n, player: P, name: 'Jo', time: 19, stars: 3 });
+  for (let n = 1; n <= 160; n++) await s.submit({ board: 'L' + n, player: P, name: 'Jo', time: 19, stars: 3 });
   const keys = Object.keys(data['p:' + P]);
-  assert.equal(keys.length, 140);
-  assert.ok(keys.every((k) => Number(k) >= 1 && Number(k) <= 140));
-  assert.equal(data['b:game'][0].levels, 140);
-  assert.equal(data['b:game'][0].stars, 420);
+  assert.equal(keys.length, 160);
+  assert.ok(keys.every((k) => Number(k) >= 1 && Number(k) <= 160));
+  assert.equal(data['b:game'][0].levels, 160);
+  assert.equal(data['b:game'][0].stars, 480);
 });
 
 async function checkInputLimits(api, storedKeys) {

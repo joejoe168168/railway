@@ -756,7 +756,7 @@ export function createRooms(opts = {}) {
         break;
       case 'settings':
         if (!isHost || room.state === 'playing') break;
-        if (['easy', 'moderate', 'hard', 'expert', 'tricky', 'master', 'junction', 'tunnel', 'reef', 'space', 'garden', 'toy', 'dino', 'ultimate'].includes(m.difficulty)) room.difficulty = m.difficulty;
+        if (['easy', 'moderate', 'hard', 'expert', 'tricky', 'master', 'junction', 'tunnel', 'reef', 'space', 'garden', 'toy', 'dino', 'harbour', 'spooky', 'ultimate'].includes(m.difficulty)) room.difficulty = m.difficulty;
         if ([0, 3, 5].includes(m.superSec)) room.superSec = m.superSec;
         if ([3, 5, 7, 10].includes(m.rounds)) room.rounds = m.rounds;
         if (m.pick !== undefined) { const pick = cleanPick(m.pick); if (pick) room.pick = pick; }

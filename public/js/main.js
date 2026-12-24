@@ -4,7 +4,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { generateLevel, campaignParams, randomParams, WORLDS, LEVELS_PER_WORLD, TOTAL_LEVELS, DIFFICULTY, CHOICE_ICONS, CHOICE_NAMES, opp, relTurn, turn, DX, DY } from './level.js';
 import { Board } from './world.js';
 import { quality, detectTier, fpsWatch } from './quality.js';
-import { horn, sfx, setSound, unlockAudio } from './audio.js';
+import { horn, sfx, setSound, setSfxVolume, unlockAudio } from './audio.js';
+import { music } from './music.js';
 import { Voice, VOICE_LANGS } from './voice.js';
 import { OfflineVoice, prepareOfflineModel, preloadOfflineModel, connectionIsCheap, onModelProgress, getModelProgress, modelSaved } from './voice-offline.js';
 import { Net, CLIENT_PROTOCOL, runCountdown } from './net.js';
@@ -1628,7 +1629,7 @@ function unlocked(n) {
 function renderLevels() {
   const total = Object.values(save.stars).reduce((a, b) => a + b, 0);
   $('#total-stars').textContent = `★ ${total} / ${TOTAL_LEVELS * 3}`;
-  const wc = ['#2fb36b', '#ff8a2a', '#2f7fe0', '#c2408a', '#6f7b88', '#c8361f', '#3a6fd8', '#4f8a5b', '#ff4f9a', '#0f8fb8', '#5b4aa8', '#e0567f', '#7b5cf0', '#4f9a2f'];
+  const wc = ['#2fb36b', '#ff8a2a', '#2f7fe0', '#c2408a', '#6f7b88', '#c8361f', '#3a6fd8', '#4f8a5b', '#ff4f9a', '#0f8fb8', '#5b4aa8', '#e0567f', '#7b5cf0', '#4f9a2f', '#1f7fa8', '#6a45a8'];
   $('#worlds').innerHTML = WORLDS.map((w, i) => {
     const got = Array.from({ length: LEVELS_PER_WORLD }, (_, k) => save.stars[i * LEVELS_PER_WORLD + k + 1] || 0).reduce((a, b) => a + b, 0);
     return `<button class="world ${i === worldTab ? 'on' : ''}" data-w="${i}" style="--wc:${wc[i]}"><i>${w.icon}</i><b>${w.name}</b><small><span class="wb">${w.blurb} · </span>★${got}</small></button>`;
@@ -2124,7 +2125,7 @@ function endDrag(e) {
 }
 canvas.addEventListener('pointercancel', (e) => { if (arcade) arcadePointer('cancel', e); else endDrag(e); });
 const POKE_WAIT = { moon: 2400, plane: 1600, heli: 1400, volcano: 2200, ufo: 3300, turtle: 1500, lantern: 1800 };
-const POKE_SFX = { duck: sfx.quack, toyBlocks: sfx.clatter, moon: sfx.twinkle, plane: sfx.zoom, heli: sfx.wokka, volcano: sfx.rumble, truck: sfx.dump, jack: sfx.jack, gingerbread: sfx.giggle, ufo: sfx.beam, goat: sfx.bleat, turtle: sfx.blub, lantern: sfx.float, dino: sfx.roar, hatch: sfx.hatch, sleeper: sfx.yawn };
+const POKE_SFX = { duck: sfx.quack, toyBlocks: sfx.clatter, moon: sfx.twinkle, plane: sfx.zoom, heli: sfx.wokka, volcano: sfx.rumble, truck: sfx.dump, jack: sfx.jack, gingerbread: sfx.giggle, ufo: sfx.beam, goat: sfx.bleat, turtle: sfx.blub, lantern: sfx.float, dino: sfx.roar, hatch: sfx.hatch, sleeper: sfx.yawn, ferry: sfx.foghorn, dingding: sfx.bell, ghost: sfx.boo };
 // the Toy Town xylophone: each tap plays the next note of a tune ("xylo4", "xylo0!" after its last note)
 function xylophone(hit) {
   sfx.note(parseInt(hit.slice(4), 10));
@@ -2201,6 +2202,22 @@ function coachTick(now) {
 // ---------------- render loop ----------------
 let last = performance.now();
 const camSaved = { p: new THREE.Vector3(), q: new THREE.Quaternion() }, camSph = new THREE.Spherical(), tmpCam = new THREE.Vector3();
+// The music follows whatever is on screen (a few looks a second): the world and time of day of the board being
+// played, one tune for a whole Rush, the title tune behind the menus.
+let musicLook = 0;
+function syncMusic(now, paused) {
+  if (now - musicLook < 200) return;
+  musicLook = now;
+  const s = save.settings;
+  music.setVolume(s.musicVol ?? 0.35); // settings sliders, 0..1
+  setSfxVolume(s.sfxVol ?? 0.8);
+  const level = game?.level || arcade?.view.board?.level;
+  music.play(game?.rush ? 'rush' : level ? { theme: level.theme, tod: level.params?.tod } : 'title');
+  music.pause(paused);
+  music.hush(voice.active); // the microphone should hear the player, not the band
+  music.lift(game?.rush && !game.locked && game.rush.left <= 10 ? 2 : game?.players.some((p) => p.state === 'running') ? 1 : 0);
+}
+
 let timeScale = 1; // tests run the world faster (software rendering is slow)
 let frameNo = 0, prevFrozen = null;
 function frame(now) {
@@ -2222,6 +2239,7 @@ function frame(now) {
   const frozen = game?.freezeUntil > now;
   if (frozen && !paused) game.startTime += raw;
   if (frozen !== prevFrozen) { prevFrozen = frozen; $('#tb-timer').classList.toggle('frozen', !!frozen); }
+  syncMusic(now, paused);
   pollGamepads();
   coachTick(now);
   const H = window.innerHeight;
@@ -2830,7 +2848,7 @@ $('#btn-install').addEventListener('click', async () => {
 window.addEventListener('appinstalled', () => { $('#btn-install').hidden = true; });
 
 window.__rq = {
-  startArcade, get arcade() { return arcade; },
+  startArcade, get arcade() { return arcade; }, music,
   // test helper: screen position (CSS px) of the centre of grid cell x, y on player i's board
   cellScreen(x, y, i = 0) {
     const v = views.filter((w) => w.player)[i];
