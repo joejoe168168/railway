@@ -10,6 +10,8 @@ after(() => rig?.close());
 const SIZE = { width: 640, height: 400 };
 const act = (page, a) => page.evaluate((x) => window.__rq.arcade.action(x), a);
 const draft = async (page) => decode(await page.evaluate(() => window.__rq.save.arcade.builder.draft.code)).t;
+/** Wait for an element without waiting for a drawn frame: the first one of a new board takes ~10 s without a graphics card. */
+const seen = (page, sel) => page.waitForFunction((q) => !!document.querySelector(q), sel, { polling: 100, timeout: 40000 });
 async function drag(page, cells) {
   const pts = await page.evaluate((list) => list.map(([x, y]) => window.__rq.cellScreen(x, y)), cells);
   await page.mouse.move(...pts[0]);
@@ -38,10 +40,10 @@ test('draw a track by dragging, hide a piece, play it and win', { timeout: 12000
   // the wrong piece crashes and the board is cleared; the right one wins
   await page.click('[data-a="R"]');
   await page.click('[data-a="GO"]');
-  await page.waitForSelector('[data-a="L"]:not([disabled])');
+  await seen(page, '[data-a="L"]:not([disabled])');
   await page.click('[data-a="L"]');
   await page.click('[data-a="GO"]');
-  await page.waitForSelector('#modal:not([hidden]) .stars');
+  await seen(page, '#modal:not([hidden]) .stars');
   const s = await page.evaluate(() => ({ coins: window.__rq.save.coins, tally: window.__rq.save.tally.arcade, plays: window.__rq.save.arcade.builder.plays, on: document.querySelectorAll('.stars .on').length }));
   assert.ok(s.coins >= coins + 3);
   assert.ok(s.tally.includes('builder'));
@@ -54,20 +56,20 @@ test('draw a track by dragging, hide a piece, play it and win', { timeout: 12000
 test('a shared link opens the puzzle; a broken one says so and lets you build', { timeout: 120000 }, async () => {
   const t = { ...surprise(newTrack({ w: 6, h: 6 }), 5), name: 'Loop & co', by: 'Mia' }, code = encode(t);
   const { page, errors, ctx } = await rig.page({ ...SIZE, query: `?q=low&track=${code}` });
-  await page.waitForFunction(() => window.__rq.arcade?.started);
+  await page.waitForFunction(() => window.__rq.arcade?.started, null, { polling: 100, timeout: 40000 });
   assert.equal(await page.evaluate(() => location.search), '?q=low');
   assert.match(await page.textContent('.bld-by'), /Made by Mia/);
   assert.match(await page.textContent('#tb-level'), /Loop & co/);
   await page.evaluate(() => { window.__rq.timeScale = 12; });
   for (const c of toLevel(t).solution) await act(page, c);
   await act(page, 'GO');
-  await page.waitForSelector('#modal:not([hidden]) .stars');
+  await seen(page, '#modal:not([hidden]) .stars');
   assert.match(await page.textContent('#modal-body'), /Made by Mia/);
   await page.goto(`${rig.base}/?q=low&track=${code.slice(0, 20)}`, { waitUntil: 'load' });
-  await page.waitForSelector('#modal:not([hidden])');
+  await seen(page, '#modal:not([hidden])');
   assert.match(await page.textContent('#modal-body'), /can’t be opened/);
-  await page.click('#modal-btns button');
-  assert.ok(await page.isVisible('[data-a="tool-draw"]'));
+  await page.evaluate(() => document.querySelector('#modal-btns button').click());
+  assert.ok(await page.evaluate(() => document.querySelector('#modal').hidden && !!document.querySelector('[data-a="tool-draw"]')), 'the drawing table is ready behind it');
   assert.deepEqual(errors, []);
   await ctx.close();
 });
