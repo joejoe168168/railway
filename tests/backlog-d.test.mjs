@@ -270,7 +270,7 @@ function pausePage({ mode = 'single', autoGo = true, gapCount = 3, superSec = 0 
     startRush() {}, startSingle() {}, leaveOnline() {}, goMenu() {},
     // frame()
     requestAnimationFrame() {}, last: t.now(), watchFps() {}, frameNo: 0, quality: { tier: 'high' }, prevFrozen: null,
-    pollGamepads() {}, coachTick() {}, window: { innerHeight: 800 }, renderer: anything, views: [], timeScale: 1,
+    syncMusic: () => {}, pollGamepads() {}, coachTick() {}, window: { innerHeight: 800 }, renderer: anything, views: [], timeScale: 1,
     camSaved: anything, camSph: anything, tmpCam: anything, rushTick() {},
   };
   const names = ['applyChoices', 'pauseMenu', 'peek', 'frame', ...present('pauseGame', 'resumeGame')];
@@ -381,7 +381,8 @@ test('D2 pause: an online race is not paused, and its menu says so (no "Paused")
   s.t.advance(1500);
   assert.equal(s.launches.length, 1, 'the shared race is unchanged: Auto-Go still fires');
   // Escape / gamepad / voice resume through the first button's handler, not a bare hideModal
-  assert.match(mainSrc, /e\.code === 'Escape' && game && modalButtons\[0\]\?\.resume\) modalButtons\[0\]\.onClick\(\)/);
+  assert.match(mainSrc, /e\.code === 'Escape'\) \{ if \(!e\.repeat\) modalBack\(\); \}/);
+  assert.match(extractFn(mainSrc, 'modalBack'), /modalButtons\.find\(\(x\) => x\.resume\)[^]*b\?\.onClick\(\)/);
 });
 
 // ================================================================== D3 P2.10

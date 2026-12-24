@@ -2,6 +2,7 @@
 // train repairs, gadgets, daily missions and the sticker book. Pure logic on the saved data object; the UI lives in main.js.
 import { TOTAL_LEVELS, WORLDS, LEVELS_PER_WORLD, mulberry32 } from './level.js';
 import { isEmojiAvatar } from './avatar.js';
+import { travelSteps, STEPS_PER_SEC } from './travel.js';
 
 export const PAINTS = [
   { id: 'red', color: '#e8453c', price: 0 },
@@ -144,24 +145,87 @@ export const REPAIR_PRICE = 25;
 export const totalStars = (s) => Object.values(s.stars).reduce((a, b) => a + b, 0);
 export const today = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
-/** Fill in missing fields on an old save. */
+// ---- reading a saved game ----
+// A save can be old, damaged, edited by hand or come from an import code, so every field is checked here:
+// a value of the wrong type falls back to its default instead of crashing the page at boot (or later, in a
+// screen that trusts it). Unknown levels, mini-games and settings are kept, so a save touched by a newer
+// version survives.
+const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const obj = (v) => (isObj(v) ? v : {});
+const num = (v, def = 0, min = 0, max = 1e9) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : def);
+const int = (v, def = 0, min = 0, max = 1e9) => Math.floor(num(v, def, min, max));
+const strs = (v, base = []) => [...new Set([...base, ...(Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [])])];
+const oneOf = (v, list, def) => (list.includes(v) ? v : def);
+/** The entries of `v` whose key matches `re`, with `fix(value)` applied; entries where that gives null are left out. */
+function entries(v, re, fix) {
+  const out = {};
+  for (const [k, x] of Object.entries(obj(v))) { const y = re.test(k) ? fix(x) : null; if (y !== null) out[k] = y; }
+  return out;
+}
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const LEVEL_KEY = /^[1-9]\d{0,3}$/;
+const seconds = (v) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null);
+
+export const DEFAULT_SETTINGS = {
+  lang: 'en-US', engine: 'auto', gfx: 'auto', micOn: false, autoGo: true, preview: false, superSec: 0, sound: true, buzz: true, unlock: false,
+  musicVol: 0.35, sfxVol: 0.8, // sliders, 0..1
+  ride: true, // the camera rides along with the train
+  motion: false, // "Less motion" (the device's own reduced-motion setting counts too, see main.js)
+  bigText: false,
+  uiLang: 'en',
+};
+const SETTING_CHOICES = { engine: ['auto', 'browser', 'offline'], gfx: ['auto', 'high', 'medium', 'low'], superSec: [0, 3, 5], uiLang: ['en', 'zh'] };
+export function cleanSettings(raw) {
+  // The old ✖ helper ("cross") was on by default; its replacement ("preview") starts off so wrong tracks crash.
+  const { cross, ...given } = obj(raw);
+  const out = { ...DEFAULT_SETTINGS };
+  for (const [k, v] of Object.entries(given)) {
+    if (!Object.hasOwn(DEFAULT_SETTINGS, k)) { if (['string', 'number', 'boolean'].includes(typeof v)) out[k] = v; continue; }
+    const def = DEFAULT_SETTINGS[k];
+    if (SETTING_CHOICES[k]) out[k] = oneOf(v, SETTING_CHOICES[k], def);
+    else if (typeof def === 'number') out[k] = num(v, def, 0, 1);
+    else if (typeof v === typeof def) out[k] = v;
+  }
+  return out;
+}
+
+/** The saved game in `text` (what localStorage or an import holds), checked and filled in. Never throws. */
+export function readSave(text) {
+  let d = {};
+  try { d = obj(JSON.parse(text || '{}')); } catch { /* damaged: start afresh */ }
+  return upgradeSave({ stars: d.stars, name: typeof d.name === 'string' ? d.name.slice(0, 16) : '', settings: cleanSettings(d.settings) }, d);
+}
+
+/** Fill in missing fields on an old save, and replace damaged ones. */
 export function upgradeSave(s, d) {
-  s.coins = d.coins ?? 0;
-  s.owned = { paints: ['red', 'blue', 'green', 'yellow'], patterns: ['plain'], engines: ['steam'], ...(d.owned || {}) };
-  s.skin = { paint: 'red', pattern: 'plain', engine: 'steam', ...(d.skin || {}) };
-  s.addons = { turbo: 0, frame: 0, shield: 0, lamp: 0, ...(d.addons || {}) };
+  d = obj(d);
+  s.stars = entries(s.stars, LEVEL_KEY, (v) => (num(v) >= 1 ? int(v, 0, 1, 3) : null));
+  s.coins = int(d.coins);
+  const owned = obj(d.owned);
+  s.owned = { paints: strs(owned.paints, ['red', 'blue', 'green', 'yellow']), patterns: strs(owned.patterns, ['plain']), engines: strs(owned.engines, ['steam']) };
+  const skin = obj(d.skin);
+  s.skin = { paint: oneOf(skin.paint, PAINTS.map((p) => p.id), 'red'), pattern: oneOf(skin.pattern, PATTERN_SHOP.map((p) => p.id), 'plain'), engine: oneOf(skin.engine, ENGINES.map((e) => e.id), 'steam') };
+  const addons = obj(d.addons);
+  s.addons = Object.fromEntries(ADDONS.map((a) => [a.id, int(addons[a.id], 0, 0, a.levels ? a.levels.length : 9999)]));
   // one of each gadget to start with, so players find out what they do
-  s.gadgets = d.gadgets || Object.fromEntries(GADGETS.map((g) => [g.id, 1]));
-  s.missions = d.missions || { date: '', list: [], bonus: false };
-  s.stickers = d.stickers || {}; // sticker id -> date earned
-  s.tally = { crash: 0, voice: 0, gadgets: [], horns: [], ...(d.tally || {}) }; // running counts for stickers
-  s.rushBest = d.rushBest || 0;
-  s.arcade = d.arcade && typeof d.arcade === 'object' && !Array.isArray(d.arcade) ? d.arcade : {}; // mini-games: id -> { best, plays, ... } (arcade.js)
-  s.condition = d.condition ?? maxCondition(s);
-  s.daily = { last: '', streak: 0, best: 0, done: {}, ...(d.daily || {}) };
-  s.best = d.best || {}; // level number -> best time in seconds
-  // Leaderboard id: the server only accepts /^[a-z0-9]{8,32}$/, so replace a missing or bad one.
+  const gadgets = obj(d.gadgets);
+  s.gadgets = Object.fromEntries(GADGETS.map((g) => [g.id, int(gadgets[g.id], 1, 0, 9999)]));
+  s.missions = validMissions(d.missions) || { date: '', list: [], bonus: false };
+  s.stickers = entries(d.stickers, /^[a-z0-9-]{1,24}$/, (v) => (typeof v === 'string' ? v.slice(0, 10) : null)); // sticker id -> date earned
+  const tally = obj(d.tally); // running counts for stickers and the My journey page
+  s.tally = { crash: int(tally.crash), voice: int(tally.voice), gadgets: strs(tally.gadgets), horns: strs(tally.horns), arcade: strs(tally.arcade), nights: int(tally.nights),
+    wins: int(tally.wins, Object.keys(s.stars).length), worlds: entries(tally.worlds, /^[a-z]{1,16}$/, (v) => int(v)) };
+  s.rushBest = int(d.rushBest);
+  // mini-games: id -> { best, plays, ... } (arcade.js); the rest of each object belongs to its game
+  s.arcade = entries(d.arcade, /^[a-z]{1,16}$/, (v) => (isObj(v) ? { ...v, best: int(v.best), plays: int(v.plays) } : null));
+  s.condition = int(d.condition, maxCondition(s), 0, maxCondition(s));
+  const daily = obj(d.daily);
+  s.daily = { last: DATE.test(daily.last) ? daily.last : '', streak: int(daily.streak), best: int(daily.best), done: entries(daily.done, DATE, seconds) };
+  s.daily.total = Math.max(int(daily.total), Object.keys(s.daily.done).length);
+  pruneDailies(s);
+  s.best = entries(d.best, LEVEL_KEY, seconds); // level number -> best time in seconds
   s.avatar = typeof d.avatar === 'string' && avatarById(d.avatar) ? d.avatar : DEFAULT_AVATAR; // online avatar id
+  // Leaderboard id: the server only accepts /^[a-z0-9]{8,32}$/, so replace a missing or bad one.
   s.player = typeof d.player === 'string' && /^[a-z0-9]{8,32}$/.test(d.player) ? d.player : newPlayerId();
   // Adaptive skill and Today's Trip are saved too; malformed values are dropped (skillOf / todaysTrip
   // then start afresh). A trip from another day is kept here and replaced by todaysTrip when it is asked for.
@@ -170,6 +234,83 @@ export function upgradeSave(s, d) {
   const trip = validTrip(d.trip);
   if (trip) s.trip = trip;
   return s;
+}
+/** A saved mission list in the shape todaysMissions makes, or null (then today's list starts afresh). */
+function validMissions(m) {
+  if (!isObj(m) || !DATE.test(m.date) || !Array.isArray(m.list) || m.list.length !== 3) return null;
+  const list = [];
+  for (const x of m.list) {
+    const def = MISSIONS.find((k) => k.id === x?.id);
+    if (!def) return null;
+    list.push({ id: def.id, n: int(x.n, 0, 0, def.goal), done: x.done === true });
+  }
+  return { date: m.date, list, bonus: m.bonus === true, ...(m.swapped === true ? { swapped: true } : {}) };
+}
+
+// The Daily times are kept for the last DAILY_KEEP played days (they used to pile up for ever); `total` keeps the count.
+export const DAILY_KEEP = 60;
+function pruneDailies(s) {
+  const days = Object.keys(s.daily.done).sort();
+  for (const day of days.slice(0, Math.max(0, days.length - DAILY_KEEP))) delete s.daily.done[day];
+}
+/** A finished Daily: records the time if it is the best, returns the coins and the old best (undefined the first time). */
+export function dailyWin(s, date, time) {
+  const best = s.daily.done[date];
+  if (!best) s.daily.total = (s.daily.total || 0) + 1;
+  if (!best || time < best) s.daily.done[date] = time;
+  pruneDailies(s);
+  return { best, coins: best ? 5 : 30 };
+}
+/** Coins for an Adventure win: more for each new star. Playing it again without a new star pays a little, so repeating level 1 is not a coin mine. */
+export const levelCoins = (stars, before) => (stars > before ? stars * 5 + (stars - before) * 10 : 5);
+
+// ---- moving a save to another device: the whole save as one line of text ----
+const CODE_HEAD = 'RAILQUEST1.';
+const MAX_CODE = 2_000_000;
+/** FNV-1a, enough to notice a code that was cut short or mistyped. */
+function checksum(text) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0;
+  return h.toString(36);
+}
+export function exportSave(s) {
+  const bytes = new TextEncoder().encode(JSON.stringify(s));
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  const body = btoa(bin);
+  return `${CODE_HEAD}${checksum(body)}.${body}`;
+}
+/** Read an exported code. Returns { save } or { error: 'empty' | 'format' | 'damaged' }. Never throws. */
+export function importSave(text) {
+  if (typeof text !== 'string' || !text.trim()) return { error: 'empty' };
+  const code = text.length > MAX_CODE ? '' : text.replace(/\s+/g, ''); // mail programs like to break long lines
+  if (!code.startsWith(CODE_HEAD)) return { error: 'format' };
+  const dot = code.indexOf('.', CODE_HEAD.length);
+  const body = code.slice(dot + 1);
+  if (dot < 0 || checksum(body) !== code.slice(CODE_HEAD.length, dot)) return { error: 'damaged' };
+  try {
+    const json = new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(atob(body), (c) => c.charCodeAt(0)));
+    if (!isObj(JSON.parse(json))) return { error: 'damaged' };
+    return { save: readSave(json) };
+  } catch { return { error: 'damaged' }; }
+}
+
+/** Numbers for the My journey page, all from the save. */
+export function journeyStats(s) {
+  const levels = Object.keys(s.stars).length;
+  const perWorld = WORLDS.map((w, i) => {
+    let done = 0, stars = 0;
+    for (let k = 1; k <= LEVELS_PER_WORLD; k++) { const st = s.stars[i * LEVELS_PER_WORLD + k] || 0; stars += st; if (st) done++; }
+    return { ...w, i, done, stars, wins: s.tally.worlds?.[w.theme] || 0 };
+  });
+  // favourite: where the most trains were driven home; on an old save without that count, the most stars
+  const fav = perWorld.reduce((a, b) => (b.wins > a.wins || (b.wins === a.wins && b.stars > a.stars) ? b : a));
+  return {
+    levels, stars: totalStars(s), perfect: Object.values(s.stars).filter((v) => v === 3).length,
+    worlds: perWorld.filter((w) => w.done === LEVELS_PER_WORLD).length, perWorld, favourite: fav.wins || fav.stars ? fav : null,
+    trains: s.tally.wins || 0, crashes: s.tally.crash || 0, streak: s.daily.streak || 0, bestStreak: s.daily.best || 0, dailies: s.daily.total || 0,
+    fastest: Object.values(s.best).length ? Math.min(...Object.values(s.best)) : null, rush: s.rushBest || 0, stickers: STICKERS.filter((k) => s.stickers[k.id]).length,
+  };
 }
 
 // Settings → "Reset Adventure stars". It clears the Adventure stars and nothing else, and the confirmation
@@ -195,7 +336,7 @@ export const maxCondition = (s) => (s.addons?.frame ? 8 : 5);
 export const turboSpeed = (s) => ADDONS[0].speeds[s.addons.turbo || 0];
 export function skinOf(s) {
   const paint = PAINTS.find((p) => p.id === s.skin.paint) || PAINTS[0];
-  return { color: paint.color, pattern: s.skin.pattern, engine: hasEngine(s, s.skin.engine) ? s.skin.engine : 'steam' };
+  return { color: paint.color, pattern: hasPattern(s, s.skin.pattern) ? s.skin.pattern : 'plain', engine: hasEngine(s, s.skin.engine) ? s.skin.engine : 'steam' };
 }
 export const hasPattern = (s, id) => s.owned.patterns.includes(id) || !!PATTERN_SHOP.find((p) => p.id === id)?.check?.(s);
 
@@ -216,10 +357,21 @@ export function starsFor({ crashes, hints, time }, par) {
   return { stars: Math.min(byMistakes, byTime), byMistakes, byTime };
 }
 
+/**
+ * The time sent to the shared rankings. Add-ons are for single player only: the Turbo engine and Time freeze help
+ * with your own stars and best times, but the Daily and level boards compare players, so there the drive counts at
+ * the normal engine's speed and the frozen seconds count too. (Without add-ons this is simply the time.)
+ * dist: length of the drive (world units), speed: turboSpeed, frozen: seconds the clock stood still.
+ */
+export function rankedTime(time, { dist = 0, speed = 1, frozen = 0 } = {}) {
+  const saved = speed > 1 ? (travelSteps(dist, 1) - travelSteps(dist, speed)) / STEPS_PER_SEC : 0;
+  return Math.round((time + saved + Math.max(0, frozen)) * 10) / 10;
+}
+
 /** Daily check-in: returns null if already claimed today, else { day, reward } and updates the save. */
 export function checkIn(s, now = new Date()) {
   const t = today(now);
-  if (s.daily.last === t) return null;
+  if (!checkInDue(s, now)) return null;
   const y = new Date(now);
   y.setDate(y.getDate() - 1);
   const streak = s.daily.last === today(y) ? s.daily.streak + 1 : 1;
@@ -230,7 +382,15 @@ export function checkIn(s, now = new Date()) {
   s.coins += reward;
   return { day: streak, reward };
 }
-export const checkInDue = (s, now = new Date()) => s.daily.last !== today(now);
+/**
+ * Not due today, nor when the last one was "tomorrow": after a flight west (or a small clock change) the date steps
+ * back a day, and claiming again then broke the streak. Further ahead it was a wrong clock, so today counts.
+ */
+export function checkInDue(s, now = new Date()) {
+  const next = new Date(now);
+  next.setDate(next.getDate() + 1);
+  return s.daily.last !== today(now) && s.daily.last !== today(next);
+}
 
 /** The daily challenge: the same puzzle for everyone on a given day, harder towards the weekend. */
 export function dailyChallenge(now = new Date()) {
@@ -404,6 +564,10 @@ export function stickerEvent(s, ev, d = {}) {
   if (ev === 'toot' && d.engine && !s.tally.horns.includes(d.engine)) s.tally.horns.push(d.engine);
   if (ev === 'arcade' && d.id && !(s.tally.arcade ||= []).includes(d.id)) s.tally.arcade.push(d.id);
   if (ev === 'win' && d.night) s.tally.nights = (s.tally.nights || 0) + 1;
+  if (ev === 'win') {
+    s.tally.wins = (s.tally.wins || 0) + 1;
+    if (d.theme) { s.tally.worlds ||= {}; s.tally.worlds[d.theme] = (s.tally.worlds[d.theme] || 0) + 1; }
+  }
   const out = [];
   for (const k of STICKERS) {
     if (s.stickers[k.id]) continue;

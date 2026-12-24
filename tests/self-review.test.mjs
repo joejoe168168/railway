@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateLevel, randomParams, opp, relTurn, DX, DY } from '../public/js/level.js';
-import { mainSrc, extractFn, fakeDom, fakeEl, fakeTimers } from './voice-rig.mjs';
+import { mainSrc, extractFn, fakeDom, fakeEl, fakeTimers, PAGE_DEFAULTS } from './voice-rig.mjs';
 
 /** The arrow-function listener main.js registers with canvas.addEventListener(`type`, ...). */
 function canvasListener(type) {
@@ -42,7 +42,7 @@ function dragPage() {
   const view = { player: p, rect: { x: 0, y: 0, w: 100, h: 100 }, board: { pickPoint: () => target, dragHint() {} } };
   const drags = new Map();
   const scope = {
-    game, save: { settings: { autoGo: true }, addons: {} }, AUTO_MS: 1500, $: dom.$, document: dom.document, esc: (s) => s,
+    ...PAGE_DEFAULTS, game, save: { settings: { autoGo: true }, addons: {} }, AUTO_MS: 1500, $: dom.$, document: dom.document, esc: (s) => s,
     performance: { now: t.now }, setTimeout: t.setTimeout, clearTimeout: t.clearTimeout, clearInterval() {}, setInterval() {},
     renderPanel() {}, sendProgress() {}, flashButton() {}, buzz() {}, toastFor() {}, hint() {},
     sfx: { place() {}, error() {}, undo() {}, tick() {} },
@@ -102,7 +102,7 @@ function countdownPage({ superSec = 5 } = {}) {
   const intervals = new Map();
   let iseq = 0;
   const scope = {
-    game, save: { settings: { autoGo: true } }, AUTO_MS: 1500, $: dom.$, document: dom.document, esc: (s) => s,
+    ...PAGE_DEFAULTS, game, save: { settings: { autoGo: true } }, AUTO_MS: 1500, $: dom.$, document: dom.document, esc: (s) => s,
     performance: { now: t.now }, setTimeout: t.setTimeout, clearTimeout: t.clearTimeout,
     setInterval: (fn, ms) => { const id = ++iseq; const tick = () => { if (!intervals.has(id)) return; intervals.set(id, t.setTimeout(tick, ms)); fn(); }; intervals.set(id, t.setTimeout(tick, ms)); return id; },
     clearInterval: (id) => { t.clearTimeout(intervals.get(id)); intervals.delete(id); },
@@ -149,7 +149,7 @@ test('self-review: a Rush paused just after a solve stays paused; the next puzzl
   const game = { mode: 'single', rush, players: [p], startTime: t.now(), locked: false, roundOver: false, difficulty: 'easy' };
   const next = [];
   const scope = {
-    game, $: dom.$, document: dom.document, esc: (s) => s, performance: { now: t.now }, setTimeout: t.setTimeout, clearTimeout: t.clearTimeout,
+    ...PAGE_DEFAULTS, game, $: dom.$, document: dom.document, esc: (s) => s, performance: { now: t.now }, setTimeout: t.setTimeout, clearTimeout: t.clearTimeout,
     clearInterval() {}, RUSH_SECONDS: 120, RUSH_STEPS: ['easy', 'easy', 'moderate'], DIFFICULTY: { easy: { label: 'Easy' }, moderate: { label: 'Moderate' } },
     toast() {}, peek() {}, launch() {},
     rushPuzzle: (r) => { next.push(t.now()); scope.hideModal(); }, // beginMatch closes any window

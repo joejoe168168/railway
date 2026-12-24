@@ -63,11 +63,15 @@ function skipTemplate(src, i) {
  * Returns { fn: { name: f }, get(name) } where get reads a local after the functions changed it.
  */
 export function loadMain(names, scope) {
+  scope = { ...PAGE_DEFAULTS, ...scope };
   const keys = Object.keys(scope);
   const body = `${names.map((n) => extractFn(mainSrc, n)).join('\n')}
 return { fn: { ${names.join(', ')} }, get: (n) => eval(n) };`;
   return new Function(...keys, body)(...keys.map((k) => scope[k]));
 }
+
+/** main.js names every page has since the mini-games came: a test that isn't about them gets "no mini-game is running". */
+export const PAGE_DEFAULTS = { arcade: null, endArcade() {} };
 
 /** A forgiving DOM element: hidden / textContent / innerHTML / classList / dataset / style, queries return more of the same. */
 export function fakeEl() {
