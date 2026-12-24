@@ -2775,6 +2775,14 @@ startDemo();
 show('title');
 const roomParam = new URLSearchParams(location.search).get('room');
 if (roomParam) { show('online'); $('#online-code').value = roomParam.toUpperCase().slice(0, 4); }
+// a friend's Track Builder link (?track=code): straight into the puzzle, and the address bar is tidied (so a reload is a normal start)
+const bootQuery = new URLSearchParams(location.search), trackCode = bootQuery.get('track');
+if (trackCode !== null) {
+  bootQuery.delete('track');
+  history.replaceState(null, '', location.pathname + (String(bootQuery) && '?' + bootQuery) + location.hash);
+  show('arcade'); // what is behind it, should the game not load
+  startArcade('builder', { code: trackCode, skipHow: true });
+}
 // (the daily check-in is scheduled by show('title') above)
 // Stickers for things done before the sticker book existed (stars, worlds, streaks, coins…)
 setTimeout(() => { noteEvent('check'); renderWallet(); }, 1200);
