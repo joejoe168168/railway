@@ -2,7 +2,7 @@
 
 A 3D railway puzzle game for the browser (three.js). The train leaves the **START** station from the north, south, east or west side of the map. Some track pieces are missing. Choose **straight**, **turn left** or **turn right** for each one so the train reaches the **🏁 GOAL**.
 
-You can play by tapping the board or buttons, with the keyboard or a gamepad, or **by voice**: say “go straight, then turn left, then turn right… start!”
+You can play by tapping the board or buttons, with the keyboard or a gamepad, or **by voice**: say “go straight, then turn left, then turn right… start!” The game is in **English and Traditional Chinese (繁體中文)**: Settings → Language.
 
 ## Run it
 
@@ -25,11 +25,21 @@ The Node server (`npm start`) needs Node 18 or newer. The Cloudflare tools (`npm
 | **⏱️ Rush** | In Quick Play: 2 minutes to solve as many puzzles as you can. They get harder as you go (Easy → Ultimate). The clock stops while the train drives; a crash costs 5 seconds and a hint 10. Your train takes no damage. Has its own ranking. |
 | **Daily Challenge** | The same puzzle for everyone today, with its own ranking. It gets harder towards the weekend. |
 | **Same Computer** | 2–3 players race on split screen. Everyone gets the same puzzle, and the first train home wins the round. |
+| **🎮 Mini-games** | Three quick games with their own rankings, and a puzzle maker (below). |
 | **Online** | Create a room, share the 4-letter code or link, and race with up to 4 players. Other players' trains appear as see-through “ghost trains” on your board. |
+
+### 🎮 Mini-games
+
+| Game | How it goes |
+|---|---|
+| 🚦 **Signal Box** | Trains roll out of the depot by themselves. Tap the switches so that each one reaches the station of its own colour and shape. Three hearts; every stage adds stations and speed. |
+| 🐍 **Long Train** | Steer a train that never stops, pick up wagons and keep clear of your own tail, the rocks and the edge. Drive through a station to drop the wagons off for a bonus. Works by voice (*left*, *right*). |
+| 🔄 **Track Twist** | Turn the tiles until the line runs from START to GOAL. Eight stages, a short daily puzzle, and Endless after the last stage. ★★★ is always possible: the fewest turns are worked out for every puzzle. |
+| 🛠️ **Track Builder** | Draw a railway with your finger, hide some pieces and play it, or send it to a friend. The whole track is in the link (`?track=…`), so it needs no server storage. |
 
 Harder levels add bigger maps, missing pieces next to each other, dead-end sidings that catch wrong turns, and **lures**: sidings that look like the real line for a few tiles and then end at a stone on the rails.
 
-The last three worlds bring two new tricks:
+Later worlds bring two new tricks:
 
 - **🚦 Crossings:** the line runs over itself. At a crossing the train always goes straight across.
 - **⛰️ Tunnels:** stretches of track hide inside hills. A hill with two openings is the way through; a hill with only one opening is a dead end (often with a stone inside). If you crash in a tunnel, the hill turns see-through so you can see what happened.
@@ -66,17 +76,17 @@ Gadgets never cost a star, and they don't work in races.
 
 ### 🎯 Daily missions
 
-Three small goals every day on the title screen, the same for everyone, picked from 29 (e.g. *Finish 3 levels without crashing*, *Finish 2 levels with tunnels*, *Place 10 pieces by voice*, *Toot your train's horn 3 times*, *Finish a puzzle under the stars*, *Finish a puzzle at sunset*, *Finish 3 Quick Play puzzles*, *Tap a butterfly in Green Valley*, *Tap 3 animals*, *Play with 3 toys in Toy Town*, *Wake up the Moon on a night puzzle*, *Finish 2 levels without a hint*). Each gives 🪙 20 and a random gadget; all three give a 🪙 50 bonus. One mission a day can be swapped with ↻.
+Three small goals every day on the title screen, the same for everyone, picked from 31 (e.g. *Finish 3 levels without crashing*, *Finish 2 levels with tunnels*, *Place 10 pieces by voice*, *Toot your train's horn 3 times*, *Finish a puzzle under the stars*, *Finish a puzzle at sunset*, *Finish 3 Quick Play puzzles*, *Tap a butterfly in Green Valley*, *Tap 3 animals*, *Play with 3 toys in Toy Town*, *Wake up the Moon on a night puzzle*, *Finish 2 levels without a hint*). Each gives 🪙 20 and a random gadget; all three give a 🪙 50 bonus. One mission a day can be swapped with ↻.
 
 Rush has a mission too: *Solve 5 puzzles in one Rush*.
 
 ### 🏅 Sticker book
 
-82 stickers to collect, in six groups: Driving (a perfect run, under 15 seconds, Super mode…), Oops (your first crash, hitting a stone…), one for finishing each world, Collecting (stars, streaks, coins, the garage and its engines), Gadgets & voice, and Races & Rush. Each sticker gives 🪙 10. Five are secret and show as ❓ until you find them. Stickers you already earned before the book existed (finished worlds, streaks, a full Turbo) are handed out the first time you open the new version.
+94 stickers to collect, in seven groups: Driving (a perfect run, under 15 seconds, Super mode…), Oops (your first crash, hitting a stone…), one for finishing each world, Collecting (stars, streaks, coins, the garage and its engines), Gadgets & voice, Races & Rush, and Mini-games. Each sticker gives 🪙 10. Seven are secret and show as ❓ until you find them. Stickers you already earned before the book existed (finished worlds, streaks, a full Turbo) are handed out the first time you open the new version.
 
 ### 🏆 Rankings
 
-Per Adventure level (more stars, then the fastest time), for today's Daily Challenge (the fastest time, then more stars; on a tie the earlier run stays ahead), the most puzzles in a Rush (then the quickest), and for the whole game (total stars, then total time). Scores are stored by the server (`data/scores.json` with Node, a Durable Object on Cloudflare). Your progress, coins and garage stay on your device.
+Per Adventure level (more stars, then the fastest time), for each ranked mini-game (points), for today's Daily Challenge (the fastest time, then more stars; on a tie the earlier run stays ahead), the most puzzles in a Rush (then the quickest), and for the whole game (total stars, then total time). Scores are stored by the server (`data/scores.json` with Node, a Durable Object on Cloudflare). Your progress, coins and garage stay on your device.
 
 **Fair rankings:** the ⚡ Turbo engine and the 🧊 Time freeze help with your own stars and best times, but the Daily and level rankings compare players. The time sent there is the drive at the normal engine's speed, with the frozen seconds counted (`rankedTime` in `progress.js`). The win window says so when it makes a difference.
 
@@ -141,6 +151,7 @@ The game is laid out for phones held either way: in portrait the board sits abov
 ## Playing online with friends
 
 - **Same Wi-Fi:** run `npm start` on one computer. Friends open `http://<that-computer's-IP>:3000`. Voice only works for the person on `localhost`, unless you use HTTPS.
+- **Lost connection:** a phone that locks or loses its Wi-Fi keeps its place and score for 30 seconds (90 in the lobby) and comes back by itself. Quick emoji reactions (👍 😂 😮 👏 🚂 ❤️) work in the lobby, the race and the results.
 - **Over the internet:** deploy to Cloudflare (below), or use a quick tunnel such as `cloudflared tunnel --url http://localhost:3000`. Both give you HTTPS, so voice works for everyone.
 
 ## Deploy to Cloudflare (free)
@@ -187,11 +198,25 @@ public/sw.js         service worker (offline play); manifest.webmanifest + icons
 public/js/audio.js   synthesised sound effects (no audio files), the mixer and the volumes
 public/js/music.js   background music made up note by note: a mood per world and time of day
 public/js/scenery3.js  Harbour City and Spooky Hollow: scenery and everything that moves
-public/js/net.js     WebSocket client
+public/js/ground.js  the painted island: grass, sand, snow, water's edge
+public/js/arcade.js  mini-games: the list, and the host that runs one (its first comment is the contract for a new game)
+public/js/arcade/    one file per mini-game, with its rules in a *-core.js that needs no browser
+public/js/i18n.js    translations: English text is the key; dictionaries in public/js/i18n/
+public/js/net.js     WebSocket client, getting a lost connection back
+public/js/roomui.js  emoji reactions and the "Reconnecting…" pill
 public/js/progress.js  par times and stars, coins, check-in, garage items, add-ons, repairs, reading and checking the save, export / import
 public/js/focus.js   moving the focus with arrow keys or a gamepad, keeping Tab inside a window
 public/js/main.js    game modes, input, UI
 ```
+
+## Tests
+
+```bash
+npm test             # everything, one after the other
+npm run test:fast    # the same tests in parallel; JOBS=n browsers at once, ONLY=words runs matching browser tests
+```
+
+The browser tests need Chromium once: `npx playwright-core install chromium`. `tests/golden-levels.test.mjs` fails if an existing level changes: best times and rankings depend on them staying the same.
 
 ## Credits
 
