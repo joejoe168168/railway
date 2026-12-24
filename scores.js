@@ -71,6 +71,31 @@ export const MAX_BODY_BYTES = 4096;
 /** The answer to a body over MAX_BODY_BYTES, on both adapters. */
 export const TOO_LARGE = [413, { error: 'body too large' }];
 
+/** The answer to a player (address) that sends scores faster than anyone can play. */
+export const TOO_MANY = [429, { error: 'too many scores, try again in a moment' }];
+/**
+ * Limits submits per address: `burst` at once, then `perSec` (a whole class behind one address fits in easily).
+ * Every new player id stores a record for ever, so without a limit one script could grow the store without end.
+ * Returns allow(address) → boolean. Addresses whose budget is full again are forgotten.
+ */
+export function createLimiter({ burst = 120, perSec = 2, now = () => Date.now(), maxKeys = 10_000 } = {}) {
+  const seen = new Map(); // address -> { left, at }
+  return (address) => {
+    const key = String(address || ''), t = now();
+    if (!seen.has(key) && seen.size >= maxKeys) {
+      for (const [k, b] of seen) if (b.left + ((t - b.at) / 1000) * perSec >= burst) seen.delete(k);
+      if (seen.size >= maxKeys) seen.delete(seen.keys().next().value);
+    }
+    const b = seen.get(key) || { left: burst, at: t };
+    b.left = Math.min(burst, b.left + (Math.max(0, t - b.at) / 1000) * perSec);
+    b.at = t;
+    seen.set(key, b);
+    if (b.left < 1) return false;
+    b.left -= 1;
+    return true;
+  };
+}
+
 /**
  * Collects a request body's bytes, at most `limit` of them, and decodes UTF-8 once at the end (a character
  * split across chunks stays whole). add(chunk) → false once the body is over the limit (stop reading; the
@@ -141,7 +166,7 @@ export function createScores(store, { now = () => Date.now() } = {}) {
     if (bad) return { error: bad };
     const { board, player } = body;
     if (board[0] === 'D' && !dailyOpen(board, now())) return { error: 'daily closed' };
-    const name = (body.name ?? '').replace(/[<>]/g, '').trim().slice(0, 16) || 'Engineer';
+    const name = (body.name ?? '').replace(/[<>]/g, '').trim().slice(0, 16).replace(/[\ud800-\udbff]$/, '') || 'Engineer'; // never half an emoji
     const time = Math.round(body.time * 10) / 10;
     const { stars, solved, score } = body;
     const rush = board === 'rush', arcade = isArcade(board);
@@ -202,6 +227,7 @@ export function createScores(store, { now = () => Date.now() } = {}) {
 
   /** Handle GET /api/top?board=..&player=.. and POST /api/score. Returns [status, json]; errors are 4xx. */
   async function handle(method, path, params, body) {
+    if (method === 'HEAD') method = 'GET'; // the same headers; the adapter leaves out the body
     if (path === '/api/top') {
       if (method !== 'GET') return [405, { error: 'method not allowed' }];
       // the whole-game board only when `board` is absent; an explicit empty (or any invalid) board is a 400

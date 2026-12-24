@@ -28,7 +28,13 @@ test('peer close: reciprocated once with the peer\'s code and reason, and the pl
     assert.equal(b.s.closed.length, 1, 'answered once, even if close/error fire again');
     a.s.emit('close', { code: 1001, reason: '' });
     assert.deepEqual(a.s.closed, [{ code: 1001, reason: '' }], 'going away is echoed');
-    assert.equal(rig.live().length, 0, 'no socket left: the heartbeat stops');
+    // 1001 is a page that may come back (reconnect.test.mjs): its seat, and so the clock, stays for a while
+    assert.equal(rig.live().length, 1, 'a room still waits for its player: the heartbeat goes on');
+    const c = rig.connect();
+    c.s.emit('close', { code: 1000, reason: '' });
+    assert.equal(rig.live().length, 1);
+    for (const r of [...rig.lobby.rooms._rooms.values()]) for (const p of [...r.players]) { p.closed = false; rig.lobby.rooms.message(p, '{"t":"leave"}'); }
+    assert.equal(rig.live().length, 0, 'no socket and no room left: the heartbeat stops');
   } finally {
     rig.restore();
   }

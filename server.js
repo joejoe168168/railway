@@ -1,12 +1,15 @@
 // Rail Quest server: serves the game and runs online multiplayer rooms over WebSocket.
 //   npm install && npm start   ->   http://localhost:3000
 import http from 'node:http';
-import { readFile, realpath } from 'node:fs/promises';
+import { createHash, randomBytes } from 'node:crypto';
+import { readFile, realpath, stat } from 'node:fs/promises';
+import { promisify } from 'node:util';
+import zlib from 'node:zlib';
 import { extname, join, dirname, resolve, relative, isAbsolute, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { createRooms, MAX_FRAME_BYTES } from './rooms.js';
-import { createScores, bodyReader, TOO_LARGE } from './scores.js';
+import { createScores, bodyReader, createLimiter, TOO_LARGE, TOO_MANY } from './scores.js';
 import { createFileStore, loadStore, serial } from './filestore.js';
 import { MODEL_CACHE, modelParts } from './models.js';
 import { serveModel } from './models-node.js';
@@ -21,11 +24,19 @@ const MIME = {
   '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json', '.wasm': 'application/wasm',
 };
 
+/** On every answer (public/_headers says the same for Cloudflare's static files). */
+const SECURITY = {
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'camera=(), geolocation=(), microphone=(self)',
+};
+
 // ---------------- leaderboards (logic in scores.js), saved to data/scores.json ----------------
 // filestore.js: each submit's writes are saved atomically (temp file + fsync + rename) before it is answered;
 // a corrupt file at startup is kept as scores.json.corrupt-<ms> and logged, never silently dropped.
 const SCORES_FILE = process.env.SCORES_FILE || join(ROOT, 'data', 'scores.json');
 const scores = createScores(createFileStore(SCORES_FILE, await loadStore(SCORES_FILE)));
+const submits = createLimiter();
 // One submit at a time: a submit reads boards, then saves; another submit's read in between would miss it.
 const oneAtATime = serial();
 /**
@@ -48,6 +59,11 @@ async function api(req, res, url) {
   let status = 500, json = { error: 'server error' }, close = false;
   try {
     let body = null, over = false;
+    if (req.method === 'POST' && !submits(req.socket.remoteAddress)) {
+      req.resume();
+      res.writeHead(TOO_MANY[0], { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Retry-After': '5', Connection: 'close', ...SECURITY }).end(JSON.stringify(TOO_MANY[1]));
+      return;
+    }
     if (req.method === 'POST') {
       const read = await readBody(req);
       over = read.over;
@@ -60,7 +76,7 @@ async function api(req, res, url) {
     // keep the JSON 500; a failed save lands here (the score was not stored and is not acknowledged)
     console.error(`[api] ${req.method} ${url.pathname} failed:`, e?.message || e);
   }
-  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...(close ? { Connection: 'close' } : {}) });
+  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...SECURITY, ...(close ? { Connection: 'close' } : {}) });
   res.end(JSON.stringify(json));
 }
 
@@ -82,6 +98,89 @@ async function readPublic(file) {
   if (!inside(PUBLIC_REAL, real)) throw OUTSIDE;
   return readFile(real);
 }
+
+// ---------------- text files: compressed once, kept in memory, revalidated by ETag ----------------
+// The page still asks for every file each time (Cache-Control: no-cache, so an update shows at once), but an
+// unchanged file is answered 304, and a changed one goes out compressed (three.js: 2 MB -> about 0.4 MB).
+const TEXT = new Set(['.html', '.js', '.css', '.json', '.svg', '.webmanifest']);
+const MAX_TEXT = 8 << 20; // larger files are streamed out as they are
+const MAX_KEPT = 48 << 20; // all file bodies kept in memory together (public's text files need about 12 MB)
+const MIN_PACK = 1024; // smaller bodies gain nothing
+const kept = new Map(); // real path -> { stamp, body, tag, packed: { br?, gzip? } (promises), size }; oldest use first
+let keptBytes = 0;
+const PACKERS = {
+  br: (body) => promisify(zlib.brotliCompress)(body, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 6, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: body.length } }),
+  gzip: (body) => promisify(zlib.gzip)(body),
+};
+function forget(real) {
+  const f = kept.get(real);
+  if (f && kept.delete(real)) keptBytes -= f.size;
+}
+/** The file at `real` (inside public, checked by the caller) from memory, or read again when it changed on disk. */
+async function textFile(real, info) {
+  const stamp = `${info.mtimeMs}-${info.ctimeMs}-${info.size}`;
+  const old = kept.get(real);
+  if (old?.stamp === stamp) { kept.delete(real); kept.set(real, old); return old; }
+  const body = await readFile(real);
+  const f = { stamp, body, tag: createHash('sha1').update(body).digest('base64url'), packed: {}, size: body.length };
+  forget(real);
+  kept.set(real, f);
+  keptBytes += f.size;
+  for (const k of kept.keys()) { if (keptBytes <= MAX_KEPT || k === real) break; forget(k); }
+  return f;
+}
+/** `f` compressed as `how` (once; requests that arrive meanwhile share the work). */
+function packed(real, f, how) {
+  return f.packed[how] ||= PACKERS[how](f.body).then((buf) => {
+    if (kept.get(real) === f) { f.size += buf.length; keptBytes += buf.length; }
+    return buf;
+  });
+}
+/** The best encoding the client takes ('br', 'gzip' or null), by its Accept-Encoding (q=0 refuses one). */
+function encodingFor(header) {
+  const q = new Map();
+  for (const part of String(header || '').toLowerCase().split(',')) {
+    const [name, ...params] = part.split(';').map((s) => s.trim());
+    const w = params.find((s) => s.startsWith('q='));
+    if (name) q.set(name, w ? Number(w.slice(2)) || 0 : 1);
+  }
+  const ok = (name) => (q.get(name) ?? q.get('*') ?? 0) > 0;
+  return ok('br') ? 'br' : ok('gzip') ? 'gzip' : null;
+}
+/** Does If-None-Match name this content? The tag differs by encoding; any of them means the page has these bytes. */
+const sameTag = (header, tag) => String(header || '').split(',').some((s) => {
+  const v = s.trim().replace(/^W\//, '');
+  return v === '*' || v === `"${tag}"` || v === `"${tag}-br"` || v === `"${tag}-gzip"`;
+});
+
+/** A static file under public. Missing: throws ENOENT and friends (404). */
+async function serveFile(req, res, file, cache) {
+  const real = await realpath(file);
+  if (!inside(PUBLIC_REAL, real)) throw OUTSIDE;
+  const ext = extname(file);
+  const head = { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': cache, ...SECURITY };
+  const info = await stat(real);
+  if (!info.isFile()) throw Object.assign(new Error('not a file'), { code: 'EISDIR' });
+  if (!TEXT.has(ext) || info.size > MAX_TEXT) {
+    // pictures, wasm, model parts: compressed already. The tag comes from the file's date and size, not its bytes.
+    const tag = `${info.size.toString(36)}-${Math.floor(info.mtimeMs).toString(36)}`;
+    head.ETag = `"${tag}"`;
+    if (sameTag(req.headers['if-none-match'], tag)) { res.writeHead(304, head).end(); return; }
+    if (req.method === 'HEAD') { res.writeHead(200, { ...head, 'Content-Length': info.size }).end(); return; }
+    const data = await readFile(real);
+    res.writeHead(200, { ...head, 'Content-Length': data.length }).end(data);
+    return;
+  }
+  const f = await textFile(real, info);
+  const how = f.body.length >= MIN_PACK ? encodingFor(req.headers['accept-encoding']) : null;
+  head.Vary = 'Accept-Encoding';
+  head.ETag = `"${f.tag}${how ? '-' + how : ''}"`;
+  if (sameTag(req.headers['if-none-match'], f.tag)) { res.writeHead(304, head).end(); return; }
+  const data = how ? await packed(real, f, how) : f.body;
+  res.writeHead(200, { ...head, 'Content-Length': data.length, ...(how ? { 'Content-Encoding': how } : {}) });
+  res.end(req.method === 'HEAD' ? undefined : data);
+}
+const MISSING = new Set(['ENOENT', 'ENOTDIR', 'EISDIR', 'ENAMETOOLONG', 'ERR_INVALID_ARG_VALUE', 'ERR_INVALID_URL']);
 /** Throws OUTSIDE when `file` exists and its real path is outside public; a missing file is left to the caller. */
 async function checkPublic(file) {
   const real = await realpath(file).catch((e) => { if (e.code === 'ENOENT') return null; throw e; });
@@ -92,10 +191,15 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://x');
     if (url.pathname.startsWith('/api/')) return await api(req, res, url);
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      req.resume();
+      res.writeHead(405, { Allow: 'GET, HEAD', 'Content-Type': 'text/plain', ...SECURITY }).end('Method not allowed');
+      return;
+    }
     let path = decodeURIComponent(url.pathname);
     if (path.endsWith('/')) path += 'index.html';
     const file = join(PUBLIC, path);
-    if (!inside(PUBLIC, file)) { res.writeHead(403).end(); return; }
+    if (!inside(PUBLIC, file)) { res.writeHead(403, SECURITY).end(); return; }
     // Voice models are stored as <25 MB parts (Cloudflare's file limit) and joined here, streamed, only when
     // every part in the models.js manifest is present at its exact size (else 503 no-store; models-node.js).
     // Long immutable cache matches worker.js. Clients put ?v= on the URL to bust it.
@@ -106,7 +210,7 @@ const server = http.createServer(async (req, res) => {
       // manifest archive: every part's real path must stay inside public (symlink containment) before streaming
       const name = path.slice('/models/'.length);
       await Promise.all(sizes.map((_, i) => checkPublic(join(PUBLIC, 'models', `${name}.part${i}`))));
-      if (await serveModel(res, join(PUBLIC, 'models'), name)) return;
+      if (await serveModel(res, join(PUBLIC, 'models'), name, undefined, undefined, req.method === 'HEAD')) return;
     }
     if (file.endsWith('.tar.gz')) {
       // an archive outside the manifest: its parts (each contained in public) are joined as before
@@ -121,17 +225,20 @@ const server = http.createServer(async (req, res) => {
         return;
       }
     }
-    const data = await readPublic(file);
-    res.writeHead(200, { 'Content-Type': MIME[extname(file)] || 'application/octet-stream', 'Cache-Control': cache });
-    res.end(data);
+    await serveFile(req, res, file, cache);
   } catch (e) {
-    if (e === OUTSIDE) { res.writeHead(403).end(); return; }
-    res.writeHead(404, { 'Content-Type': 'text/plain' }).end('Not found');
+    if (res.headersSent) { res.destroy(); return; }
+    if (e === OUTSIDE) { res.writeHead(403, SECURITY).end(); return; }
+    // only a file that is not there is a 404: a server in trouble (too many open files ...) must not say so,
+    // or a page would take a missing module for the truth
+    const missing = MISSING.has(e?.code) || e instanceof URIError;
+    if (!missing) console.error(`[static] ${req.method} ${req.url} failed:`, e?.message || e);
+    res.writeHead(missing ? 404 : 500, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store', ...SECURITY }).end(missing ? 'Not found' : 'Server error');
   }
 });
 
 // ---------------- rooms (logic in rooms.js) ----------------
-const rooms = createRooms();
+const rooms = createRooms({ token: () => randomBytes(16).toString('hex') });
 // maxPayload: ws itself closes the socket with 1009 on frames over MAX_FRAME_BYTES, text or binary, before
 // it looks at the opcode. rooms.frame() applies the same precedence for the Worker (size → 1009, then
 // binary → 1003). Every other frame goes to rooms.frame(), which charges it to the sender's budget, closes
@@ -145,18 +252,41 @@ wss.on('connection', (ws) => {
     // A bad frame must never throw out of the socket callback (that would crash the server).
     try { rooms.frame(client, isBinary ? raw : String(raw)); } catch { /* ignore */ }
   });
-  ws.on('error', () => rooms.close(client));
-  ws.on('close', () => rooms.close(client));
+  // a broken connection keeps the player's seat for a while (1006); one that ws closed for breaking the protocol
+  // (WS_ERR_*: a frame too big, bad UTF-8 ...) does not
+  ws.on('error', (e) => rooms.close(client, String(e?.code).startsWith('WS_ERR') ? undefined : 1006));
+  ws.on('close', (code) => rooms.close(client, code));
 });
 
-// drop dead connections
-setInterval(() => {
+// Drop dead connections (a phone that went to sleep or lost its network without a word) after 15 to 30 s; the
+// player's seat then waits for them (rooms.js).
+const beat = setInterval(() => {
   for (const ws of wss.clients) {
     if (!ws.isAlive) { ws.terminate(); continue; }
     ws.isAlive = false;
     ws.ping();
   }
-}, 30000);
+}, 15000);
+
+// ---------------- start and stop ----------------
+wss.on('error', () => {}); // ws passes the HTTP server's errors on; they are handled here:
+server.on('error', (e) => {
+  console.error(e.code === 'EADDRINUSE' ? `Port ${PORT} is already in use. Stop the other program, or pick another port: PORT=3001 npm start` : e);
+  process.exit(1);
+});
+/** Ctrl+C or a hosting restart: finish the scores being saved, tell the players, then go. */
+let stopping = false;
+function stop() {
+  if (stopping) process.exit(0); // asked twice: now
+  stopping = true;
+  clearInterval(beat);
+  setTimeout(() => process.exit(0), 5000).unref();
+  server.close(() => process.exit(0));
+  for (const ws of wss.clients) ws.close(1012, 'server restarting');
+  oneAtATime(() => {}).then(() => setTimeout(() => { for (const ws of wss.clients) ws.terminate(); server.closeAllConnections?.(); }, 300));
+}
+process.on('SIGTERM', stop);
+process.on('SIGINT', stop);
 
 server.listen(PORT, () => {
   console.log(`🚂 Rail Quest running at http://localhost:${PORT}`);
