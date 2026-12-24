@@ -159,6 +159,7 @@ export class Board {
     const sx = W * CELL, sz = H * CELL;
     // the island itself is made last (buildIsland, below), when everything that stands on it is known
     const tint = Array.from({ length: W * H }, () => rnd());
+    for (let i = 0; i < 70; i++) rnd(); // (the boulders under the island used these: every level's hills and animals stay as they were)
     const glows = []; // night only: pools of lamplight painted on it
     const night = T.tod === 'night';
     const shade = []; // soft contact shade painted on the ground: { x, z, r, a }
