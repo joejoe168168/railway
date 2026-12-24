@@ -3,6 +3,7 @@
 // rig for the offline engine, fake timers, and a loader that runs single functions from main.js (the page
 // module itself needs a DOM and WebGL) against stubs, so the tests exercise the real page code.
 import { readFileSync } from 'node:fs';
+import { t, key as i18nKey } from '../public/js/i18n.js';
 
 export const mainSrc = readFileSync(new URL('../public/js/main.js', import.meta.url), 'utf8');
 
@@ -71,7 +72,7 @@ return { fn: { ${names.join(', ')} }, get: (n) => eval(n) };`;
 }
 
 /** main.js names every page has since the mini-games came: a test that isn't about them gets "no mini-game is running". */
-export const PAGE_DEFAULTS = { arcade: null, endArcade() {} };
+export const PAGE_DEFAULTS = { arcade: null, endArcade() {}, t, sec: (n) => t('{n}s', { n }), key: i18nKey };
 
 /** A forgiving DOM element: hidden / textContent / innerHTML / classList / dataset / style, queries return more of the same. */
 export function fakeEl() {

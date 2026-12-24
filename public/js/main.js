@@ -32,7 +32,10 @@ let savedText = null; // what storage holds, as far as this tab knows
 const save = (() => {
   try { savedText = localStorage.getItem(STORE_KEY); } catch { /* private mode */ }
   const s = readSave(savedText);
-  if (savedText === null) s.settings.uiLang = browserLang(navigator.language); // the very first visit; after that the choice is the player's
+  if (savedText === null) { // the very first visit; after that the choice is the player's
+    s.settings.uiLang = browserLang(navigator.language);
+    if (s.settings.uiLang === 'zh') s.settings.lang = /tw$/i.test(navigator.language) ? 'zh-TW' : 'zh-HK'; // voice commands too
+  }
   return s;
 })();
 let adopting = false, saveWarned = false;
