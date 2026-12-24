@@ -60,13 +60,15 @@ test('online race on phones: the shared race clock shows in the compact HUD besi
     try {
       for (let i = 0; i < 4; i++) tabs.push(await open(viewport, true));
       const [host, ...guests] = tabs;
-      await host.page.evaluate(() => window.__rq.show('online'));
+      // the daily check-in may already be open on a slow machine: close it like a player would (off the title it never opens)
+      const online = () => { window.__rq.hideModal(); window.__rq.show('online'); };
+      await host.page.evaluate(online);
       await host.page.fill('#online-name', 'Hana');
       await host.page.click('#online-create');
       await host.page.waitForFunction(() => /^[A-Z]{4}$/.test(document.querySelector('#lobby-code').textContent), null, { timeout: 20000 });
       const code = await host.page.textContent('#lobby-code');
       for (const [i, g] of guests.entries()) {
-        await g.page.evaluate(() => window.__rq.show('online'));
+        await g.page.evaluate(online);
         await g.page.fill('#online-name', `Guest ${i + 1}`);
         await g.page.fill('#online-code', code);
         await g.page.click('#online-join');
@@ -576,12 +578,24 @@ test('phone performance: draw calls on Medium stay well inside the budget (the t
 
 test('split screen, Super mode: the look-countdown is in each panel, not over the boards', { timeout: 180000 }, async () => {
   const { ctx, page, errors } = await open({ width: 320, height: 568 }, true);
-  await page.evaluate(() => { window.__rq.timeScale = 4; window.__rq.save.settings.superSec = 5; window.__rq.save.settings.coach = false; window.__rq.startLocal(2); });
-  await page.waitForFunction(() => document.querySelectorAll('.panel-head .status.peeking').length === 2, null, { timeout: 90000 });
-  const r = await page.evaluate(() => ({
-    status: [...document.querySelectorAll('.panel-head .status.peeking')].map((e) => /👀 \d/.test(e.textContent)),
-    pills: [...document.querySelectorAll('.dimmer .peek')].map((e) => getComputedStyle(e).display),
-    title: getComputedStyle(document.querySelector('.tb-title')).display,
+  // looked at the moment both panels count (a mutation observer): a frame can take seconds here, longer than the count
+  const r = await page.evaluate(() => new Promise((ok, bad) => {
+    const rq = window.__rq;
+    rq.timeScale = 4; rq.save.settings.superSec = 5; rq.save.settings.coach = false;
+    const look = () => {
+      const on = [...document.querySelectorAll('.panel-head .status.peeking')];
+      if (on.length !== 2) return;
+      eye.disconnect();
+      ok({
+        status: on.map((e) => /👀 \d/.test(e.textContent)),
+        pills: [...document.querySelectorAll('.dimmer .peek')].map((e) => getComputedStyle(e).display),
+        title: getComputedStyle(document.querySelector('.tb-title')).display,
+      });
+    };
+    const eye = new MutationObserver(look);
+    eye.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+    setTimeout(() => bad(new Error('the panels never counted together')), 90000);
+    rq.startLocal(2);
   }));
   assert.deepEqual(r, { status: [true, true], pills: ['none', 'none'], title: 'none' });
   assert.deepEqual(errors, []);

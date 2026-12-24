@@ -1082,7 +1082,7 @@ function reveal(p) {
   p.dimEl.querySelector('.peek').textContent = '';
   p.dimEl.classList.remove('on');
 }
-const peekAll = () => game?.players.forEach(peek);
+const peekAll = () => game?.players.forEach((p) => peek(p)); // (not forEach(peek): its second argument, the index, would be taken for the seconds)
 
 function arrived(p) {
   const time = (performance.now() - game.startTime) / 1000;

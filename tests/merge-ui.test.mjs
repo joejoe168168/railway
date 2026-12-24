@@ -71,3 +71,20 @@ test('Track Twist: a daily puzzle finished after midnight counts for the day it 
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('Super mode: every player gets the whole look at the map that Settings promises', { timeout: 120000 }, async () => {
+  const { page, errors, ctx } = await rig.page({ width: 480, height: 360, query: '?q=low' });
+  for (const [sec, n] of [[5, 1], [3, 2]]) {
+    const look = await page.evaluate(([s, players]) => new Promise((ok) => {
+      const rq = window.__rq;
+      rq.save.settings.superSec = s; rq.save.settings.coach = false;
+      if (players === 1) rq.startSingle({ campaign: 12 }); else rq.startLocal(players);
+      const id = setInterval(() => { const l = rq.game.players.map((p) => p.peekLeft); if (l.every((v) => v !== undefined)) { clearInterval(id); ok(l); } }, 1);
+    }), [sec, n]);
+    assert.equal(look.length, n);
+    assert.ok(look.every((v) => v === look[0] && v >= sec - 1), `${sec} s for ${n}: ${look}`);
+    await page.evaluate(() => window.__rq.goMenu());
+  }
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
