@@ -83,6 +83,8 @@ export const sfx = {
   // a jack-in-the-box: a few music-box notes, then POP! and a boing
   // the Toy Town xylophone: C D E F G A, a bright wooden plink with a little overtone
   note: (i) => { const f = [523.25, 587.33, 659.25, 698.46, 783.99, 880][i] || 523.25; tone(f, 0.5, { type: 'sine', vol: 0.2, attack: 0.002 }); tone(f * 4, 0.12, { type: 'sine', vol: 0.05, attack: 0.002 }); tone(f * 2, 0.25, { type: 'triangle', vol: 0.04, attack: 0.002 }); },
+  // Track Twist: one step of a rising pentatonic run per tile that joins the line (0 = C4)
+  rise: (i) => { const f = 261.63 * 2 ** (([0, 2, 4, 7, 9][i % 5] + 12 * Math.floor(i / 5)) / 12); tone(f, 0.32, { type: 'triangle', vol: 0.17, attack: 0.004 }); tone(f * 2, 0.2, { type: 'sine', vol: 0.06 }); },
   // a firework: a soft thump, then a crackle
   firework: () => { noise(0.35, { vol: 0.35, freq: 220, q: 0.6, type: 'lowpass' }); for (let i = 0; i < 6; i++) noise(0.05, { vol: 0.12, freq: 4000, q: 1, at: 0.15 + i * 0.07 + Math.random() * 0.04 }); },
   // the gingerbread man: a quick giggly run up the scale ("can't catch me!")
