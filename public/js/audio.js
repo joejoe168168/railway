@@ -125,6 +125,8 @@ export const sfx = {
   crash: () => { noise(0.7, { vol: 0.5, freq: 400, q: 0.4, type: 'lowpass' }); tone(90, 0.4, { type: 'sawtooth', vol: 0.2, slide: -50 }); tone(1200, 0.08, { type: 'square', vol: 0.06, at: 0.05 }); },
   ding: () => { tone(1320, 0.15, { type: 'sine', vol: 0.12 }); tone(1760, 0.2, { type: 'sine', vol: 0.08, at: 0.06 }); },
   roundWin: () => [392, 523, 659, 784].forEach((f, i) => tone(f, 0.2, { type: 'square', vol: 0.08, at: i * 0.09 })),
+  // Long Train: a little two-note toot, a step higher for every pick-up in a row
+  tootUp: (i) => { const f = 392 * 2 ** ([0, 2, 4, 5, 7, 9, 11, 12, 14, 16][Math.min(9, i)] / 12); for (const at of [0, 0.09]) { tone(f, at ? 0.16 : 0.07, { type: 'square', vol: 0.06, at }); tone(f * 1.5, at ? 0.16 : 0.07, { type: 'triangle', vol: 0.1, at }); } },
   tick: () => tone(1000, 0.04, { type: 'square', vol: 0.06 }),
   // a tram's bell: ding ding!
   bell: () => { for (const at of [0, 0.22]) { tone(1568, 0.35, { type: 'triangle', vol: 0.2, at }); tone(2350, 0.25, { type: 'sine', vol: 0.06, at }); } },
