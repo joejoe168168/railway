@@ -1,12 +1,12 @@
 // Scenery for the Coral Reef and Star Station worlds, plus their background extras
 // (fish, bubbles, sunbeams and caustics under the sea; planets, a moon and shooting stars in space).
 import * as THREE from 'three';
-import { bean, fxTime } from './fx.js';
+import { bean, fxTime, shared } from './fx.js';
 
 const cache = new Map();
 const mat = (color, o = {}) => {
   const k = color + JSON.stringify(o);
-  if (!cache.has(k)) cache.set(k, new THREE.MeshStandardMaterial({ color, roughness: 0.8, flatShading: true, ...o }));
+  if (!cache.has(k)) cache.set(k, shared(new THREE.MeshStandardMaterial({ color, roughness: 0.8, flatShading: true, ...o })));
   return cache.get(k);
 };
 function mesh(geo, m, x = 0, y = 0, z = 0) {
@@ -761,7 +761,7 @@ function mistTexture() {
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, 128, 64);
   }
-  mistTex = new THREE.CanvasTexture(c);
+  mistTex = shared(new THREE.CanvasTexture(c));
   return mistTex;
 }
 
@@ -775,7 +775,7 @@ function leafTexture() {
   ctx.beginPath(); ctx.ellipse(16, 16, 12, 7, -0.7, 0, 7); ctx.fill();
   ctx.strokeStyle = 'rgba(150,60,20,0.6)'; ctx.lineWidth = 1.5;
   ctx.beginPath(); ctx.moveTo(8, 24); ctx.lineTo(24, 8); ctx.stroke();
-  leafTex = new THREE.CanvasTexture(c);
+  leafTex = shared(new THREE.CanvasTexture(c));
   leafTex.colorSpace = THREE.SRGBColorSpace;
   return leafTex;
 }
@@ -788,7 +788,7 @@ function dotTexture() {
   const g = ctx.createRadialGradient(16, 16, 0, 16, 16, 15);
   g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.55, 'rgba(255,255,255,0.9)'); g.addColorStop(1, 'rgba(255,255,255,0)');
   ctx.fillStyle = g; ctx.fillRect(0, 0, 32, 32);
-  dotTex = new THREE.CanvasTexture(c);
+  dotTex = shared(new THREE.CanvasTexture(c));
   return dotTex;
 }
 
@@ -802,7 +802,7 @@ function petalTexture() {
   ctx.beginPath(); ctx.ellipse(16, 16, 13, 8, 0.6, 0, 7); ctx.fill();
   ctx.fillStyle = 'rgba(255,120,170,0.55)';
   ctx.beginPath(); ctx.ellipse(13, 18, 5, 3, 0.6, 0, 7); ctx.fill();
-  petalTex = new THREE.CanvasTexture(c);
+  petalTex = shared(new THREE.CanvasTexture(c));
   petalTex.colorSpace = THREE.SRGBColorSpace;
   return petalTex;
 }
@@ -818,7 +818,7 @@ function bubbleTexture() {
   ctx.beginPath(); ctx.arc(16, 16, 12, 0, 7); ctx.stroke();
   ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.fill();
   ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(11, 11, 3, 0, 7); ctx.fill();
-  bubbleTex = new THREE.CanvasTexture(c);
+  bubbleTex = shared(new THREE.CanvasTexture(c));
   return bubbleTex;
 }
 

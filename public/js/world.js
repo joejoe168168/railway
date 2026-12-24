@@ -1,12 +1,12 @@
 // A Board is one complete 3D diorama for a level: terrain, track, scenery,
 // stations, missing-piece markers, the train and its effects.
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { DX, DY, opp, turn, simulate, scatterScenery } from './level.js';
 import { ROUTE_START, TRAVEL_STEP, STEPS_PER_SEC, TRAIN_VMAX, stepTrain, travelSteps, winRouteLength } from './travel.js';
 import { CELL, M, mat, tileSampler, trackGeoms, trackPiece, bufferStop, makeScenery, station, makeTrain, textSprite, tunnelHill, tunnelPortal } from './models.js';
-import { fxTime, skyDome, waterMaterial, addOutlines, bean, starTexture, miniIsland, puffyCloud, mergeParts, HIDDEN_LAYER } from './fx.js';
+import { fxTime, fxLight, skyDome, waterMaterial, addOutlines, bean, starTexture, miniIsland, puffyCloud, fadingSprites, mergeParts, disposeTree, shared, HIDDEN_LAYER } from './fx.js';
+import { buildIsland, dustOf } from './ground.js';
 import { quality } from './quality.js';
 import { worldExtras, extraAnimator, drift } from './scenery2.js';
 import { critters } from './critters.js';
@@ -22,10 +22,11 @@ function clearFinish(run) {
   (run.opts.clearTimer || ((t) => clearTimeout(t)))(run.finishTimer);
   run.finishTimer = null;
 }
+const MAX_PUFFS = 96;
 const POND_STYLE = { snow: 'ice', volcano: 'lava', candy: 'candy' };
 
 export const THEMES = {
-  meadow: { critters: ['butterflies', 'birds', 'balloons', 'ducks'], sky: ['#6ec3f4', '#dff4ff'], ground: ['#86d462', '#78c856'], rim: ['#69b84b', '#62b046'], dirt: '#9a6a43', rock: '#7c6a5d', fog: '#d4efff', sun: '#fff1d6', sunI: 2.6, hemi: ['#d6f0ff', '#5d7d3c'], hemiI: 1.1, cloud: '#ffffff' },
+  meadow: { critters: ['butterflies', 'birds', 'balloons', 'ducks'], sky: ['#6ec3f4', '#dff4ff'], ground: ['#a0d56c', '#91c95f'], rim: ['#82bf56', '#78b54e'], dirt: '#9a6a43', rock: '#7c6a5d', fog: '#d4efff', sun: '#fff1d6', sunI: 2.6, hemi: ['#d6f0ff', '#5d7d3c'], hemiI: 1.1, cloud: '#ffffff' },
   autumn: { critters: ['birds', 'balloons', 'ducks'], drift: 'leaves', sky: ['#f5a26f', '#ffe9cf'], ground: ['#b8c46a', '#adba60'], rim: ['#9caa50', '#94a24a'], dirt: '#8e5a3a', rock: '#6f5a4e', fog: '#ffe3c4', sun: '#ffd9a8', sunI: 2.5, hemi: ['#ffe0c2', '#7a5a2c'], hemiI: 1.05, cloud: '#fff5ea' },
   snow:   { drift: 'snow', critters: ['penguins'], sky: ['#8cb8e6', '#eef5ff'], ground: ['#f5f8fc', '#e9f0f8'], rim: ['#dce7f3', '#d3e0ee'], dirt: '#7d6e68', rock: '#5f6670', fog: '#e8f1fb', sun: '#f4f8ff', sunI: 2.2, hemi: ['#e6f0ff', '#8090a8'], hemiI: 1.15, cloud: '#ffffff' },
   desert: { drift: 'dust', critters: ['tumbleweeds', 'birds', 'balloons'], sky: ['#ff9f6b', '#ffe6b5'], ground: ['#f0cd8c', '#e7c27d'], rim: ['#dcae67', '#d4a55f'], dirt: '#b3703d', rock: '#93583a', fog: '#ffe0b5', sun: '#ffe2b0', sunI: 2.8, hemi: ['#ffe8c8', '#9a6a3a'], hemiI: 1.0, cloud: '#fff8ee' },
@@ -34,7 +35,7 @@ export const THEMES = {
   city:   { critters: ['birds', 'helicopter'], birdColor: '#6b6f7a', sky: ['#5fa8f0', '#e3f1ff'], ground: ['#b4dc8c', '#a9d282'], rim: ['#b9b4ae', '#afaaa4'], dirt: '#7d7068', rock: '#6c6a70', fog: '#dcecfb', sun: '#fff3dc', sunI: 2.6, hemi: ['#e2f0ff', '#5f7050'], hemiI: 1.1, cloud: '#ffffff', hill: ['#6fae55', '#8a8378'] },
   mountain: { critters: ['birds', 'goat'], drift: 'mist', sky: ['#7aa9d8', '#eef5fb'], ground: ['#9acb72', '#90c169'], rim: ['#7fae5c', '#77a655'], dirt: '#6e5b4c', rock: '#6a6f74', fog: '#e4edf5', sun: '#fff6e6', sunI: 2.4, hemi: ['#e6f0fb', '#56704a'], hemiI: 1.15, cloud: '#ffffff', hill: ['#7f8a78', '#6a9a50'], snowcap: true },
   reef:   { critters: ['turtle'], sky: ['#0f6fae', '#8ee6ee'], skyLow: '#0a3f73', ground: ['#f2dfb0', '#ecd6a2'], rim: ['#e3cb93', '#dbc28a'], dirt: '#a8865a', rock: '#5d7380', fog: '#6cc8dc', sun: '#d8fbff', sunI: 2.1, hemi: ['#c4f6ff', '#2a6a7a'], hemiI: 1.3, cloud: '#ffffff', hill: ['#6f8fa0', '#f0dca8'], water: 'goo', noClouds: true, noIslands: true, extras: 'reef' },
-  space:  { critters: ['ufo'], sky: ['#2a1f66', '#5b4aa8'], skyLow: '#0d0b2e', ground: ['#d6d0e6', '#ccc5de'], rim: ['#ada3c8', '#a59bc0'], dirt: '#5b4f80', rock: '#4a4068', fog: '#2b2266', sun: '#fff4e8', sunI: 2.5, hemi: ['#d4ccff', '#3a2a5a'], hemiI: 1.05, cloud: '#ffffff', stars: 1, hill: ['#8a7fb0', '#dcd5ee'], water: 'goo', noClouds: true, noIslands: true, extras: 'space' },
+  space:  { critters: ['ufo'], sky: ['#2a1f66', '#5b4aa8'], skyLow: '#0d0b2e', ground: ['#d6d0e6', '#ccc5de'], rim: ['#ada3c8', '#a59bc0'], dirt: '#5b4f80', rock: '#4a4068', fog: '#2b2266', sun: '#fff4e8', sunI: 2.5, hemi: ['#d4ccff', '#3a2a5a'], hemiI: 1.05, cloud: '#ffffff', stars: 1, hill: ['#8a7fb0', '#dcd5ee'], water: 'goo', noClouds: true, noIslands: true, extras: 'space', wisp: '#c06ae0', wispI: 0.5, back: '#b58cff', backI: 1.1 },
   garden: { critters: ['butterflies', 'balloons', 'skyLanterns'], sky: ['#7cc4ee', '#fff0f4'], ground: ['#a6d97c', '#9bd172'], rim: ['#8cc466', '#84bb5f'], dirt: '#8a5a44', rock: '#7a7068', fog: '#ffe9f1', sun: '#fff0e6', sunI: 2.5, hemi: ['#fff0f6', '#5d7d3c'], hemiI: 1.12, cloud: '#ffffff', hill: ['#6aa84a', '#8fcf63'], islandTree: '#ffb7d5', extras: 'garden' },
   toy:    { drift: 'soap', critters: ['toyPlanes', 'jackBox', 'xylophone'], sky: ['#8fd3ff', '#fff4d6'], ground: ['#cdeccf', '#bfe5c2'], rim: ['#ffe7ad', '#ffe09a'], dirt: '#e58b6a', rock: '#9c89b8', fog: '#fff1e0', sun: '#fff6e8', sunI: 2.6, hemi: ['#fffaf0', '#7a9a8a'], hemiI: 1.15, cloud: '#ffffff', hill: ['#ff8fab', '#ffc2d1'], islandTree: '#5cd17a' },
   dino:   { critters: ['dino', 'birds', 'hatch'], birdColor: '#7a5a6a', birdScale: 1.8, sky: ['#86cfae', '#fbf3cf'], ground: ['#7cc256', '#72b84d'], rim: ['#669f45', '#5f963f'], dirt: '#7a5a3a', rock: '#8a7a5e', fog: '#e6f0c8', sun: '#fff1c8', sunI: 2.5, hemi: ['#f4ffe0', '#4a6a3a'], hemiI: 1.1, cloud: '#fffbea', hill: ['#5f8f3f', '#7aa84f'] },
@@ -43,11 +44,15 @@ export const THEMES = {
 
 /** Sunset and night versions of any theme. */
 export function timeOfDay(T, tod) {
-  if (tod === 'sunset') return { ...T, tod, sky: ['#ff9566', '#ffd9a8'], skyLow: '#8a5a9a', fog: '#f7c0a0', sun: '#ffb27a', sunI: T.sunI * 0.85, hemi: ['#ffd2b8', '#5a3a50'], hemiI: T.hemiI * 0.9, cloud: '#ffd6c4' };
-  if (tod === 'night') return { ...T, tod, sky: ['#26306a', '#4a5aa0'], skyLow: '#0b1030', fog: '#1d2550', sun: '#b8c8ff', sunI: T.sunI * 0.5, hemi: ['#8094d8', '#1c1830'], hemiI: T.hemiI * 0.75, cloud: '#7d8cc0', stars: 1 };
+  if (tod === 'sunset') return { ...T, tod, sky: ['#ff9566', '#ffd9a8'], skyLow: '#8a5a9a', fog: '#f7c0a0', sun: '#ffb27a', sunI: T.sunI * 0.85, hemi: ['#ffd2b8', '#5a3a50'], hemiI: T.hemiI * 0.9, cloud: '#ffd9cc', back: '#c48cff', backI: 1.0, wisp: '#ffe0b8' };
+  if (tod === 'night') return { ...T, tod, sky: ['#26306a', '#4a5aa0'], skyLow: '#0b1030', fog: '#1d2550', sun: '#c3d0ff', sunI: T.sunI * 0.52, hemi: ['#93a6f0', '#2a2548'], hemiI: T.hemiI * 1.0, cloud: '#8d9cd6', stars: 1, wisp: T.wisp || '#6f7fe0', wispI: 0.3, back: '#7f9cff', backI: 1.3 };
   return { ...T, tod: 'day' };
 }
 
+const DONE = Symbol('done'); // an animator that returns this has finished and is taken off the list
+const WHITE = new THREE.Color('#ffffff');
+const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const ease = (k) => k * k * (3 - 2 * k);
 const tmpV = new THREE.Vector3();
 const tmpV2 = new THREE.Vector3();
 
@@ -63,7 +68,7 @@ function gapTexture() {
   ctx.lineWidth = 7;
   ctx.strokeStyle = '#ffffff';
   ctx.stroke();
-  gapTex = new THREE.CanvasTexture(c);
+  gapTex = shared(new THREE.CanvasTexture(c));
   gapTex.colorSpace = THREE.SRGBColorSpace;
   return gapTex;
 }
@@ -77,7 +82,7 @@ function arrowTexture() {
   ctx.moveTo(64, 14); ctx.lineTo(108, 64); ctx.lineTo(80, 64); ctx.lineTo(80, 112); ctx.lineTo(48, 112); ctx.lineTo(48, 64); ctx.lineTo(20, 64);
   ctx.closePath();
   ctx.fill();
-  arrowTex = new THREE.CanvasTexture(c);
+  arrowTex = shared(new THREE.CanvasTexture(c));
   arrowTex.colorSpace = THREE.SRGBColorSpace;
   return arrowTex;
 }
@@ -94,15 +99,20 @@ export class Board {
     this.root = new THREE.Group();
     this.scene.add(this.root);
     this.animators = [];
+    this.dustColor = dustOf(level.theme, this.theme);
     this.time = 0;
     this.shake = 0;
     this.runs = [];
     this.puffs = [];
     this.pieces = new Map();
+    this._m4 = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._sc = new THREE.Vector3(); this._e = new THREE.Euler();
     this.choices = [];
     this.build();
     this.setChoices([]);
   }
+
+  /** The camera the picture was last drawn with: the ride-along camera while it is on, else this.camera. */
+  get cam() { return this.rideCam && this.ride ? this.rideCam : this.camera; }
 
   cellPos(x, y, out = new THREE.Vector3()) {
     return out.set((x - (this.level.w - 1) / 2) * CELL, 0, (y - (this.level.h - 1) / 2) * CELL);
@@ -129,70 +139,28 @@ export class Board {
     sc.near = 1; sc.far = ext * CELL * 5;
     sun.shadow.bias = -0.0006;
     sun.shadow.normalBias = 0.02;
+    sun.shadow.intensity = T.tod === 'night' ? 0.75 : 0.88; // shade keeps a little colour instead of going black
     this.scene.add(sun, sun.target);
     this.sun = sun;
+    // a cool light from behind picks out the far edges of roofs, trees and the train (warm sun, cool rim)
+    if (Q.name !== 'low') {
+      const back = new THREE.DirectionalLight(T.back || '#a9c8ff', (T.backI ?? 0.75));
+      back.position.set(ext, ext * 0.8, -ext * 1.3);
+      this.scene.add(back);
+    }
     const glowDir = new THREE.Vector3(sun.position.x, 0, sun.position.z).normalize();
     glowDir.y = -0.18;
-    this.sky = skyDome({ top: T.sky[0], horizon: T.sky[1], bottom: T.skyLow || T.sky[0], sun: T.sun, sunDir: glowDir, stars: T.stars || 0, wisps: Q.name !== 'low' });
+    this.sky = skyDome({ top: T.sky[0], horizon: T.sky[1], bottom: T.skyLow || T.sky[0], sun: T.sun, sunDir: glowDir, stars: T.stars || 0, wisps: Q.name !== 'low', wisp: T.wisp || T.cloud, wispI: T.wispI ?? 0.4 });
     this.scene.add(this.sky);
 
     // ---- terrain ----
     const W = L.w + RIM * 2, H = L.h + RIM * 2;
-    const tileGeos = [];
-    const col = new THREE.Color();
-    for (let y = -RIM; y < L.h + RIM; y++) {
-      for (let x = -RIM; x < L.w + RIM; x++) {
-        const inside = x >= 0 && y >= 0 && x < L.w && y < L.h;
-        const g = new THREE.BoxGeometry(CELL * 0.985, 0.3, CELL * 0.985);
-        const p = this.cellPos(x, y, tmpV);
-        g.translate(p.x, -0.15, p.z);
-        const pal = inside ? T.ground : T.rim;
-        col.set(pal[(x + y + 400) % 2]);
-        col.offsetHSL(0, 0, (rnd() - 0.5) * 0.025);
-        const n = g.attributes.position.count;
-        const arr = new Float32Array(n * 3);
-        for (let i = 0; i < n; i++) { arr[i * 3] = col.r; arr[i * 3 + 1] = col.g; arr[i * 3 + 2] = col.b; }
-        g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-        tileGeos.push(g);
-      }
-    }
-    const ground = new THREE.Mesh(mergeGeometries(tileGeos), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }));
-    ground.receiveShadow = true;
-    this.root.add(ground);
-    this.ground = ground;
-
     const sx = W * CELL, sz = H * CELL;
-    const dirt = new THREE.Mesh(new RoundedBoxGeometry(sx + 0.3, 1.2, sz + 0.3, 3, 0.25), mat(T.dirt, { emissive: T.dirt, emissiveIntensity: 0.15 }));
-    dirt.position.y = -0.85;
-    dirt.userData.noNight = true;
-    dirt.receiveShadow = true;
-    this.root.add(dirt);
-    const lip = new THREE.Mesh(new RoundedBoxGeometry(sx + 0.5, 0.35, sz + 0.5, 3, 0.15), mat(T.rim[1]));
-    lip.position.y = -0.32;
-    this.root.add(lip);
-    // the rocky underside of the floating island: it faces away from the sun, so it glows a little
-    // from within (it was almost black), and it is one mesh instead of fifteen
-    const rockMat = mat(T.rock, { emissive: T.rock, emissiveIntensity: 0.32 });
-    const under = [new THREE.CylinderGeometry(Math.SQRT1_2, 0.18, 1, 4, 1).toNonIndexed().rotateY(Math.PI / 4).scale(sx, 4.5, sz).translate(0, -1.45 - 2.25, 0)];
-    for (let i = 0; i < 14; i++) {
-      const a = rnd() * Math.PI * 2, rx = rnd() * 3, ry = rnd() * 3, y = -2.2 - rnd() * 2.4;
-      const g = new THREE.DodecahedronGeometry(0.8 + rnd() * 1.4, 0);
-      g.rotateX(rx).rotateY(ry).translate(Math.cos(a) * sx * 0.32, y, Math.sin(a) * sz * 0.32);
-      under.push(g);
-    }
-    for (const g of under) { g.deleteAttribute('uv'); }
-    const underside = new THREE.Mesh(mergeGeometries(under), rockMat);
-    underside.userData.noNight = true; // not a window: night mode must not light it up
-    this.root.add(underside);
-
-    // playable-area border
-    const bw = L.w * CELL, bh = L.h * CELL;
-    const borderM = mat('#ffffff', { transparent: true, opacity: 0.55 });
-    for (const [w, d, x, z] of [[bw + 0.12, 0.08, 0, -bh / 2], [bw + 0.12, 0.08, 0, bh / 2], [0.08, bh, -bw / 2, 0], [0.08, bh, bw / 2, 0]]) {
-      const b = new THREE.Mesh(new THREE.BoxGeometry(w, 0.03, d), borderM);
-      b.position.set(x, 0.015, z);
-      this.root.add(b);
-    }
+    // the island itself is made last (buildIsland, below), when everything that stands on it is known
+    const tint = Array.from({ length: W * H }, () => rnd());
+    const glows = []; // night only: pools of lamplight painted on it
+    const night = T.tod === 'night';
+    const shade = []; // soft contact shade painted on the ground: { x, z, r, a }
 
     // ---- static track ----
     const bal = [], sle = [], rai = [];
@@ -203,6 +171,7 @@ export class Board {
       sle.push(g.sleepers.clone().translate(p.x, 0, p.z));
       rai.push(g.rails.clone().translate(p.x, 0, p.z));
     };
+    const fixed = []; // buffer stops, stones and tunnel mouths: merged together
     const addBuffer = (x, y, a) => {
       // half track from side a towards the middle, then a buffer stop facing a
       const geo = halfTrack(a);
@@ -215,6 +184,8 @@ export class Board {
       bs.position.set(p.x + DX[d] * 0.15, 0.05, p.z + DY[d] * 0.15);
       bs.rotation.y = -a * Math.PI / 2;
       this.root.add(bs);
+      fixed.push(bs);
+      shade.push({ x: bs.position.x, z: bs.position.z, r: 0.75, a: 0.4 });
     };
     for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) {
       const t = L.tiles[y][x];
@@ -231,9 +202,12 @@ export class Board {
         stone.scale.setScalar(2.3);
         stone.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
         this.root.add(stone);
+        fixed.push(stone);
+        shade.push({ x: p.x, z: p.z, r: 1.15, a: 0.6 });
       }
     }
-    this.buildTunnels(rnd);
+    fixed.push(...this.buildTunnels(rnd));
+    for (const hill of this.hills.values()) shade.push({ x: hill.position.x, z: hill.position.z, r: 1.75, a: 0.6 });
     // `bare` boards (arcade games, bareLevel below) have terrain, sky and scenery but no stations and no train
     const bare = !!L.bare;
     const sh = L.start?.heading, dh = L.dest?.heading;
@@ -249,6 +223,7 @@ export class Board {
       mesh.receiveShadow = true;
       this.root.add(mesh);
     }
+    mergeStill(fixed, this.root);
 
     // ---- stations ----
     const placeStation = (kind, x, y, heading) => {
@@ -259,6 +234,10 @@ export class Board {
       // put the platform on the side with more room (towards the board centre)
       const toCentre = heading % 2 === 0 ? -Math.sign(p.x || 1) : Math.sign(p.z || 1);
       if (toCentre < 0) st.rotation.y += Math.PI;
+      const c = Math.cos(st.rotation.y), sn = Math.sin(st.rotation.y);
+      for (const [lx, lz, r] of [[1.3, 0, 1.35], [1.05, -1.4, 0.95], [1.05, 1.4, 0.95], [1.75, 0.5, 1.0], [1.75, -0.6, 1.0]]) shade.push({ x: p.x + lx * c + lz * sn, z: p.z - lx * sn + lz * c, r, a: 0.42 });
+      if (night) for (const lz of [-1.82, 1.82]) glows.push({ x: p.x + 0.9 * c + lz * sn, z: p.z - 0.9 * sn + lz * c, r: 2.6 });
+      st.traverse((o) => { if (o.isSprite) (this.signs || (this.signs = [])).push({ o, w: o.scale.x, h: o.scale.y }); });
       let flagObj = null;
       st.traverse((o) => { if (o.userData.flag) { flagObj = o; this.animators.push((t) => { o.rotation.y = Math.sin(t * 3 + o.id) * 0.25; }); } });
       if (Q.outlines) addOutlines(st);
@@ -305,6 +284,8 @@ export class Board {
       if (s.kind === 'lantern') { obj.updateMatrix(); lanterns.push(new THREE.Vector3(0.32, 0.93, 0).applyMatrix4(obj.matrix)); }
       if (s.kind === 'dinoEgg') { obj.updateMatrix(); nests.push(new THREE.Vector3(0, 0.25, 0).applyMatrix4(obj.matrix)); }
       props.push({ x: obj.position.x, z: obj.position.z, r: big ? 1.7 : 0.75 * obj.scale.x + 0.3 });
+      if (night && GLOWS[s.kind]) glows.push({ x: obj.position.x, z: obj.position.z, r: GLOWS[s.kind] });
+      if (s.kind !== 'flowers' && s.kind !== 'crater') shade.push({ x: obj.position.x, z: obj.position.z, r: big ? 1.15 : 0.62 * obj.scale.x, a: 0.5 });
       if (POKEABLE.has(s.kind)) (this.pokeables || (this.pokeables = [])).push(obj); // tap a toy and it reacts
       // frozen ponds in the snow, lava pools at the volcano, pink syrup in Candy Land (they were all blue water)
       if (obj.userData.water && Q.water) obj.userData.water.material = waterMaterial(T.water || POND_STYLE[L.theme] || 'water');
@@ -331,6 +312,9 @@ export class Board {
     }
     mergeStill(still, this.root);
 
+    // ---- the island ----
+    for (const m of buildIsland(L, T, { rim: RIM, tint, props: shade, ponds, glows, rnd: mulberry(L.seed * 17 + 3), Q })) this.root.add(m);
+
     // ---- sky scenery: clouds and little islands, kept off the board ----
     // High clouds only on the far side, low ones well below the island, so none ever covers the track.
     const R0 = Math.max(sx, sz) * 0.5;
@@ -355,7 +339,7 @@ export class Board {
       this.animators.push(...this.critters.anims);
     }
     for (let i = 0; i < nClouds; i++) {
-      const c = puffyCloud(T.cloud, rnd, Q.name === 'low' ? 1 : 2);
+      const c = puffyCloud(T.cloud, rnd);
       const low = i % 2 === 0;
       const r = R0 + (low ? 6 : 8) + rnd() * 14;
       const a0 = low ? rnd() * Math.PI * 2 : Math.PI + (rnd() - 0.5) * 2.2; // far side = -z
@@ -393,7 +377,7 @@ export class Board {
       plane.rotation.x = -Math.PI / 2;
       plane.position.y = 0.02;
       grp.add(plane);
-      const q = textSprite('?', { bg: '#ffffff', fg: '#ff7a1a', size: 2.0, radius: 50, border: '#ff7a1a' });
+      const q = textSprite('?', { bg: '#ffffff', fg: '#ff7a1a', size: 2.0, radius: 50, border: '#ff7a1a', keep: true });
       q.position.y = 1.2;
       grp.add(q);
       this.root.add(grp);
@@ -406,7 +390,7 @@ export class Board {
     this.pointer = new THREE.Mesh(new THREE.ConeGeometry(0.4, 0.8, 12), mat('#ffd23f', { emissive: '#ff9d00', emissiveIntensity: 0.5 }));
     this.pointer.rotation.x = Math.PI;
     this.root.add(this.pointer);
-    this.crossMark = textSprite('✖', { bg: '#ffffff', fg: '#e23b3b', size: 1.8, radius: 50, border: '#e23b3b' });
+    this.crossMark = textSprite('✖', { bg: '#ffffff', fg: '#e23b3b', size: 1.8, radius: 50, border: '#e23b3b', keep: true });
     this.crossMark.visible = false;
     this.root.add(this.crossMark);
     this.piecesGroup = new THREE.Group();
@@ -420,6 +404,16 @@ export class Board {
       if (Q.outlines) addOutlines(this.train.group);
       this.root.add(this.train.group);
       this.resetTrain();
+      // the engine blinks every few seconds (sometimes twice)
+      const eyes = this.train.parts[0].userData.eyes;
+      if (eyes) {
+        let next = 1.5;
+        this.animators.push((t) => {
+          const k = t - next;
+          eyes.scale.y = (k > 0 && k < 0.12) || (k > 0.24 && k < 0.34 && Math.floor(next) % 3 === 0) ? 0.12 : 1;
+          if (k > 0.4) next = t + 2.2 + ((next * 7.3) % 1) * 2.5;
+        });
+      }
     }
 
     this.trackExtent = { x: sx / 2, z: sz / 2 };
@@ -460,16 +454,6 @@ export class Board {
       });
     }
     if (!this.train) return;
-    // the engine blinks every few seconds (sometimes twice)
-    const eyes = this.train.parts[0].userData.eyes;
-    if (eyes) {
-      let next = 1.5;
-      this.animators.push((t) => {
-        const k = t - next;
-        eyes.scale.y = (k > 0 && k < 0.12) || (k > 0.24 && k < 0.34 && Math.floor(next) % 3 === 0) ? 0.12 : 1;
-        if (k > 0.4) next = t + 2.2 + ((next * 7.3) % 1) * 2.5;
-      });
-    }
     const loco = this.train.parts[0];
     if (this.q.name !== 'low') {
       const head = new THREE.SpotLight('#fff1c4', 30, 10, 0.55, 0.7, 1.6);
@@ -490,7 +474,7 @@ export class Board {
 
   /**
    * Hills over hidden tiles. A portal is drawn wherever a track leads into a hill, so a hill
-   * the line runs through has two openings and a dead end inside a hill has only one.
+   * the line runs through has two openings and a dead end inside a hill has only one. Returns the portals.
    */
   buildTunnels(rnd) {
     const L = this.level, T = this.theme;
@@ -498,6 +482,7 @@ export class Board {
     const sides = (t) => (t.type === 'cross' ? [0, 1, 2, 3] : t.type === 'buffer' ? [t.a] : [t.a, t.b]);
     const colors = T.hill || [T.rock, T.ground[0]];
     this.hills = new Map();
+    const portals = [];
     for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) {
       const t = L.tiles[y][x];
       if (!t?.hidden) continue;
@@ -519,8 +504,10 @@ export class Board {
         portal.position.set(p.x + DX[d] * CELL * 0.5, 0, p.z + DY[d] * CELL * 0.5);
         portal.rotation.y = Math.atan2(DX[d], DY[d]);
         this.root.add(portal);
+        portals.push(portal);
       }
     }
+    return portals;
   }
 
   /** See through the hill around a crash inside a tunnel, so the wreck can be seen (and remembered). */
@@ -550,7 +537,7 @@ export class Board {
   /** Trap detector: every siding off the real line (dead ends and stone lures) glows red for `sec` seconds. */
   flashTraps(sec) {
     const L = this.level;
-    if (this.traps) this.root.remove(this.traps.group);
+    if (this.traps) this.dropTraps();
     const onRoute = new Set(L.path.map((c) => c.x + ',' + c.y));
     const group = new THREE.Group();
     const m = new THREE.MeshBasicMaterial({ color: '#ff3b30', transparent: true, opacity: 0.55, depthWrite: false, depthTest: false });
@@ -564,7 +551,7 @@ export class Board {
       mesh.renderOrder = 5;
       group.add(mesh);
       if (t.type !== 'track') {
-        const s = textSprite('⛔', { bg: '#ffffff', fg: '#e23b3b', size: 1.4, radius: 50, border: '#e23b3b' });
+        const s = textSprite('⛔', { bg: '#ffffff', fg: '#e23b3b', size: 1.4, radius: 50, border: '#e23b3b', keep: true });
         s.position.set(mesh.position.x, mesh.position.y + 1.1, mesh.position.z);
         group.add(s);
       }
@@ -573,6 +560,8 @@ export class Board {
     this.traps = { group, mat: m, until: this.time + sec };
     return group.children.length;
   }
+
+  dropTraps() { this.root.remove(this.traps.group); disposeTree(this.traps.group); this.traps = null; }
 
   hideHills() {
     for (const hill of this.hills.values()) hill.traverse((o) => {
@@ -699,11 +688,28 @@ export class Board {
     });
   }
 
+  /** Riding along: the wagons nod over the rail joints and lean outwards a little in the curves. */
+  sway(run, moved) {
+    if (moved <= 0) return;
+    const s = run.route.startS + run.d, soft = 1 - Math.exp(-moved * 2.6), speed = Math.min(1.4, run.v / TRAIN_VMAX);
+    run.train.parts.forEach((part, i) => {
+      const u = part.userData, b = u.body;
+      if (!b) return;
+      const bend = wrapAngle(part.rotation.y - (u.yaw ?? part.rotation.y)) / moved; // 1 / radius, + to the left
+      u.yaw = part.rotation.y;
+      b.rotation.x += (THREE.MathUtils.clamp(bend, -1, 1) * 0.085 * speed - b.rotation.x) * soft;
+      b.rotation.z = Math.sin(s * 3.1 - i * 1.9) * 0.008 * speed;
+      b.position.y = Math.abs(Math.sin(s * 4.4 - i * 1.3)) * 0.016 * speed + (i ? 0 : this.hop || 0);
+    });
+  }
+
   resetTrain() {
     this.hideHills();
     if (this.mood) Object.assign(this.mood, { start: 'wave', goal: 'idle', driver: 'idle' });
+    if (!this.train) return; // a bare board
     const route = this.buildRoute({ steps: [], result: 'crash', reason: 'none', crash: { x: this.level.start.x, y: this.level.start.y, heading: this.level.start.heading } });
     for (const part of this.train.parts) {
+      part.userData.yaw = undefined;
       part.userData.body.rotation.set(0, 0, 0);
       part.userData.body.position.set(0, 0, 0);
     }
@@ -786,8 +792,10 @@ export class Board {
     for (const r of this.runs) this.cancelRun(r);
   }
 
+  dropGhost(run) { this.root.remove(run.train.group); disposeTree(run.train.group); }
+
   stopRuns() {
-    for (const r of this.runs) { this.cancelRun(r); if (r.ghost) this.root.remove(r.train.group); }
+    for (const r of this.runs) { this.cancelRun(r); if (r.ghost) this.dropGhost(r); }
     this.runs = [];
     this.resetTrain();
   }
@@ -860,6 +868,7 @@ export class Board {
       }
       const moved = run.d - d0;
       this.placeTrain(run.train, run.route, run.route.startS + run.d);
+      this.sway(run, moved);
       if (justStopped === 'crash') {
         if (!run.ghost) this.shake = run.route.reason === 'gap' ? 0.15 : 0.85;
         const c = run.route.crash;
@@ -874,9 +883,9 @@ export class Board {
           this.burstConfetti(p.x, p.z);
           this.burstStars(p.x, 1.2, p.z, 40);
           // a moment later, a second shower falls from high above the goal (reads on a small phone)
-          let later = this.time + 0.35;
+          const later = this.time + 0.35;
           const gx = p.x, gz = p.z;
-          this.animators.push((t) => { if (later > 0 && t > later) { this.burstConfetti(gx, gz, 4.5, 70); this.burstStars(gx, 3.5, gz, 24, 1.3); later = -1; } });
+          this.animators.push((t) => { if (t > later) { this.burstConfetti(gx, gz, 4.5, 70); this.burstStars(gx, 3.5, gz, 24, 1.3); return DONE; } });
           Object.assign(this.mood, { start: 'cheer', goal: 'cheer', driver: 'cheer' });
           for (const b of this.folks.goal) b.userData.jump();
           if (this.theme.tod === 'night') this.fireworks(); else this.rainbow();
@@ -886,12 +895,18 @@ export class Board {
       // wheels and smoke
       run.train.roll(moved);
       run.chuff += moved;
+      if (!run.ghost && this.q.name !== 'low' && run.v > TRAIN_VMAX * 0.92) this.speedLines(run, moved);
       if (run.chuff > 0.55) {
         run.chuff = 0;
         const loco = run.train.parts[0];
         if (loco.userData.chimney) { // electric engines make no steam
           const c = loco.localToWorld(loco.userData.chimney.clone());
-          this.puff(c.x, c.y, c.z, 0.5, run.ghost ? '#dddddd' : '#f4f4f4');
+          this.puff(c.x, c.y, c.z, 0.62, run.ghost ? '#dddddd' : '#ffffff');
+        }
+        // a little dust from the last wagon's wheels
+        if (!run.ghost && this.q.name !== 'low' && run.v > 1.5 && this.theme.extras !== 'reef') {
+          const p = run.train.parts.at(-1).position;
+          this.puff(p.x + (Math.random() - 0.5) * 0.5, 0.14, p.z + (Math.random() - 0.5) * 0.5, 0.42, this.dustColor, false, 0.25);
         }
         run.opts.onChuff?.();
       }
@@ -905,7 +920,7 @@ export class Board {
     if (run.ghost && run.done) {
       run.fade = (run.fade || 1) - dt;
       run.train.group.traverse((o) => { if (o.material) o.material.opacity = Math.max(0, 0.4 * run.fade); });
-      if (run.fade <= 0) { this.root.remove(run.train.group); run.dead = true; }
+      if (run.fade <= 0) { this.dropGhost(run); run.dead = true; }
     }
   }
 
@@ -954,35 +969,114 @@ export class Board {
       loop: ['#d0d0d0', '#ffd23f', '#ffffff'],
       gap: ['#ffffff', '#d9d4ea'],
     }[reason] || ['#ffb020', '#ffffff'];
-    const n = reason === 'gap' ? 8 : 28;
-    for (let i = 0; i < n; i++) this.puff(x, 0.4 + Math.random() * 0.5, z, 0.4 + Math.random() * 0.8, palette[i % palette.length], true);
+    const n = Math.round((reason === 'gap' ? 8 : 26) * (this.q.particles * 0.5 + 0.5));
+    for (let i = 0; i < n; i++) this.puff(x, 0.4 + Math.random() * 0.5, z, 0.5 + Math.random() * 0.8, palette[i % palette.length], true);
+    if (reason === 'gap') return;
+    // a ring of dust along the ground, bits flying off, and sparks where metal hits something hard
+    for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2; this.puff(x + Math.cos(a) * 0.4, 0.15, z + Math.sin(a) * 0.4, 0.8, this.dustColor, false, 0.12, Math.cos(a) * 2.6, Math.sin(a) * 2.6); }
+    this.chunks(x, z, reason === 'rock' ? ['#8d8a86', '#b5b0a8', '#6b6762'] : ['#8a5a36', '#6b4226', this.theme.ground[0], this.theme.dirt], 16);
+    if (reason !== 'offtrack') this.sparks(x, 0.45, z, 26);
   }
 
   // ---------- particles ----------
-  puff(x, y, z, size, color, burst = false) {
+  /** A ball of smoke that swells and fades. burst: thrown out in all directions; else it rises at `rise` (and drifts by vx, vz). */
+  puff(x, y, z, size, color, burst = false, rise = 1.1, vx = 0, vz = 0) {
     let p = this.puffs.find((q) => !q.alive);
     if (!p) {
-      if (this.puffs.length > 80) return;
-      const m = new THREE.Mesh(new THREE.IcosahedronGeometry(0.2, 1), new THREE.MeshStandardMaterial({ color: '#fff', transparent: true, roughness: 1, flatShading: true, depthWrite: false }));
-      p = { mesh: m };
+      if (this.puffs.length >= MAX_PUFFS) return;
+      p = { alive: false, pos: new THREE.Vector3(), vel: new THREE.Vector3(), color: new THREE.Color() };
       this.puffs.push(p);
-      this.root.add(m);
     }
     p.alive = true;
     p.life = 0;
     p.max = burst ? 1.2 : 1.6;
     p.size = size;
-    p.mesh.material.color.set(color);
-    p.mesh.position.set(x, y, z);
-    p.vel = burst ? new THREE.Vector3((Math.random() - 0.5) * 3, 1 + Math.random() * 2, (Math.random() - 0.5) * 3) : new THREE.Vector3((Math.random() - 0.5) * 0.2, 1.1, (Math.random() - 0.5) * 0.2);
-    p.mesh.visible = true;
+    p.spin = Math.random() * 6.3;
+    p.color.set(color);
+    p.pos.set(x, y, z);
+    if (burst) p.vel.set((Math.random() - 0.5) * 3, 1 + Math.random() * 2, (Math.random() - 0.5) * 3);
+    else p.vel.set((Math.random() - 0.5) * 0.25 + vx, rise, (Math.random() - 0.5) * 0.25 + vz);
+  }
+
+  /** All smoke is one instanced mesh of soft round pictures (it was a mesh and a draw call per puff). */
+  updatePuffs(dt) {
+    if (!this.puffs.length) return;
+    const im = this.smoke || (this.smoke = fadingSprites('puff', MAX_PUFFS));
+    if (!im.parent) this.root.add(im);
+    const m4 = this._m4, q = this._q, sc = this._sc, fade = im.userData.fade;
+    let n = 0;
+    for (const p of this.puffs) {
+      if (!p.alive) continue;
+      p.life += dt;
+      const k = p.life / p.max;
+      if (k >= 1) { p.alive = false; continue; }
+      p.pos.addScaledVector(p.vel, dt);
+      p.vel.multiplyScalar(Math.max(0, 1 - dt * 1.5));
+      const s = p.size * (0.32 + Math.sqrt(k) * 1.0);
+      q.copy(this.cam.quaternion);
+      im.setMatrixAt(n, m4.compose(p.pos, q, sc.set(s, s, s)));
+      im.setColorAt(n, p.color);
+      fade.array[n++] = 0.9 * Math.min(1, (1 - k) * 1.5) * Math.min(1, k * 12);
+    }
+    im.count = n;
+    if (!n) return;
+    im.instanceMatrix.needsUpdate = im.instanceColor.needsUpdate = fade.needsUpdate = true;
+  }
+
+  /** At top speed, thin streaks of wind stay behind beside the train (more of them with a Turbo engine). */
+  speedLines(run, moved) {
+    run.wind = (run.wind || 0) + moved * Math.min(3, (run.v / TRAIN_VMAX) ** 2);
+    if (run.wind < 0.42) return;
+    run.wind = 0;
+    const L = this.lines || (this.lines = { im: null, list: Array.from({ length: 24 }, () => ({ life: 1, max: 1, pos: new THREE.Vector3(), yaw: 0, len: 1 })) });
+    const l = L.list.find((o) => o.life >= o.max);
+    if (!l) return;
+    const part = run.train.parts[Math.floor(Math.random() * run.train.parts.length)], yaw = part.rotation.y, side = (Math.random() < 0.5 ? -1 : 1) * (0.55 + Math.random() * 0.5);
+    l.pos.set(part.position.x + Math.sin(yaw) * side, 0.35 + Math.random() * 0.9, part.position.z + Math.cos(yaw) * side);
+    l.yaw = yaw; l.life = 0; l.max = 0.38; l.len = 0.7 + Math.random() * 0.9;
+  }
+
+  updateLines(dt) {
+    const L = this.lines;
+    if (!L) return;
+    if (!L.im) this.root.add(L.im = fadingSprites('dash', L.list.length));
+    const m4 = this._m4, q = this._q, sc = this._sc, fade = L.im.userData.fade;
+    let n = 0;
+    for (const l of L.list) {
+      if (l.life >= l.max) continue;
+      l.life += dt;
+      const k = Math.min(1, l.life / l.max);
+      L.im.setMatrixAt(n, m4.compose(l.pos, q.setFromEuler(this._e.set(-Math.PI / 2, 0, l.yaw)), sc.set(l.len, 0.05, 1)));
+      L.im.setColorAt(n, WHITE);
+      fade.array[n++] = Math.sin(k * Math.PI) * 0.6;
+    }
+    L.im.count = n;
+    if (n) L.im.instanceMatrix.needsUpdate = L.im.instanceColor.needsUpdate = fade.needsUpdate = true;
+  }
+
+  /** Bright sparks (a hard crash). */
+  sparks(x, y, z, count) {
+    const P = this.fxPools();
+    for (let i = 0; i < Math.round(count * this.q.particles) && P.stars.length < P.star.instanceMatrix.count; i++) {
+      const a = Math.random() * Math.PI * 2, v = 2.5 + Math.random() * 4;
+      P.stars.push({ life: 0, max: 0.35 + Math.random() * 0.35, size: 0.18 + Math.random() * 0.16, color: new THREE.Color(i % 3 ? '#ffd04a' : '#ff8a2a'), pos: new THREE.Vector3(x, y, z), vel: new THREE.Vector3(Math.cos(a) * v, 1.5 + Math.random() * 3.5, Math.sin(a) * v) });
+    }
+  }
+
+  /** Splinters, pebbles and clods thrown up by a crash (from the confetti pool). */
+  chunks(x, z, colors, n) {
+    const P = this.fxPools();
+    for (let i = 0; i < Math.round(n * this.q.particles) && P.confs.length < P.conf.instanceMatrix.count; i++) {
+      const a = Math.random() * Math.PI * 2, sp = 1 + Math.random() * 2.4;
+      P.confs.push({ life: 1.6, s: 0.5 + Math.random() * 0.6, color: new THREE.Color(colors[i % colors.length]), pos: new THREE.Vector3(x, 0.3, z), vel: new THREE.Vector3(Math.cos(a) * sp, 2.4 + Math.random() * 2.6, Math.sin(a) * sp), rot: new THREE.Euler(Math.random() * 6, Math.random() * 6, 0), spin: new THREE.Vector3(Math.random() * 14, Math.random() * 14, 0) });
+    }
   }
 
   /** Is the player's train under this normalised device coordinate? (tap the train to toot) */
   hitTrain(ndcX, ndcY) {
     if (!this.train?.group.visible) return false;
     const ray = this._ray || (this._ray = new THREE.Raycaster());
-    ray.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.camera);
+    ray.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.cam);
     return ray.intersectObject(this.train.group, true).length > 0;
   }
 
@@ -990,7 +1084,7 @@ export class Board {
   poke(ndcX, ndcY) {
     if (!this.pokeables?.length && !this.critters && !this.sky2) return null;
     const ray = this._ray || (this._ray = new THREE.Raycaster());
-    ray.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.camera);
+    ray.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.cam);
     const critter = this.critters?.hit(ray); // a tapped butterfly flies off, a duck or a penguin hops
     if (critter) return critter;
     const moon = this.sky2?.hit(ray); // the night moon wakes up
@@ -1007,7 +1101,7 @@ export class Board {
 
   /** Toot! The engine hops, puffs a big cloud of steam (or sparkles, if electric) and the passengers wave. */
   toot() {
-    if (this.time - (this.tootAt ?? -9) < 0.7) return false;
+    if (!this.train || this.time - (this.tootAt ?? -9) < 0.7) return false;
     this.tootAt = this.time;
     const loco = this.train.parts[0];
     loco.updateMatrixWorld(true);
@@ -1062,20 +1156,19 @@ export class Board {
     for (let i = 0; i < n; i++) {
       const at = this.time + 0.25 + i * 0.5 + Math.random() * 0.2, x = (Math.random() - 0.5) * ext.x * 1.5, z = -ext.z * (0.1 + Math.random() * 0.7);
       const top = 7.5 + Math.random() * 3, color = new THREE.Color(cols[(i + Math.floor(Math.random() * 6)) % cols.length]);
-      let done = false;
       this.animators.push((t) => {
-        if (done || t < at) return;
+        if (t < at) return;
         const k = (t - at) / 0.75;
         if (k < 1) { // rising: a little trail of golden sparks
           if (P.stars.length < P.star.instanceMatrix.count) P.stars.push({ life: 0, max: 0.3, size: 0.16, color: new THREE.Color('#ffe2a0'), pos: new THREE.Vector3(x, 0.4 + Math.sin(k * Math.PI / 2) * top, z), vel: new THREE.Vector3((Math.random() - 0.5) * 0.3, -0.6, (Math.random() - 0.5) * 0.3) });
           return;
         }
-        done = true;
         this.onPop?.(); // main.js plays the bang
         for (let j = 0; j < per && P.stars.length < P.star.instanceMatrix.count; j++) {
           const u = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2, s = Math.sqrt(1 - u * u), v = 3.6 + Math.random() * 0.9;
           P.stars.push({ life: 0, max: 1.2 + Math.random() * 0.6, size: 0.6 + Math.random() * 0.3, color, pos: new THREE.Vector3(x, 0.4 + top, z), vel: new THREE.Vector3(Math.cos(a) * s * v, u * v + 0.8, Math.sin(a) * s * v) });
         }
+        return DONE;
       });
     }
   }
@@ -1109,10 +1202,9 @@ export class Board {
     this.rainbowMesh = mesh;
     const t0 = this.time;
     this.animators.push((t) => {
-      if (!this.rainbowMesh) return;
       const k = t - t0;
       m.opacity = 0.7 * Math.min(1, k / 0.9) * (k > 6 ? Math.max(0, 1 - (k - 6) / 1.5) : 1);
-      if (k > 7.5) { this.root.remove(mesh); g.dispose(); m.dispose(); this.rainbowMesh = null; }
+      if (k > 7.5) { this.root.remove(mesh); g.dispose(); m.dispose(); this.rainbowMesh = null; return DONE; }
     });
   }
 
@@ -1136,21 +1228,21 @@ export class Board {
   updateFxPools(dt) {
     const P = this.pools;
     if (!P || (!P.confs.length && !P.stars.length && !P.conf.count && !P.star.count)) return;
-    const m4 = this._m4 || (this._m4 = new THREE.Matrix4()), q = this._q || (this._q = new THREE.Quaternion()), sc = this._sc || (this._sc = new THREE.Vector3());
+    const m4 = this._m4, q = this._q, sc = this._sc;
     P.confs = P.confs.filter((c) => (c.life += dt) < 3.5 && c.pos.y > 0);
     P.confs.forEach((c, i) => {
       c.vel.y -= 9 * dt;
       c.vel.multiplyScalar(1 - dt * 1.2);
       c.pos.addScaledVector(c.vel, dt);
       c.rot.x += c.spin.x * dt; c.rot.y += c.spin.y * dt; c.rot.z += c.spin.z * dt;
-      P.conf.setMatrixAt(i, m4.compose(c.pos, q.setFromEuler(c.rot), sc.set(1, 1, 1)));
+      P.conf.setMatrixAt(i, m4.compose(c.pos, q.setFromEuler(c.rot), sc.setScalar(c.s || 1)));
       P.conf.setColorAt(i, c.color);
     });
     P.conf.count = P.confs.length;
     P.conf.instanceMatrix.needsUpdate = true;
     if (P.conf.instanceColor) P.conf.instanceColor.needsUpdate = true;
     // stars face the camera, twinkle, and fade out by shrinking and darkening
-    const camQ = this.camera.quaternion, roll = this._roll || (this._roll = new THREE.Quaternion()), fwd = this._fwd || (this._fwd = new THREE.Vector3(0, 0, 1));
+    const camQ = this.cam.quaternion, roll = this._roll || (this._roll = new THREE.Quaternion()), fwd = this._fwd || (this._fwd = new THREE.Vector3(0, 0, 1));
     P.stars = P.stars.filter((p) => (p.life += dt) < p.max);
     const col = this._col || (this._col = new THREE.Color());
     P.stars.forEach((p, i) => {
@@ -1162,7 +1254,7 @@ export class Board {
       const size = Math.max(0.001, p.size * Math.sin(Math.min(1, k * 4) * Math.PI / 2) * tw * (1 - k * 0.5) * (1 - k * k * 0.6));
       q.copy(camQ).multiply(roll.setFromAxisAngle(fwd, p.life * 2));
       P.star.setMatrixAt(i, m4.compose(p.pos, q, sc.set(size, size, size)));
-      P.star.setColorAt(i, col.copy(p.color).lerp(new THREE.Color('#ffffff'), 0.15));
+      P.star.setColorAt(i, col.copy(p.color).lerp(WHITE, 0.15));
     });
     P.star.count = P.stars.length;
     P.star.instanceMatrix.needsUpdate = true;
@@ -1174,19 +1266,21 @@ export class Board {
     this.time += dt;
     const t = this.time;
     fxTime.value = t;
+    fxLight.value = this.theme.tod === 'night' ? 0.45 : 1; // (each split-screen board updates just before it is drawn)
     this.updateFxPools(dt);
     // the little hop after a toot (not while the train lies crashed)
     if (this.tootAt !== undefined && !this.runs.some((r) => r.state === 'crash' && !r.ghost)) {
       const k = (t - this.tootAt) / 0.45, lb = this.train.parts[0].userData.body;
-      if (k < 1) lb.position.y = Math.sin(k * Math.PI) * 0.22;
+      this.hop = k < 1 ? Math.sin(k * Math.PI) * 0.22 : 0;
+      if (k < 1) lb.position.y = this.hop;
       else if (lb.position.y !== 0) lb.position.y = 0; // always land back on the rails, even after a slow frame
     }
     if (this.train?.driver) this.train.driver.userData.anim(t, dt, this.mood.driver);
     if (this.traps) {
       this.traps.mat.opacity = 0.35 + 0.3 * Math.abs(Math.sin(t * 6));
-      if (t > this.traps.until) { this.root.remove(this.traps.group); this.traps = null; }
+      if (t > this.traps.until) this.dropTraps();
     }
-    for (const a of this.animators) a(t, dt);
+    for (let i = 0; i < this.animators.length; i++) if (this.animators[i](t, dt) === DONE) this.animators.splice(i--, 1);
     if (this.poked) {
       // a poked toy hops and does a little spin (on its inner part, which no animator touches)
       const { obj, at } = this.poked, inner = obj.children[0];
@@ -1212,16 +1306,14 @@ export class Board {
     for (const run of this.runs) this.updateRun(run, dt);
     this.runs = this.runs.filter((r) => !r.dead);
 
-    for (const p of this.puffs) {
-      if (!p.alive) continue;
-      p.life += dt;
-      const k = p.life / p.max;
-      if (k >= 1) { p.alive = false; p.mesh.visible = false; continue; }
-      p.mesh.position.addScaledVector(p.vel, dt);
-      p.vel.multiplyScalar(1 - dt * 1.5);
-      p.mesh.scale.setScalar(p.size * (0.6 + k * 2.2));
-      p.mesh.material.opacity = 0.85 * (1 - k);
+    // waiting at the station with steam up
+    if (!this.runs.length && this.train?.parts[0].userData.chimney && t > (this.nextSigh || 0.8) && this.q.name !== 'low') {
+      this.nextSigh = t + 1.1 + Math.random() * 0.7;
+      const loco = this.train.parts[0], c = loco.localToWorld(tmpV.copy(loco.userData.chimney));
+      this.puff(c.x, c.y, c.z, 0.42, '#ffffff', false, 0.7);
     }
+    this.updatePuffs(dt);
+    this.updateLines(dt);
     for (const piece of this.piecesGroup.children) {
       const k = Math.min(1, (t - piece.userData.born) / 0.35);
       const s = k < 1 ? 1 + Math.sin(k * Math.PI) * 0.25 - (1 - k) * 0.9 : 1;
@@ -1304,6 +1396,9 @@ export class Board {
     const oy = valign === 'bottom' ? ((botY - b.minY) * height) / 2 : ((midY - (b.minY + b.maxY) / 2) * height) / 2;
     const ox = (((b.minX + b.maxX) / 2 - midX) * width) / 2;
     if (Math.abs(oy) > 0.5 || Math.abs(ox) > 0.5) cam.setViewOffset(width, height, ox, oy, width, height);
+    // for the ride-along camera: this lens shift, the one that puts a point in the middle of the free area, and that area's size
+    this.lens = { width, height, ox, oy, cx: (-midX * width) / 2, cy: (midY * height) / 2, freeX, freeY };
+    if (this.ride) this.ride.base = null; // the framing itself changed (a turned phone): not the player's hand
     this.hideBlockedIslands({ top, bottom, left, right }, height, b, oy, ox, width);
     if (this.critters?.volcano) {
       cam.updateProjectionMatrix();
@@ -1318,6 +1413,66 @@ export class Board {
     this.camDist = hi;
     this.camDir = dir;
     return { target, distance: hi };
+  }
+
+  // ---------- ride-along camera ----------
+  /**
+   * chase(true) right after run(): the camera glides down behind the player's train, follows it, and glides
+   * back when it stops (or when the player turns the board by hand). chase(false) sends it back early.
+   * Does nothing for people who asked their device for less motion. The frame loop draws with viewCamera(dt).
+   */
+  chase(on = true) {
+    if (!on) { if (this.ride) this.ride.on = false; return; }
+    if (!this.camTarget || (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
+    if (this.ride) Object.assign(this.ride, { on: true, hold: 0 });
+    else this.ride = { on: true, hold: 0, k: 0, off: 0, el: null, at: null, base: null };
+    if (!this.rideCam) this.rideCam = new THREE.PerspectiveCamera(this.camera.fov, 1, this.camera.near, this.camera.far);
+  }
+
+  /** The camera to draw this frame with: this.camera, or the ride-along camera while it is out. */
+  viewCamera(dt) {
+    const R = this.ride, base = this.camera, lens = this.lens;
+    if (!R || !lens) return base;
+    const run = this.runs.find((r) => !r.ghost);
+    // stay with the train for a moment after it stops (the bump, the first confetti), then go home
+    if (!run || (run.state !== 'moving' && (R.hold += dt) > 0.45)) R.on = false;
+    // turning or zooming the board by hand takes over from the ride
+    const dist0 = tmpV.copy(base.position).sub(this.camTarget).length();
+    if (R.base && R.base.distanceTo(base.position) > dist0 * 0.012) R.on = false;
+    R.base = (R.base || new THREE.Vector3()).copy(base.position);
+    R.k = THREE.MathUtils.clamp(R.k + (R.on ? dt / 1.3 : -dt / 0.95), 0, 1);
+    for (const g of this.signs || []) { const z = 1 - 0.45 * ease(R.k); g.o.scale.set(g.w * z, g.h * z, 1); } // the station signs would fill a close view
+    if (R.k <= 0 && !R.on) { this.ride = null; return base; }
+
+    // where the player's own camera is, seen from the middle of the board
+    const el0 = Math.asin(THREE.MathUtils.clamp(tmpV.y / dist0, -1, 1)), az0 = Math.atan2(tmpV.x, tmpV.z);
+    if (run) {
+      const s = run.route.startS + run.d, now = this.routePos(run.route, s), end = run.route.endS;
+      const back = this.routePos(run.route, s - 2.6), ahead = this.routePos(run.route, Math.min(end, s + 3.4)), look = this.routePos(run.route, Math.min(end, s + 1.3));
+      // behind the train, going by its general direction (not every wiggle), and never swinging all the way
+      // round: a train that comes towards the player is watched from the front
+      const swing = wrapAngle(Math.atan2(back.x - ahead.x, back.z - ahead.z) - az0);
+      R.off += (Math.sin(swing) * 1.1 - R.off) * (1 - Math.exp(-dt * 1.7));
+      if (!R.at) R.at = new THREE.Vector3(look.x, 0.5, look.z);
+      R.at.lerp(tmpV2.set((now.x + look.x) / 2, 0.5, (now.z + look.z) / 2), 1 - Math.exp(-dt * 6));
+      // higher up near a hill, so it is never between the camera and the train
+      let near = 9;
+      for (const h of this.hills.values()) near = Math.min(near, Math.hypot(h.position.x - now.x, h.position.z - now.z));
+      const el = THREE.MathUtils.degToRad(near < 4 ? 60 : 42);
+      R.el = R.el === null ? el : R.el + (el - R.el) * (1 - Math.exp(-dt * 2));
+    }
+    if (!R.at) { this.ride = null; return base; }
+    // near enough to see about four tiles, but at least 9 away: above every roof, tower and hill
+    const tan = Math.tan(THREE.MathUtils.degToRad(base.fov / 2));
+    const near = Math.max(9 / (2 * tan * base.aspect * lens.freeX), 7 / (2 * tan * lens.freeY), 9), dist1 = Math.min(near, dist0 * 0.85);
+    const e = ease(R.k), az = az0 + R.off * e, el = el0 + (Math.min(R.el, 1.2) - el0) * e, d = dist0 * (dist1 / dist0) ** e;
+    const cam = this.rideCam, tgt = tmpV2.copy(this.camTarget).lerp(R.at, e);
+    cam.position.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).multiplyScalar(d).add(tgt);
+    cam.lookAt(tgt);
+    cam.aspect = base.aspect;
+    cam.setViewOffset(lens.width, lens.height, lens.ox + (lens.cx - lens.ox) * e, lens.oy + (lens.cy - lens.oy) * e, lens.width, lens.height);
+    cam.updateMatrixWorld();
+    return cam;
   }
 
   /**
@@ -1427,7 +1582,7 @@ export class Board {
   /** Grid position (fractional: cell centres are whole numbers) under a normalised device coordinate. */
   pickPoint(ndcX, ndcY) {
     const ray = this._ray || (this._ray = new THREE.Raycaster());
-    ray.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.camera);
+    ray.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.cam);
     const hit = new THREE.Vector3();
     if (!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit)) return null;
     return { x: hit.x / CELL + (this.level.w - 1) / 2, y: hit.z / CELL + (this.level.h - 1) / 2 };
@@ -1436,7 +1591,7 @@ export class Board {
   /** Grid cell under a normalised device coordinate, or null. */
   pick(ndcX, ndcY) {
     const ray = new THREE.Raycaster();
-    ray.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.camera);
+    ray.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.cam);
     const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     const hit = new THREE.Vector3();
     if (!ray.ray.intersectPlane(plane, hit)) return null;
@@ -1447,9 +1602,11 @@ export class Board {
 
   dispose() {
     for (const r of this.runs) this.cancelRun(r);
-    this.scene.traverse((o) => {
-      if (o.geometry) o.geometry.dispose();
-    });
+    this.runs = [];
+    this.animators.length = 0;
+    // everything this board put on the graphics card: geometries, instance buffers, materials, textures of
+    // its own and (the big one) the shadow map of its sun. Cached things every board shares stay.
+    disposeTree(this.scene, { last: true });
   }
 }
 
@@ -1493,6 +1650,7 @@ function mulberry(a) {
 // Toy Town toys you can tap (their model is a wrapper with one inner part, see scenery2.js `bigger`)
 const SLEEPERS = new Set(['dino', 'goat']); // at night they lie asleep instead of walking about
 const NIGHT_CRITTERS = new Set(['volcano', 'truck', 'jackBox', 'xylophone', 'ufo', 'skyLanterns']); // toys don't sleep, nor do flying saucers
+const GLOWS = { house: 2.3, tower: 2.6, lamp: 3, lantern: 2.8, igloo: 2, pavilion: 2.6, rocket: 1.8, crystal: 1.6 }; // reach of the light round things that shine at night
 const POKEABLE = new Set(['teddy', 'spinTop', 'balloon', 'toyBlocks']);
 
 /**

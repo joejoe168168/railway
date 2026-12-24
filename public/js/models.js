@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { bean, mergeParts } from './fx.js';
+import { bean, mergeParts, shared, shiny, pebbly } from './fx.js';
 import { EXTRA_SCENERY } from './scenery2.js';
 
 export const CELL = 2;
@@ -14,14 +14,15 @@ const matCache = new Map();
 export function mat(color, opts = {}) {
   const key = color + JSON.stringify(opts);
   if (!matCache.has(key)) {
-    matCache.set(key, new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0, flatShading: true, ...opts }));
+    matCache.set(key, shared(new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0, flatShading: true, ...opts })));
   }
   return matCache.get(key);
 }
+let ballastM = null, railM = null;
 export const M = {
-  ballast: () => mat('#9b8f86', { roughness: 1 }),
-  sleeper: () => mat('#7a5232'),
-  rail: () => mat('#b8c2cc', { metalness: 0.75, roughness: 0.3, flatShading: false }),
+  ballast: () => ballastM || (ballastM = pebbly(shared(new THREE.MeshStandardMaterial({ color: '#b3a59a', roughness: 1, flatShading: true })))),
+  sleeper: () => mat('#8a5a36'),
+  rail: () => railM || (railM = shiny(shared(new THREE.MeshStandardMaterial({ color: '#c3ccd6', metalness: 0.5, roughness: 0.35 })), 0.9)),
   dark: () => mat('#2b2b33'),
   gold: () => mat('#f2c14e', { metalness: 0.6, roughness: 0.35 }),
   white: () => mat('#ffffff'),
@@ -503,13 +504,13 @@ export function tunnelHill(theme, [side, top], snowcap, rnd) {
   const round = theme !== 'city';
   const hgt = round ? 1.15 + rnd() * 0.15 : 1.45 + rnd() * 0.35;
   const W = CELL * 1.02;
-  g.add(mesh(new RoundedBoxGeometry(W, hgt, W, 2, 0.3), mat(side), 0, hgt / 2 - 0.02, 0));
+  g.add(mesh(new RoundedBoxGeometry(W, hgt, W, 3, round ? 0.42 : 0.3), mat(side, round ? { flatShading: false } : {}), 0, hgt / 2 - 0.02, 0));
   if (!round) g.add(mesh(new RoundedBoxGeometry(W * 0.94, 0.2, W * 0.94, 2, 0.09), mat(top), 0, hgt, 0));
   const r = rnd();
   let deco = null;
   if (round) {
     const R = W * 0.5, squash = 0.62 + rnd() * 0.12;
-    const dome = mesh(new THREE.SphereGeometry(R, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), mat(top), 0, hgt - 0.12, 0);
+    const dome = mesh(new THREE.SphereGeometry(R, 20, 9, 0, Math.PI * 2, 0, Math.PI / 2), mat(top, { flatShading: false }), 0, hgt - 0.12, 0);
     dome.scale.y = squash;
     g.add(dome);
     // a point on the dome and the way it faces, for things stuck onto it
@@ -646,7 +647,16 @@ export function makeScenery(kind, theme, rnd) {
 }
 
 // ---------- labels ----------
-export function textSprite(text, { bg = '#ffffff', fg = '#222', size = 1, font = 'bold 72px "Baloo 2", system-ui, sans-serif', pad = 26, radius = 30, border = null } = {}) {
+const labelCache = new Map(); // textures of the labels every board shows (START, GOAL, ?, ✖, ⛔)
+function labelSprite(tex, size) {
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false }));
+  sp.scale.set((tex.image.width / tex.image.height) * 0.5 * size, 0.5 * size, 1);
+  return sp;
+}
+/** A label that faces the camera. keep: its texture is shared by all boards (only for a few fixed texts). */
+export function textSprite(text, { bg = '#ffffff', fg = '#222', size = 1, font = 'bold 72px "Baloo 2", system-ui, sans-serif', pad = 26, radius = 30, border = null, keep = false } = {}) {
+  const key = keep && [text, bg, fg, font, pad, radius, border].join('|');
+  if (key && labelCache.has(key)) return labelSprite(labelCache.get(key), size);
   const c = document.createElement('canvas');
   const ctx = c.getContext('2d');
   ctx.font = font;
@@ -668,9 +678,9 @@ export function textSprite(text, { bg = '#ffffff', fg = '#222', size = 1, font =
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false }));
-  sp.scale.set((w / h) * 0.5 * size, 0.5 * size, 1);
-  return sp;
+  // (until the web font has arrived every board draws its own, or the first board's fallback font would stay)
+  if (key && document.fonts?.check(font)) labelCache.set(key, shared(tex));
+  return labelSprite(tex, size);
 }
 
 // ---------- stations ----------
@@ -736,21 +746,28 @@ export function station(kind, color) {
       g.add(hand);
     }
   }
-  const sign = textSprite(kind === 'start' ? '🚉 START' : '🏁 GOAL', { bg: kind === 'start' ? '#2f9e5b' : '#d9483b', fg: '#fff', size: 1.15 });
+  const sign = textSprite(kind === 'start' ? '🚉 START' : '🏁 GOAL', { bg: kind === 'start' ? '#2f9e5b' : '#d9483b', fg: '#fff', size: 1.15, keep: true });
   sign.position.set(bx, 2.35, 0);
   g.add(sign);
   return g;
 }
 
-function flag(style) {
+const flagCache = new Map();
+function flagTexture(style) {
+  if (flagCache.has(style)) return flagCache.get(style);
   const c = document.createElement('canvas');
   c.width = 64; c.height = 40;
   const ctx = c.getContext('2d');
   if (style === 'checker') {
     for (let y = 0; y < 4; y++) for (let x = 0; x < 6; x++) { ctx.fillStyle = (x + y) % 2 ? '#111' : '#fff'; ctx.fillRect(x * 11, y * 10, 11, 10); }
   } else { ctx.fillStyle = style; ctx.fillRect(0, 0, 64, 40); ctx.fillStyle = '#fff'; ctx.font = 'bold 28px sans-serif'; ctx.fillText('★', 20, 30); }
-  const tex = new THREE.CanvasTexture(c);
+  const tex = shared(new THREE.CanvasTexture(c));
   tex.colorSpace = THREE.SRGBColorSpace;
+  flagCache.set(style, tex);
+  return tex;
+}
+function flag(style) {
+  const tex = flagTexture(style);
   const geo = new THREE.PlaneGeometry(0.55, 0.34, 6, 1);
   geo.translate(0.275, 0, 0);
   const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, side: THREE.DoubleSide, roughness: 0.9 }));
@@ -805,7 +822,7 @@ export function patternTexture(pattern, color) {
     ctx.fillStyle = g; ctx.fillRect(0, 0, 128, 128);
     for (let i = 0; i < 40; i++) { ctx.fillStyle = i % 5 ? '#ffffff' : '#ffe066'; ctx.fillRect((i * 53) % 128, (i * 37) % 128, i % 7 ? 2 : 4, i % 7 ? 2 : 4); }
   }
-  const t = new THREE.CanvasTexture(c);
+  const t = shared(new THREE.CanvasTexture(c));
   t.colorSpace = THREE.SRGBColorSpace;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   patternCache.set(key, t);
@@ -820,7 +837,8 @@ export function makeTrain(color, { ghost = false, skin = null, driver = false, m
   const darker = base.clone().multiplyScalar(0.62);
   const light = base.clone().lerp(new THREE.Color('#ffffff'), 0.45);
   const m = (c, o = {}) => {
-    const mm = new THREE.MeshStandardMaterial({ color: c, roughness: 0.55, metalness: 0.1, flatShading: true, ...o });
+    const mm = new THREE.MeshStandardMaterial({ color: c, roughness: 0.55, metalness: 0.1, ...o });
+    if (!ghost && mm.roughness < 0.7) shiny(mm, mm.metalness > 0.3 ? 1 : 0.6); // lacquered toy paint and polished brass
     if (ghost) { mm.transparent = true; mm.opacity = 0.4; mm.depthWrite = false; }
     return mm;
   };
@@ -829,11 +847,16 @@ export function makeTrain(color, { ghost = false, skin = null, driver = false, m
   const body = m(paint.map ? '#ffffff' : base, paint), dark = m('#2b2b33'), gold = m('#f2c14e', { metalness: 0.6, roughness: 0.3 }), wheelM = m(pattern === 'gold' ? '#2b2b33' : '#c0392b'), cab = m(darker);
   const wheels = [];
   const part = (geo, mt, x, y, z, parent) => { const o = new THREE.Mesh(geo, mt); o.position.set(x, y, z); o.castShadow = !ghost; parent.add(o); return o; };
-  const addWheels = (parent, xs, r, { wheelMat = wheelM, hubMat = gold } = {}) => {
+  const tyre = m('#454b58', { metalness: 0.4, roughness: 0.35 }), spokeM = m('#ffd9a0', { roughness: 0.6 });
+  const addWheels = (parent, xs, r, { wheelMat = wheelM, hubMat = gold, spokes = true } = {}) => {
     for (const x of xs) for (const z of [-0.33, 0.33]) {
-      const wgt = part(new THREE.CylinderGeometry(r, r, 0.08, 16), wheelMat, x, r + 0.12, z, parent);
+      const wgt = part(new THREE.CylinderGeometry(r, r, 0.08, 18), spokes ? tyre : wheelMat, x, r + 0.12, z, parent);
       wgt.rotation.x = Math.PI / 2;
-      part(new THREE.CylinderGeometry(r * 0.35, r * 0.35, 0.1, 8), hubMat, 0, 0, 0, wgt);
+      if (spokes && !ghost) { // a painted disc inside a steel tyre, with spokes so you can see it turn
+        part(new THREE.CylinderGeometry(r * 0.8, r * 0.8, 0.09, 16), wheelMat, 0, 0, 0, wgt);
+        for (const a of [0, Math.PI / 2]) part(new THREE.BoxGeometry(r * 1.5, 0.1, r * 0.17).rotateY(a), spokeM, 0, 0, 0, wgt);
+      }
+      part(new THREE.CylinderGeometry(r * 0.32, r * 0.32, 0.115, 10), hubMat, 0, 0, 0, wgt);
       wheels.push({ mesh: wgt, r });
     }
   };
@@ -934,7 +957,7 @@ export function makeTrain(color, { ghost = false, skin = null, driver = false, m
     for (const sd of [-1, 1]) { const w = part(new THREE.CylinderGeometry(0.1, 0.1, 0.03, 14).rotateZ(Math.PI / 2), brass, -0.17, 0, sd * 0.1, key); w.scale.set(1, 1, 1); }
     lb.add(key);
     loco.userData.key = key;
-    addWheels(lb, [-0.42, 0.42], 0.2, { wheelMat: wood, hubMat: body });
+    addWheels(lb, [-0.42, 0.42], 0.2, { wheelMat: wood, hubMat: body, spokes: false });
     loco.userData.eyes = addFace(lb, 0.705, 0.64, 0);
   } else if (engine === 'dino') {
     // a dinosaur engine: a painted boiler body with orange plates along its back, a long neck curving up
@@ -961,24 +984,48 @@ export function makeTrain(color, { ghost = false, skin = null, driver = false, m
     addWheels(lb, [-0.45, 0.0, 0.45], 0.16);
     loco.userData.eyes = addFace(lb, 1.13, 1.27, 0.25, 0.55); // on the front of its head
   } else {
+    const cream = m('#fff1cf');
     part(new THREE.BoxGeometry(1.5, 0.14, 0.62), dark, 0, 0.3, 0, lb);
-    const boiler = part(new THREE.CylinderGeometry(0.28, 0.28, 0.95, 14), body, 0.18, 0.62, 0, lb);
+    part(new RoundedBoxGeometry(1.46, 0.05, 0.76, 1, 0.02), cream, 0.02, 0.4, 0, lb); // running board
+    const boiler = part(new THREE.CylinderGeometry(0.28, 0.28, 0.95, 24), body, 0.18, 0.62, 0, lb);
     boiler.rotation.z = Math.PI / 2;
-    for (const x of [-0.05, 0.35]) { const band = part(new THREE.CylinderGeometry(0.29, 0.29, 0.05, 14), gold, x, 0.62, 0, lb); band.rotation.z = Math.PI / 2; }
-    const front = part(new THREE.CylinderGeometry(0.29, 0.29, 0.1, 14), dark, 0.68, 0.62, 0, lb);
+    for (const x of [-0.1, 0.17, 0.44]) { const band = part(new THREE.CylinderGeometry(0.288, 0.288, 0.035, 24), gold, x, 0.62, 0, lb); band.rotation.z = Math.PI / 2; }
+    const front = part(new THREE.CylinderGeometry(0.29, 0.3, 0.1, 24), dark, 0.68, 0.62, 0, lb);
     front.rotation.z = Math.PI / 2;
-    part(new THREE.CylinderGeometry(0.13, 0.08, 0.34, 10), dark, 0.52, 1.0, 0, lb);
-    part(new THREE.CylinderGeometry(0.15, 0.15, 0.05, 10), gold, 0.52, 1.17, 0, lb);
-    part(new THREE.SphereGeometry(0.12, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), gold, 0.15, 0.88, 0, lb);
-    part(new THREE.BoxGeometry(0.52, 0.62, 0.66), cab, -0.48, 0.72, 0, lb);
-    part(new THREE.BoxGeometry(0.66, 0.06, 0.78), dark, -0.48, 1.06, 0, lb);
-    for (const z of [-0.335, 0.335]) part(new THREE.BoxGeometry(0.24, 0.2, 0.02), m('#bfe6ff', { emissive: '#ffe9a8', emissiveIntensity: 0.3 }), -0.45, 0.85, z, lb);
-    const lamp = part(new THREE.SphereGeometry(0.08, 8, 6), m('#fff6c2', { emissive: '#ffe680', emissiveIntensity: 1.2 }), 0.74, 0.88, 0, lb);
+    // chimney with a brass lip, a sand dome, a steam dome and the whistle
+    part(new THREE.CylinderGeometry(0.11, 0.09, 0.3, 16), dark, 0.52, 0.99, 0, lb);
+    part(new THREE.CylinderGeometry(0.16, 0.11, 0.1, 16), dark, 0.52, 1.14, 0, lb);
+    part(new THREE.CylinderGeometry(0.165, 0.165, 0.035, 16), gold, 0.52, 1.2, 0, lb);
+    part(new THREE.SphereGeometry(0.12, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), gold, 0.2, 0.87, 0, lb);
+    part(new THREE.CylinderGeometry(0.075, 0.09, 0.07, 14), cab, -0.06, 0.92, 0, lb);
+    part(new THREE.SphereGeometry(0.075, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), cab, -0.06, 0.955, 0, lb);
+    part(new THREE.CylinderGeometry(0.018, 0.018, 0.13, 6), gold, -0.17, 0.98, 0.1, lb);
+    part(new THREE.SphereGeometry(0.028, 8, 6), gold, -0.17, 1.05, 0.1, lb);
+    for (const z of [-0.27, 0.27]) part(new THREE.CylinderGeometry(0.012, 0.012, 0.86, 6).rotateZ(Math.PI / 2), gold, 0.2, 0.75, z, lb); // handrails
+    // cab: rounded corners, a cream stripe, framed windows and an arched roof
+    part(new RoundedBoxGeometry(0.52, 0.64, 0.68, 2, 0.05), cab, -0.48, 0.72, 0, lb);
+    part(new RoundedBoxGeometry(0.535, 0.05, 0.695, 1, 0.02), cream, -0.48, 0.62, 0, lb);
+    const top = part(new THREE.CylinderGeometry(0.42, 0.42, 0.68, 18, 1, false, 0, Math.PI).rotateZ(Math.PI / 2), dark, -0.48, 1.0, 0, lb);
+    top.scale.set(1, 0.42, 1);
+    part(new RoundedBoxGeometry(0.7, 0.04, 0.86, 1, 0.02), gold, -0.48, 1.0, 0, lb);
+    for (const z of [-0.342, 0.342]) {
+      part(new RoundedBoxGeometry(0.3, 0.26, 0.02, 1, 0.01), cream, -0.46, 0.82, z, lb);
+      part(new THREE.BoxGeometry(0.24, 0.2, 0.035), glass, -0.46, 0.82, z, lb);
+    }
+    // headlamp in a brass housing
+    part(new THREE.CylinderGeometry(0.1, 0.085, 0.12, 14).rotateZ(-Math.PI / 2), gold, 0.68, 0.96, 0, lb);
+    const lamp = part(new THREE.SphereGeometry(0.08, 12, 8), m('#fff6c2', { emissive: '#ffe680', emissiveIntensity: 1.2 }), 0.73, 0.96, 0, lb);
+    lamp.scale.x = 0.5;
     lamp.castShadow = false;
-    // cow-catcher: low, so it doesn't cover the smile
-    const catcher = part(new THREE.ConeGeometry(0.33, 0.3, 4), m('#d63c32'), 0.82, 0.23, 0, lb);
+    // buffer beam with two round buffers, and a low cow-catcher that doesn't cover the smile
+    part(new RoundedBoxGeometry(0.07, 0.13, 0.7, 1, 0.02), m('#d63c32'), 0.77, 0.33, 0, lb);
+    for (const z of [-0.24, 0.24]) {
+      part(new THREE.CylinderGeometry(0.035, 0.035, 0.1, 8).rotateZ(Math.PI / 2), dark, 0.84, 0.34, z, lb);
+      part(new THREE.CylinderGeometry(0.07, 0.07, 0.025, 12).rotateZ(Math.PI / 2), dark, 0.9, 0.34, z, lb);
+    }
+    const catcher = part(new THREE.ConeGeometry(0.33, 0.3, 4), m('#d63c32'), 0.82, 0.2, 0, lb);
     catcher.rotation.set(0, 0, -Math.PI / 2);
-    catcher.scale.set(0.55, 1, 0.75);
+    catcher.scale.set(0.4, 1, 0.75);
     addWheels(lb, [-0.45, 0.0, 0.45], 0.16);
     if (!ghost) {
       // coupling rods: a bar along each side joining a crank pin on every wheel, going round with them
@@ -1056,7 +1103,7 @@ export function makeTrain(color, { ghost = false, skin = null, driver = false, m
         b.rotation.y = i * 0.35;
       });
     }
-    addWheels(cb, [-0.32, 0.32], 0.17, { wheelMat: wood, hubMat: body });
+    addWheels(cb, [-0.32, 0.32], 0.17, { wheelMat: wood, hubMat: body, spokes: false });
     car.userData.body = cb;
     return car;
   };
@@ -1093,25 +1140,49 @@ export function makeTrain(color, { ghost = false, skin = null, driver = false, m
   const car1 = engine === 'bullet' ? sleekCar() : engine === 'tram' ? tramCar() : engine === 'toy' ? toyCar(true) : engine === 'dino' ? dinoCar(true) : new THREE.Group();
   const c1b = new THREE.Group();
   if (!ownCars) car1.add(c1b);
-  part(new THREE.BoxGeometry(1.1, 0.12, 0.6), dark, 0, 0.28, 0, c1b);
-  part(new THREE.BoxGeometry(1.02, 0.5, 0.66), paint.map ? body : m(light), 0, 0.6, 0, c1b);
-  part(new THREE.BoxGeometry(1.04, 0.1, 0.68), body, 0, 0.42, 0, c1b);
-  // arched roof along the length of the coach (a half cylinder lying on its side, flattened)
-  const roof = part(new THREE.CylinderGeometry(0.38, 0.38, 1.1, 14, 1, false, 0, Math.PI), body, 0, 0.84, 0, c1b);
-  roof.rotation.z = Math.PI / 2;
-  roof.scale.set(0.42, 1, 1);
-  part(new THREE.BoxGeometry(1.12, 0.05, 0.74), dark, 0, 0.85, 0, c1b); // eaves
-  for (const x of [-0.3, 0, 0.3]) for (const z of [-0.335, 0.335]) part(new THREE.BoxGeometry(0.18, 0.18, 0.02), m('#bfe6ff', { emissive: '#ffe9a8', emissiveIntensity: 0.3 }), x, 0.66, z, c1b);
+  const creamM = m('#fff1cf');
+  if (!ownCars) {
+    part(new THREE.BoxGeometry(1.1, 0.12, 0.6), dark, 0, 0.28, 0, c1b);
+    part(new RoundedBoxGeometry(1.06, 0.54, 0.68, 2, 0.05), paint.map ? body : m(light), 0, 0.6, 0, c1b);
+    part(new RoundedBoxGeometry(1.08, 0.18, 0.7, 2, 0.04), body, 0, 0.44, 0, c1b);
+    part(new RoundedBoxGeometry(1.085, 0.03, 0.705, 1, 0.01), gold, 0, 0.55, 0, c1b); // a brass line
+    // arched roof along the length of the coach (a half cylinder lying on its side, flattened), with two vents
+    const roof = part(new THREE.CylinderGeometry(0.4, 0.4, 1.14, 20, 1, false, 0, Math.PI), body, 0, 0.86, 0, c1b);
+    roof.rotation.z = Math.PI / 2;
+    roof.scale.set(0.42, 1, 1);
+    for (const x of [-0.28, 0.28]) part(new THREE.CylinderGeometry(0.05, 0.06, 0.06, 10), gold, x, 1.04, 0, c1b);
+    part(new RoundedBoxGeometry(1.16, 0.045, 0.82, 1, 0.02), dark, 0, 0.86, 0, c1b); // eaves
+    for (const x of [-0.33, 0, 0.33]) for (const z of [-0.34, 0.34]) {
+      part(new RoundedBoxGeometry(0.24, 0.22, 0.02, 1, 0.01), creamM, x, 0.7, z, c1b);
+      part(new THREE.BoxGeometry(0.18, 0.16, 0.035), glass, x, 0.7, z, c1b);
+    }
+  }
   if (!ownCars) { addWheels(c1b, [-0.32, 0.32], 0.13); car1.userData.body = c1b; }
 
   // cargo wagon with colourful boxes (steam only)
   const car2 = engine === 'bullet' ? sleekCar() : engine === 'tram' ? tramCar() : engine === 'toy' ? toyCar(false) : engine === 'dino' ? dinoCar(false) : new THREE.Group();
   const c2b = new THREE.Group();
   if (!ownCars) car2.add(c2b);
-  part(new THREE.BoxGeometry(1.1, 0.12, 0.6), dark, 0, 0.28, 0, c2b);
-  part(new THREE.BoxGeometry(1.0, 0.28, 0.64), m('#8b5a3c'), 0, 0.48, 0, c2b);
-  const cargo = ['#ffd23f', '#3fa9e0', '#ff6b9a', '#6bd36b'];
-  cargo.forEach((c, i) => part(new THREE.BoxGeometry(0.26, 0.24, 0.26), m(c), -0.3 + (i % 2) * 0.32 + (i > 1 ? 0.28 : 0), 0.74, (i % 2 ? 0.12 : -0.12), c2b).rotation.y = i * 0.4);
+  if (!ownCars) {
+    part(new THREE.BoxGeometry(1.1, 0.12, 0.6), dark, 0, 0.28, 0, c2b);
+    // an open wooden wagon: plank sides with a gap between the boards and brass corner straps
+    const plank = m('#a56a3c', { roughness: 0.8, metalness: 0 });
+    part(new THREE.BoxGeometry(1.0, 0.24, 0.6), m('#6b4226', { roughness: 0.8, metalness: 0 }), 0, 0.46, 0, c2b);
+    for (const y of [0.41, 0.54]) part(new RoundedBoxGeometry(1.06, 0.105, 0.68, 1, 0.02), plank, 0, y, 0, c2b);
+    for (const x of [-0.42, 0.42]) part(new THREE.BoxGeometry(0.07, 0.26, 0.695), gold, x, 0.48, 0, c2b);
+    // presents, each with a ribbon
+    ['#ffd23f', '#3fa9e0', '#ff6b9a', '#6bd36b'].forEach((c, i) => {
+      const box = new THREE.Group();
+      box.position.set(-0.3 + (i % 2) * 0.32 + (i > 1 ? 0.28 : 0), 0.71, i % 2 ? 0.12 : -0.12);
+      box.rotation.y = i * 0.4;
+      c2b.add(box);
+      part(new RoundedBoxGeometry(0.26, 0.24, 0.26, 2, 0.025), m(c), 0, 0, 0, box);
+      const ribbon = i % 2 ? creamM : m('#e8453c');
+      part(new THREE.BoxGeometry(0.05, 0.25, 0.27), ribbon, 0, 0, 0, box);
+      part(new THREE.BoxGeometry(0.27, 0.25, 0.05), ribbon, 0, 0, 0, box);
+      for (const sd of [-1, 1]) part(new THREE.SphereGeometry(0.035, 8, 6).scale(1.3, 0.8, 0.8), ribbon, sd * 0.04, 0.14, 0, box);
+    });
+  }
   if (!ownCars) { addWheels(c2b, [-0.32, 0.32], 0.13); car2.userData.body = c2b; }
 
   const group = new THREE.Group();

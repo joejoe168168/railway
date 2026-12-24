@@ -6,6 +6,7 @@
 // is a single draw call.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { shared } from './fx.js';
 
 const WINGS = ['#ff8a3d', '#ffd23f', '#5ec8f2', '#ff6fa8', '#b388ff', '#ffffff'];
 
@@ -390,7 +391,7 @@ function zzzSprites(root) {
     g.strokeText('Z', 32, 34);
     g.fillStyle = '#ffffff';
     g.fillText('Z', 32, 34);
-    zTex = new THREE.CanvasTexture(c);
+    zTex = shared(new THREE.CanvasTexture(c));
   }
   const zs = [0, 1, 2].map(() => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: zTex, transparent: true, depthWrite: false })); root.add(sp); return sp; });
   return (t, at) => zs.forEach((sp, i) => {
