@@ -17,6 +17,7 @@ const CORE = [
   'vendor/three/build/three.module.js', 'vendor/three/build/three.core.js',
   'vendor/three/addons/controls/OrbitControls.js', 'vendor/three/addons/geometries/RoundedBoxGeometry.js', 'vendor/three/addons/utils/BufferGeometryUtils.js',
   'icons/icon-192.png',
+  'js/arcade/twist-core.js',
 ];
 const PAGE = './'; // every page address (/, /index.html, /?room=ABCD, /?track=...) is this one document
 const SLOW_PAGE_MS = 5000; // no answer to a page load by then, and a saved copy: open that
