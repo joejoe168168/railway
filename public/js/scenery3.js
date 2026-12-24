@@ -6,12 +6,12 @@
 // one mesh with a colour per corner.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { fxTime } from './fx.js';
+import { fxTime, shared } from './fx.js';
 
 const cache = new Map();
 const mat = (color, o = {}) => {
   const k = color + JSON.stringify(o);
-  if (!cache.has(k)) cache.set(k, new THREE.MeshStandardMaterial({ color, roughness: 0.8, flatShading: true, ...o }));
+  if (!cache.has(k)) cache.set(k, shared(new THREE.MeshStandardMaterial({ color, roughness: 0.8, flatShading: true, ...o })));
   return cache.get(k);
 };
 /** Glows in its own colour by day and by night (at night the board turns dimmer glows into yellow windows). */

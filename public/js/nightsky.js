@@ -2,8 +2,11 @@
 // wakes up, smiles and sends a few shooting stars across the sky) and the odd shooting star on its own.
 // The moon is two sprites (its glow and its face) and the shooting stars are one instanced mesh.
 import * as THREE from 'three';
+import { shared } from './fx.js';
 
+const cache = {}; // the two faces and the glow, drawn once
 function moonTexture(awake) {
+  if (cache[awake]) return cache[awake];
   const S = 256, c = document.createElement('canvas');
   c.width = c.height = S;
   const g = c.getContext('2d'), r = S * 0.46, cx = S / 2, cy = S / 2;
@@ -44,12 +47,13 @@ function moonTexture(awake) {
   } else {
     g.beginPath(); g.arc(cx, cy + r * 0.16, r * 0.14, Math.PI * 0.2, Math.PI * 0.8); g.stroke();
   }
-  const tex = new THREE.CanvasTexture(c);
+  const tex = shared(new THREE.CanvasTexture(c));
   tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  return (cache[awake] = tex);
 }
 
 function glowTexture() {
+  if (cache.glow) return cache.glow;
   const S = 128, c = document.createElement('canvas');
   c.width = c.height = S;
   const g = c.getContext('2d');
@@ -59,7 +63,7 @@ function glowTexture() {
   grd.addColorStop(1, 'rgba(255, 230, 160, 0)');
   g.fillStyle = grd;
   g.fillRect(0, 0, S, S);
-  return new THREE.CanvasTexture(c);
+  return (cache.glow = shared(new THREE.CanvasTexture(c)));
 }
 
 /** A streak that is bright at its head (+y) and fades to nothing at its tail. */
