@@ -33,7 +33,7 @@ export function mulberry32(a) {
 
 // rocks: chance a decoy siding is a long "lure" ending at a stone. lure: its longest length.
 // cross: crossings on the route. tunnels: hidden stretches of the real line (dead-end sidings
-// can end inside a hill too).
+// can end inside a hill too). They are at most; minCross / minTunnels (1 if left out) say how many there must be.
 export const DIFFICULTY = {
   easy:     { label: 'Easy',     w: 6, h: 6, gaps: [1, 1], minLen: 7,  maxLen: 16, decoy: 0.0,  consec: 0.0, rocks: 0,    lure: 3, theme: 'meadow' },
   moderate: { label: 'Moderate', w: 7, h: 7, gaps: [2, 2], minLen: 10, maxLen: 22, decoy: 0.35, consec: 0.2, rocks: 0.15, lure: 3, theme: 'autumn' },
@@ -48,6 +48,8 @@ export const DIFFICULTY = {
   garden:   { label: 'Garden',   w: 9, h: 9, gaps: [4, 5], minLen: 18, maxLen: 42, decoy: 0.95, consec: 0.6, rocks: 0.55, lure: 5, cross: 1, tunnels: 1, theme: 'garden' },
   toy:      { label: 'Toy Town', w: 9, h: 9, gaps: [5, 6], minLen: 20, maxLen: 46, decoy: 1.0,  consec: 0.6, rocks: 0.6,  lure: 5, cross: 1, tunnels: 1, theme: 'toy' },
   dino:     { label: 'Dino Valley', w: 9, h: 9, gaps: [5, 6], minLen: 20, maxLen: 46, decoy: 1.0,  consec: 0.6, rocks: 0.75, lure: 5, cross: 1, tunnels: 1, theme: 'dino' },
+  harbour:  { label: 'Harbour City', w: 9, h: 9, gaps: [5, 6], minLen: 22, maxLen: 48, decoy: 1.0, consec: 0.6, rocks: 0.75, lure: 5, cross: 2, minCross: 2, tunnels: 1, theme: 'harbour' },
+  spooky:   { label: 'Spooky Hollow', w: 9, h: 9, gaps: [6, 6], minLen: 22, maxLen: 48, decoy: 1.0, consec: 0.6, rocks: 0.8, lure: 5, cross: 1, tunnels: 2, minTunnels: 2, theme: 'spooky' },
   ultimate: { label: 'Ultimate', w: 9, h: 9, gaps: [5, 6], minLen: 20, maxLen: 46, decoy: 1.0,  consec: 0.6, rocks: 0.7,  lure: 5, cross: 2, tunnels: 2, theme: 'candy' },
 };
 
@@ -74,6 +76,11 @@ export const WORLDS = [
     intro: ['🧸 Toy Town', 'A train set in the playroom! Teddies, building blocks and balloons. Up to six pieces to find!'] },
   { theme: 'dino', name: 'Dino Valley', difficulty: 'dino', icon: '🦕', blurb: '5–6 pieces · crossings · jungle hills',
     intro: ['🦕 Dino Valley', 'Long, long ago! Ferns, giant eggs and a friendly long-neck dinosaur. Watch out for boulders on the rails.'] },
+  // tods: the time of day of each level (d day, s sunset, n night); these two are at their best in the evening
+  { theme: 'harbour', name: 'Harbour City', difficulty: 'harbour', icon: '🌉', blurb: '5–6 pieces · busy crossings', tods: 'ddsdsnsdsn',
+    intro: ['🌉 Harbour City', 'Ding ding! Trams, neon lights and boats with red sails. Watch the crossings, and tap the ferry to hear it toot!'] },
+  { theme: 'spooky', name: 'Spooky Hollow', difficulty: 'spooky', icon: '👻', blurb: '6 pieces · two tunnels', tods: 'dsdnsdsnsn',
+    intro: ['👻 Spooky Hollow', 'Grinning pumpkins, a wobbly old house and very friendly ghosts. Tap a ghost to hear it say boo!'] },
 ];
 export const LEVELS_PER_WORLD = 10;
 export const TOTAL_LEVELS = WORLDS.length * LEVELS_PER_WORLD;
@@ -103,12 +110,15 @@ export function campaignParams(n) {
     cross: base.cross ? (i < 4 ? 1 : base.cross) : 0,
     tunnels: base.tunnels ? (i < 4 ? 1 : base.tunnels) : 0,
     tunnelLures: base.tunnels ? (i < 3 ? 0 : 0.7) : 0,
+    minCross: base.minCross,
+    minTunnels: base.minTunnels,
     theme: world.theme,
     difficulty: world.difficulty,
   };
   // the middle of every world is at sunset and its last level at night
   if (i === 4) p.tod = 'sunset';
   if (i === 9) p.tod = 'night';
+  if (world.tods) p.tod = { d: 'day', s: 'sunset', n: 'night' }[world.tods[i]];
   // Gentle start: train comes from the south, so "left" really is left.
   if (wi === 0 && i < 4) p.startSide = S;
   if (wi === 0 && i < 3) p.forceChoices = [['S'], ['L'], ['R']][i];
@@ -135,6 +145,8 @@ export function randomParams(difficulty, seed) {
     cross: base.cross || 0,
     tunnels: base.tunnels || 0,
     tunnelLures: base.tunnels ? 0.7 : 0,
+    minCross: base.minCross,
+    minTunnels: base.minTunnels,
     theme: base.theme,
     // most puzzles are in daylight, some at sunset or at night
     tod: ((r) => (r < 0.15 ? 'night' : r < 0.4 ? 'sunset' : 'day'))(rng()),
@@ -155,8 +167,17 @@ const SCENERY = {
   garden: [['blossomTree', 30], ['bamboo', 16], ['lantern', 12], ['pavilion', 5], ['koiPond', 6], ['flowers', 10], ['rock', 6], ['house', 5]],
   toy:    [['toyBlocks', 18], ['teddy', 9], ['spinTop', 8], ['balloon', 10], ['duckPond', 5], ['tree', 18], ['house', 8], ['flowers', 8]],
   dino:   [['fern', 26], ['cycad', 16], ['palm', 10], ['dinoEgg', 8], ['rock', 14], ['pond', 5], ['bush', 8]],
+  harbour: [['hkTower', 24], ['hkFlats', 16], ['neonSign', 13], ['market', 13], ['containers', 9], ['crane', 7], ['banyan', 14], ['crates', 9]],
+  spooky: [['crookedTree', 28], ['jackLantern', 20], ['mushrooms', 13], ['cauldron', 6], ['candles', 9], ['spookLamp', 9], ['webFence', 8], ['candyCorn', 7]],
   candy:  [['lollipop', 22], ['candyCane', 16], ['cupcake', 12], ['gumdrop', 22], ['pond', 5], ['house', 6]],
 };
+
+// Worlds with one big landmark in a back corner of the rim (2 x 2 cells, where no station can stand).
+const LANDMARK = { harbour: 'ferrisWheel', spooky: 'hauntedHouse' };
+// Things with a face look towards the camera (+z), give or take.
+const FACING = new Set(['hkFlats', 'neonSign', 'market', 'jackLantern', 'webFence', 'crates', 'crane']);
+// Too tall to stand among the tracks: inside the grid something low takes their place.
+const LOW_INSTEAD = { hkTower: 'banyan', hkFlats: 'market', crane: 'containers', neonSign: 'crates' };
 
 function pickWeighted(rng, list) {
   const total = list.reduce((s, [, w]) => s + w, 0);
@@ -173,19 +194,29 @@ export function scatterScenery({ rng, w, h, theme, tiles, reserved = new Set(), 
   const kinds = SCENERY[theme] || SCENERY.meadow;
   const scenery = [];
   const R = 2;
+  const landmark = LANDMARK[theme];
+  const corner = landmark ? (rng() < 0.5 ? -2 : w) : null; // its left column
+  // Harbour City keeps one edge of the rim empty for the tram: the front, or a side when a station stands there
+  const taken = (test) => [...reserved].some((k) => { const [x, y] = k.split(',').map(Number); return test(x, y); });
+  const street = theme !== 'harbour' ? () => false : [(x, y) => y === h + 1, (x) => x === w + 1, (x) => x === -2].find((side) => !taken(side)) || (() => false);
   for (let y = -R; y < h + R; y++) {
     for (let x = -R; x < w + R; x++) {
       const inside = x >= 0 && y >= 0 && x < w && y < h;
       if (inside && tiles[y][x]) continue;
       if (reserved.has(x + ',' + y)) continue;
+      if (street(x, y)) continue;
+      if (landmark && y < 0 && (x === corner || x === corner + 1)) continue;
       if (rng() > (inside ? dIn : dOut)) continue;
       let kind = pickWeighted(rng, kinds);
       if (!inside && (kind === 'pond' || kind === 'house') && rng() < 0.5) kind = kinds[0][0];
       if (inside && (kind === 'tower' || kind === 'peak')) kind = kind === 'tower' ? 'house' : 'rock'; // tall things would hide the track
       if (inside && kind === 'balloon') kind = 'toyBlocks'; // a balloon on its string would hang over the rails
-      scenery.push({ x, y, kind, rot: rng() * Math.PI * 2, scale: 0.8 + rng() * 0.4, ox: (rng() - 0.5) * 0.5, oz: (rng() - 0.5) * 0.5, r: rng() });
+      if (inside && LOW_INSTEAD[kind]) kind = LOW_INSTEAD[kind];
+      const rot = rng() * (FACING.has(kind) ? 1 : Math.PI * 2);
+      scenery.push({ x, y, kind, rot: FACING.has(kind) ? rot - 0.5 : rot, scale: 0.8 + rng() * 0.4, ox: (rng() - 0.5) * 0.5, oz: (rng() - 0.5) * 0.5, r: rng() });
     }
   }
+  if (landmark) scenery.push({ x: corner + 0.5, y: -1.5, kind: landmark, rot: corner < 0 ? 0.3 : -0.3, scale: 1.6, ox: 0, oz: 0, r: rng() });
   return scenery;
 }
 
@@ -251,7 +282,7 @@ function tryGenerate(rng, p, dropForced) {
       const ho = turn(hin, c);
       const nx = x + DX[ho], ny = y + DY[ho];
       if (!inGrid(nx, ny)) {
-        if (len >= p.minLen && ho !== side && crossed.size >= Math.min(1, wantCross)) { exitHeading = ho; return true; }
+        if (len >= p.minLen && ho !== side && crossed.size >= Math.min(p.minCross || 1, wantCross)) { exitHeading = ho; return true; }
         continue;
       }
       if (len + 1 > p.maxLen) continue;
@@ -369,7 +400,7 @@ function tryGenerate(rng, p, dropForced) {
       for (const [x, y] of cells) hid.add(x + ',' + y);
       made++;
     }
-    if (!made) return null;
+    if (made < Math.min(p.minTunnels || 1, p.tunnels)) return null;
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const t = tiles[y][x];
       if ((t?.type === 'rock' || t?.type === 'buffer') && rng() < (p.tunnelLures || 0) && ok([[x, y]])) hid.add(x + ',' + y);

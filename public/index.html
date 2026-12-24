@@ -91,7 +91,7 @@
           <button class="big-btn trip" id="btn-trip" aria-label="Today's Trip"><span>🧭</span><span class="hero-txt">Today's Trip<small id="trip-sub">3 new puzzles</small></span><span class="trip-dots" id="trip-dots"></span></button>
         </div>
         <div class="menu-grid">
-          <button class="big-btn c-green" data-go="levels"><span>🗺️</span>Adventure<small id="adv-sub">140 levels</small></button>
+          <button class="big-btn c-green" data-go="levels"><span>🗺️</span>Adventure<small id="adv-sub">160 levels</small></button>
           <button class="big-btn c-orange" data-go="quick"><span>🎲</span>Quick Play<small>Random puzzle · ⏱️ Rush</small></button>
           <button class="big-btn c-pink" data-go="arcade"><span>🎮</span>Mini-games<small>Four new ways to play</small></button>
           <button class="big-btn c-brown" id="btn-builder"><span>🛠️</span>Track Builder<small>Make your own puzzle</small></button>
@@ -141,6 +141,8 @@
         <button class="diff-btn d-garden" data-diff="garden"><b>Garden</b><span>4–5 pieces · blossoms</span><i>🌸</i></button>
         <button class="diff-btn d-toy" data-diff="toy"><b>Toy Town</b><span>5–6 pieces · playroom</span><i>🧸</i></button>
         <button class="diff-btn d-dino" data-diff="dino"><b>Dino Valley</b><span>5–6 pieces · jungle</span><i>🦕</i></button>
+        <button class="diff-btn d-harbour" data-diff="harbour"><b>Harbour City</b><span>5–6 pieces · crossings</span><i>🌉</i></button>
+        <button class="diff-btn d-spooky" data-diff="spooky"><b>Spooky Hollow</b><span>6 pieces · friendly ghosts</span><i>👻</i></button>
         <button class="diff-btn d-ultimate" data-diff="ultimate"><b>Ultimate</b><span>5–6 pieces · everything</span><i>🍭</i></button>
       </div>
       <div class="super-row"><span>🌙 <b>Super mode</b> <small>the map goes dark — remember the track!</small></span><div class="seg super-seg"><button data-sec="0">Off</button><button data-sec="5">5 s</button><button data-sec="3">3 s</button></div></div>
@@ -181,6 +183,8 @@
             <option value="garden">Garden · blossoms</option>
             <option value="toy">Toy Town · playroom</option>
             <option value="dino">Dino Valley · jungle</option>
+            <option value="harbour">Harbour City · busy crossings</option>
+            <option value="spooky">Spooky Hollow · friendly ghosts</option>
             <option value="ultimate">Ultimate · everything</option>
           </select>
         </label>
@@ -235,8 +239,8 @@
             <option value="level">🗺️ Adventure level</option>
           </select>
         </label>
-        <label id="lobby-level-wrap" hidden>Level (1–140)
-          <input id="lobby-level" type="number" min="1" max="140" step="1" inputmode="numeric" value="1">
+        <label id="lobby-level-wrap" hidden>Level (1–160)
+          <input id="lobby-level" type="number" min="1" max="160" step="1" inputmode="numeric" value="1">
         </label>
       </div>
       <p class="muted small lobby-pick-note" id="lobby-pick-note"></p>
@@ -256,6 +260,8 @@
             <option value="garden">Garden · blossoms</option>
             <option value="toy">Toy Town · playroom</option>
             <option value="dino">Dino Valley · jungle</option>
+            <option value="harbour">Harbour City · busy crossings</option>
+            <option value="spooky">Spooky Hollow · friendly ghosts</option>
             <option value="ultimate">Ultimate · everything</option>
           </select>
         </label>

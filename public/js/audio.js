@@ -1,28 +1,100 @@
-// Tiny synthesised sound effects (Web Audio), no audio files needed.
+// Tiny synthesised sound effects (Web Audio), no audio files needed, and the mixer that they share with
+// the music (music.js):
+//
+//   sounds ─ sfxBus ─────────────┐
+//   music ─ musicBus ─ duckBus ──┴─ master (the 🔊 switch) ─ limiter ─ speakers
+//
+// Nothing is created before the first tap or key: browsers keep a context made earlier suspended, and
+// everything scheduled on a suspended context plays at once when it wakes up.
 let ctx = null;
-let master = null;
+let master = null, sfxBus = null, musicBus = null, duckBus = null;
 let enabled = true;
+let sfxVol = 0.8, musicVol = 0.35;
+let touched = false; // has there been a tap or a key yet?
+let live = 0;        // sound sources playing or waiting
+const MAX_LIVE = 48; // more than this is only noise: drop the newcomers
 
+// 0.8 is as loud as the effects always were
+const sfxGain = (v) => v * 0.625;
+const musicGain = (v) => v ** 1.5;
+const clamp01 = (v, or) => (Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : or);
+const gestured = () => touched || (touched = !!(typeof navigator !== 'undefined' && navigator.userActivation?.hasBeenActive));
+const hidden = () => typeof document !== 'undefined' && document.hidden;
+
+/** The shared AudioContext, awake, or null (no Web Audio, or no tap yet). */
 function ac() {
   if (!ctx) {
+    if (!gestured()) return null;
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return null;
-    ctx = new AC();
-    master = ctx.createGain();
-    master.gain.value = 0.5;
-    master.connect(ctx.destination);
+    try { ctx = new AC(); } catch { return null; } // some browsers allow only a few contexts
+    const bus = (v, to) => { const g = ctx.createGain(); g.gain.value = v; g.connect(to); return g; };
+    // several loud sounds at once (a crash, a firework, music) are held down here instead of crackling
+    const limiter = ctx.createDynamicsCompressor();
+    for (const [k, v] of [['threshold', -8], ['knee', 6], ['ratio', 16], ['attack', 0.003], ['release', 0.2]]) limiter[k].value = v;
+    limiter.connect(ctx.destination);
+    master = bus(enabled ? 1 : 0, limiter);
+    sfxBus = bus(sfxGain(sfxVol), master);
+    duckBus = bus(1, master);
+    musicBus = bus(musicGain(musicVol), duckBus);
   }
-  if (ctx.state === 'suspended') ctx.resume();
+  // 'suspended', or 'interrupted' on an iPhone after a call or Siri
+  if (ctx.state !== 'running' && ctx.state !== 'closed' && !hidden()) ctx.resume()?.catch?.(() => {});
   return ctx;
 }
+/** The context for a new sound effect, or null when it should stay silent. */
+function sfxReady() {
+  if (!enabled || sfxVol <= 0 || live >= MAX_LIVE || hidden()) return null;
+  return ac();
+}
+/** Move a volume without a click. */
+function glide(param, v, sec = 0.05) {
+  const t = ctx.currentTime;
+  param.cancelScheduledValues(t);
+  param.setTargetAtTime(v, t, sec);
+}
 
-export function setSound(on) { enabled = on; }
+export function setSound(on) {
+  enabled = !!on;
+  if (ctx) glide(master.gain, enabled ? 1 : 0, 0.02); // also cuts off sounds already playing
+}
 export function soundOn() { return enabled; }
-export function unlockAudio() { ac(); }
+export function unlockAudio() { gestured(); ac(); }
+/** Volumes of the sound effects and the music, 0..1. */
+export function setSfxVolume(v) { if (v === sfxVol) return; sfxVol = clamp01(v, sfxVol); if (ctx) glide(sfxBus.gain, sfxGain(sfxVol)); }
+export function setMusicVolume(v) { if (v === musicVol) return; musicVol = clamp01(v, musicVol); if (ctx) glide(musicBus.gain, musicGain(musicVol)); }
+export const musicVolume = () => musicVol;
+/** For music.js: { ctx, out } once sound may play, else null. */
+export function musicOut() { return enabled && musicVol > 0 && !hidden() && ac() ? { ctx, out: musicBus } : null; }
+/** Turn the music down to `depth` for `sec` seconds, then bring it back slowly. */
+export function duckMusic(sec = 1.2, depth = 0.25) {
+  if (!ctx) return;
+  const g = duckBus.gain, t = ctx.currentTime;
+  g.cancelScheduledValues(t);
+  g.setTargetAtTime(depth, t, 0.04);
+  g.setTargetAtTime(1, t + sec, 0.5);
+}
+
+if (typeof window !== 'undefined' && window.addEventListener) {
+  // the first tap anywhere wakes the sound up, and so does the next one after iOS has put it to sleep
+  const wake = () => { touched = true; if (enabled && ctx?.state !== 'running') ac(); }; // Safari: only inside the tap itself
+  for (const ev of ['pointerup', 'touchend', 'keydown', 'click']) window.addEventListener(ev, wake, { capture: true, passive: true });
+  // no sound from a tab or an app you cannot see (and no battery used)
+  document.addEventListener?.('visibilitychange', () => {
+    if (!ctx || ctx.state === 'closed') return;
+    if (document.hidden) ctx.suspend()?.catch?.(() => {}); else ac();
+  });
+}
+
+/** Count a source while it plays and let go of its nodes afterwards (Safari keeps connected ones alive). */
+function track(src, ...nodes) {
+  live++;
+  src.onended = () => { live--; for (const n of [src, ...nodes]) n.disconnect(); };
+}
 
 function tone(freq, dur, { type = 'sine', vol = 0.3, at = 0, slide = 0, attack = 0.005 } = {}) {
-  const c = ac();
-  if (!c || !enabled) return;
+  const c = sfxReady();
+  if (!c) return;
   const t = c.currentTime + at;
   const o = c.createOscillator();
   const g = c.createGain();
@@ -32,23 +104,28 @@ function tone(freq, dur, { type = 'sine', vol = 0.3, at = 0, slide = 0, attack =
   g.gain.setValueAtTime(0.0001, t);
   g.gain.exponentialRampToValueAtTime(vol, t + attack);
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g).connect(master);
+  o.connect(g).connect(sfxBus);
+  track(o, g);
   o.start(t);
   o.stop(t + dur + 0.05);
 }
 
 let noiseBuf = null;
-function noise(dur, { vol = 0.3, at = 0, freq = 1200, q = 0.8, type = 'bandpass' } = {}) {
-  const c = ac();
-  if (!c || !enabled) return;
-  if (!noiseBuf) {
-    noiseBuf = c.createBuffer(1, c.sampleRate * 1.5, c.sampleRate);
+/** 1.5 s of white noise, shared by the effects and the music's drums. */
+export function noiseBuffer(c) {
+  if (!noiseBuf || noiseBuf.sampleRate !== c.sampleRate) {
+    noiseBuf = c.createBuffer(1, Math.ceil(c.sampleRate * 1.5), c.sampleRate);
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   }
+  return noiseBuf;
+}
+function noise(dur, { vol = 0.3, at = 0, freq = 1200, q = 0.8, type = 'bandpass' } = {}) {
+  const c = sfxReady();
+  if (!c) return;
   const t = c.currentTime + at;
   const src = c.createBufferSource();
-  src.buffer = noiseBuf;
+  src.buffer = noiseBuffer(c);
   const f = c.createBiquadFilter();
   f.type = type;
   f.frequency.value = freq;
@@ -56,12 +133,13 @@ function noise(dur, { vol = 0.3, at = 0, freq = 1200, q = 0.8, type = 'bandpass'
   const g = c.createGain();
   g.gain.setValueAtTime(vol, t);
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  src.connect(f).connect(g).connect(master);
+  src.connect(f).connect(g).connect(sfxBus);
+  track(src, f, g);
   src.start(t);
   src.stop(t + dur + 0.05);
 }
 
-export const sfx = {
+const SFX = {
   click: () => tone(880, 0.06, { type: 'triangle', vol: 0.15 }),
   place: () => { tone(220, 0.12, { type: 'triangle', vol: 0.3, slide: -80 }); noise(0.08, { vol: 0.2, freq: 2500 }); tone(660, 0.1, { type: 'sine', vol: 0.12, at: 0.05 }); },
   undo: () => tone(500, 0.12, { type: 'triangle', vol: 0.18, slide: -250 }),
@@ -80,7 +158,6 @@ export const sfx = {
   rumble: () => { noise(1.4, { vol: 0.45, freq: 160, q: 0.5, type: 'lowpass' }); tone(70, 1.2, { type: 'sawtooth', vol: 0.12, slide: -30 }); noise(0.5, { vol: 0.3, freq: 600, q: 0.6, at: 0.15 }); },
   // a dump truck tipping its load: beep beep, then a rattle of rocks
   dump: () => { for (const at of [0, 0.3]) tone(1050, 0.16, { type: 'square', vol: 0.06, at }); for (let i = 0; i < 6; i++) noise(0.09, { vol: 0.2, freq: 900 - i * 90, q: 2, at: 0.7 + i * 0.06 }); },
-  // a jack-in-the-box: a few music-box notes, then POP! and a boing
   // the Toy Town xylophone: C D E F G A, a bright wooden plink with a little overtone
   note: (i) => { const f = [523.25, 587.33, 659.25, 698.46, 783.99, 880][i] || 523.25; tone(f, 0.5, { type: 'sine', vol: 0.2, attack: 0.002 }); tone(f * 4, 0.12, { type: 'sine', vol: 0.05, attack: 0.002 }); tone(f * 2, 0.25, { type: 'triangle', vol: 0.04, attack: 0.002 }); },
   // a firework: a soft thump, then a crackle
@@ -101,14 +178,19 @@ export const sfx = {
   hatch: () => { noise(0.06, { vol: 0.25, freq: 3500, q: 2 }); tone(900, 0.12, { type: 'square', vol: 0.06, at: 0.12, slide: 500 }); tone(1300, 0.1, { type: 'square', vol: 0.05, at: 0.26, slide: -300 }); },
   // a sleepy animal half waking: a long, wobbly yawn
   yawn: () => { tone(330, 0.9, { type: 'triangle', vol: 0.1, slide: -170, attack: 0.15 }); tone(495, 0.7, { type: 'sine', vol: 0.05, slide: -250, attack: 0.15 }); },
+  // a jack-in-the-box: a few music-box notes, then POP! and a boing
   jack: () => { [784, 880, 988].forEach((f, i) => tone(f, 0.1, { type: 'triangle', vol: 0.1, at: i * 0.07 })); noise(0.08, { vol: 0.3, freq: 2200, at: 0.22 }); tone(240, 0.35, { type: 'sine', vol: 0.22, slide: 600, at: 0.24 }); },
+  // the star ferry: two deep, friendly toots across the harbour
+  foghorn: () => { for (const [at, d] of [[0, 0.35], [0.5, 0.9]]) { tone(147, d, { type: 'sawtooth', vol: 0.1, at, attack: 0.06 }); tone(196, d, { type: 'triangle', vol: 0.16, at, attack: 0.06 }); tone(98, d, { type: 'sine', vol: 0.18, at, attack: 0.06 }); } },
+  // a little ghost: "boo-OO-oo!", more giggle than fright
+  boo: () => { tone(392, 0.28, { type: 'sine', vol: 0.16, slide: 260, attack: 0.03 }); tone(650, 0.6, { type: 'sine', vol: 0.18, slide: -330, at: 0.24, attack: 0.04 }); tone(655, 0.6, { type: 'triangle', vol: 0.05, slide: -320, at: 0.24, attack: 0.04 }); [988, 1175, 1319].forEach((f, i) => tone(f, 0.07, { type: 'sine', vol: 0.06, at: 0.85 + i * 0.07, slide: 80 })); },
   error: () => { tone(180, 0.2, { type: 'square', vol: 0.12 }); tone(140, 0.25, { type: 'square', vol: 0.1, at: 0.12 }); },
   chuff: () => noise(0.12, { vol: 0.14, freq: 700, q: 0.6 }),
   whistle: () => {
-    for (const [f, a] of [[587, 0], [740, 0]]) {
-      const c = ac();
-      if (!c || !enabled) return;
-      const t = c.currentTime + a;
+    for (const f of [587, 740]) {
+      const c = sfxReady();
+      if (!c) return;
+      const t = c.currentTime;
       const o = c.createOscillator(), g = c.createGain(), lfo = c.createOscillator(), lg = c.createGain();
       o.type = 'sine'; o.frequency.value = f;
       lfo.frequency.value = 6; lg.gain.value = 6;
@@ -117,14 +199,15 @@ export const sfx = {
       g.gain.exponentialRampToValueAtTime(0.12, t + 0.06);
       g.gain.setValueAtTime(0.12, t + 0.5);
       g.gain.exponentialRampToValueAtTime(0.0001, t + 0.8);
-      o.connect(g).connect(master);
+      o.connect(g).connect(sfxBus);
+      track(o, g, lfo, lg);
       o.start(t); lfo.start(t); o.stop(t + 0.85); lfo.stop(t + 0.85);
     }
   },
-  win: () => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, i === 5 ? 0.5 : 0.16, { type: 'triangle', vol: 0.22, at: i * 0.11 })),
-  crash: () => { noise(0.7, { vol: 0.5, freq: 400, q: 0.4, type: 'lowpass' }); tone(90, 0.4, { type: 'sawtooth', vol: 0.2, slide: -50 }); tone(1200, 0.08, { type: 'square', vol: 0.06, at: 0.05 }); },
+  win: () => { duckMusic(1.3); [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, i === 5 ? 0.5 : 0.16, { type: 'triangle', vol: 0.22, at: i * 0.11 })); },
+  crash: () => { duckMusic(1); noise(0.7, { vol: 0.5, freq: 400, q: 0.4, type: 'lowpass' }); tone(90, 0.4, { type: 'sawtooth', vol: 0.2, slide: -50 }); tone(1200, 0.08, { type: 'square', vol: 0.06, at: 0.05 }); },
   ding: () => { tone(1320, 0.15, { type: 'sine', vol: 0.12 }); tone(1760, 0.2, { type: 'sine', vol: 0.08, at: 0.06 }); },
-  roundWin: () => [392, 523, 659, 784].forEach((f, i) => tone(f, 0.2, { type: 'square', vol: 0.08, at: i * 0.09 })),
+  roundWin: () => { duckMusic(0.9); [392, 523, 659, 784].forEach((f, i) => tone(f, 0.2, { type: 'square', vol: 0.08, at: i * 0.09 })); },
   tick: () => tone(1000, 0.04, { type: 'square', vol: 0.06 }),
   // a tram's bell: ding ding!
   bell: () => { for (const at of [0, 0.22]) { tone(1568, 0.35, { type: 'triangle', vol: 0.2, at }); tone(2350, 0.25, { type: 'sine', vol: 0.06, at }); } },
@@ -133,5 +216,16 @@ export const sfx = {
   // a bullet train's station chime
   chime: () => [659, 523, 392, 523].forEach((f, i) => tone(f, 0.3, { type: 'sine', vol: 0.16, at: i * 0.17 })),
 };
+// The same effect twice in one moment (two trains crash together, three players' wheels chuff) is only
+// louder, not better: play it once.
+const GAP = { chuff: 0.045, note: 0, tick: 0 };
+const lastAt = {};
+export const sfx = Object.fromEntries(Object.entries(SFX).map(([name, play]) => [name, (...a) => {
+  const now = performance.now() / 1000, gap = GAP[name] ?? 0.03;
+  if (gap && now - (lastAt[name] ?? -9) < gap) return;
+  lastAt[name] = now;
+  play(...a);
+}]));
+
 /** Toot the horn of an engine shape (steam whistle, tram bell, bullet-train chime, toy squeeze horn). */
 export const horn = (engine) => (engine === 'tram' ? sfx.bell() : engine === 'bullet' ? sfx.chime() : engine === 'toy' ? sfx.squeak() : engine === 'dino' ? sfx.roar() : sfx.whistle());

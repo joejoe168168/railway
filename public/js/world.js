@@ -38,6 +38,8 @@ export const THEMES = {
   garden: { critters: ['butterflies', 'balloons', 'skyLanterns'], sky: ['#7cc4ee', '#fff0f4'], ground: ['#a6d97c', '#9bd172'], rim: ['#8cc466', '#84bb5f'], dirt: '#8a5a44', rock: '#7a7068', fog: '#ffe9f1', sun: '#fff0e6', sunI: 2.5, hemi: ['#fff0f6', '#5d7d3c'], hemiI: 1.12, cloud: '#ffffff', hill: ['#6aa84a', '#8fcf63'], islandTree: '#ffb7d5', extras: 'garden' },
   toy:    { drift: 'soap', critters: ['toyPlanes', 'jackBox', 'xylophone'], sky: ['#8fd3ff', '#fff4d6'], ground: ['#cdeccf', '#bfe5c2'], rim: ['#ffe7ad', '#ffe09a'], dirt: '#e58b6a', rock: '#9c89b8', fog: '#fff1e0', sun: '#fff6e8', sunI: 2.6, hemi: ['#fffaf0', '#7a9a8a'], hemiI: 1.15, cloud: '#ffffff', hill: ['#ff8fab', '#ffc2d1'], islandTree: '#5cd17a' },
   dino:   { critters: ['dino', 'birds', 'hatch'], birdColor: '#7a5a6a', birdScale: 1.8, sky: ['#86cfae', '#fbf3cf'], ground: ['#7cc256', '#72b84d'], rim: ['#669f45', '#5f963f'], dirt: '#7a5a3a', rock: '#8a7a5e', fog: '#e6f0c8', sun: '#fff1c8', sunI: 2.5, hemi: ['#f4ffe0', '#4a6a3a'], hemiI: 1.1, cloud: '#fffbea', hill: ['#5f8f3f', '#7aa84f'] },
+  harbour: { critters: ['birds', 'harbour'], birdColor: '#ffffff', birdScale: 1.2, sky: ['#5fc0f0', '#e2f7ff'], skyLow: '#8fd8ec', ground: ['#c6e8bb', '#badfb0'], rim: ['#f3d0ad', '#eac49e'], dirt: '#b08a78', rock: '#7d7a86', fog: '#d8f1f8', sun: '#fff2d8', sunI: 2.6, hemi: ['#e6f6ff', '#8a7a68'], hemiI: 1.1, cloud: '#ffffff', hill: ['#5fae72', '#7cc988'], noClouds: true, noIslands: true, sea: true },
+  spooky: { drift: 'mist', critters: ['spooky'], sky: ['#6a4aa8', '#f0a8c0'], skyLow: '#4a3488', ground: ['#b3a0d6', '#a894ce'], rim: ['#8a75b4', '#8069aa'], dirt: '#5a4470', rock: '#4d3d6a', fog: '#c49ad0', sun: '#ffd9c0', sunI: 2.2, hemi: ['#e4ccff', '#4a3868'], hemiI: 1.15, cloud: '#e0c4f0', hill: ['#6a5690', '#8a74b4'], islandTree: '#ff9a4a', water: 'goo' },
   candy:  { drift: 'sprinkles', critters: ['butterflies', 'gingerbread'], sky: ['#ff9fd0', '#fff2fa'], ground: ['#ffe4f1', '#ffd9ec'], rim: ['#ffc2df', '#ffb9da'], dirt: '#8a4b33', rock: '#6b3a28', fog: '#ffe6f3', sun: '#fff0f6', sunI: 2.5, hemi: ['#fff0fa', '#b0688a'], hemiI: 1.15, cloud: '#ffffff', hill: ['#a8653f', '#fff7fb'] },
 };
 
@@ -351,7 +353,7 @@ export class Board {
       for (const g of L.gaps || []) block(g.x, g.y, 1.6);
       if (!bare) { block(L.start.ox, L.start.oy, 3.6); block(L.dest.ox, L.dest.oy, 3); }
       for (const c of L.keepClear || []) block(c.x, c.y, 1.6);
-      this.critters = critters(kinds, this.root, rnd, { x: sx / 2, z: sz / 2 }, Q, { birdColor: T.birdColor, ponds, blocked, props, lanterns, nests, birdScale: T.birdScale, sleeper });
+      this.critters = critters(kinds, this.root, rnd, { x: sx / 2, z: sz / 2 }, Q, { birdColor: T.birdColor, ponds, blocked, props, lanterns, nests, birdScale: T.birdScale, sleeper, tod: T.tod });
       this.animators.push(...this.critters.anims);
     }
     for (let i = 0; i < nClouds; i++) {
@@ -436,7 +438,7 @@ export class Board {
       if (!lit.has(m)) { const c = m.clone(); c.emissiveIntensity = 1.7; c.emissive.set('#ffd27a'); lit.set(m, c); }
       o.material = lit.get(m);
     });
-    if (this.theme.extras !== 'space' && this.theme.extras !== 'reef') {
+    if (this.theme.extras !== 'space' && this.theme.extras !== 'reef' && !this.theme.sea) {
       // a sleepy moon in the far sky (tap it and it wakes up) and the odd shooting star
       this.sky2 = nightSky(this.root, rnd, this.trackExtent, this.q);
       if (this.critters?.volcano) this.sky2.side = -this.critters.volcano.side; // the moon on the other side of the sky
@@ -1492,7 +1494,7 @@ function mulberry(a) {
 
 // Toy Town toys you can tap (their model is a wrapper with one inner part, see scenery2.js `bigger`)
 const SLEEPERS = new Set(['dino', 'goat']); // at night they lie asleep instead of walking about
-const NIGHT_CRITTERS = new Set(['volcano', 'truck', 'jackBox', 'xylophone', 'ufo', 'skyLanterns']); // toys don't sleep, nor do flying saucers
+const NIGHT_CRITTERS = new Set(['volcano', 'truck', 'jackBox', 'xylophone', 'ufo', 'skyLanterns', 'harbour', 'spooky']); // toys don't sleep, nor do flying saucers
 const POKEABLE = new Set(['teddy', 'spinTop', 'balloon', 'toyBlocks']);
 
 /**

@@ -1,11 +1,11 @@
 // Service worker: lets Rail Quest open and play without internet once it has been visited.
 // Game code is network-first (updates show straight away); libraries and icons are cache-first.
 // The voice archive lives in its own cache (filled by voice-offline.js). Vosk also unpacks it into IndexedDB.
-const CACHE = 'railquest-v37';
+const CACHE = 'railquest-v38';
 const VOICE = 'railquest-voice-v1';
 const CORE = [
   './', 'index.html', 'css/style.css', 'manifest.webmanifest',
-  'js/main.js', 'js/level.js', 'js/travel.js','js/models.js', 'js/world.js', 'js/audio.js', 'js/voice.js', 'js/voice-offline.js', 'js/net.js', 'js/racelink.js', 'js/standings.js','js/progress.js', 'js/avatar.js', 'js/fx.js', 'js/quality.js', 'js/scenery2.js', 'js/critters.js', 'js/nightsky.js', 'js/util.js', 'js/i18n.js', 'js/i18n/zh-signal.js', 'js/i18n/zh-snake.js', 'js/i18n/zh-twist.js', 'js/i18n/zh-builder.js', 'js/arcade.js', 'js/arcade/signal.js', 'js/arcade/snake.js', 'js/arcade/twist.js', 'js/arcade/builder.js',
+  'js/main.js', 'js/level.js', 'js/travel.js','js/models.js', 'js/world.js', 'js/audio.js', 'js/voice.js', 'js/voice-offline.js', 'js/net.js', 'js/racelink.js', 'js/standings.js','js/progress.js', 'js/avatar.js', 'js/fx.js', 'js/quality.js', 'js/scenery2.js', 'js/scenery3.js', 'js/music.js', 'js/critters.js', 'js/nightsky.js', 'js/util.js', 'js/i18n.js', 'js/i18n/zh-signal.js', 'js/i18n/zh-snake.js', 'js/i18n/zh-twist.js', 'js/i18n/zh-builder.js', 'js/arcade.js', 'js/arcade/signal.js', 'js/arcade/snake.js', 'js/arcade/twist.js', 'js/arcade/builder.js',
   'vendor/three/build/three.module.js', 'vendor/three/build/three.core.js',
   'vendor/three/addons/controls/OrbitControls.js', 'vendor/three/addons/geometries/RoundedBoxGeometry.js', 'vendor/three/addons/utils/BufferGeometryUtils.js',
   'icons/icon-192.png',
