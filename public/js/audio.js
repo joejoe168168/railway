@@ -131,6 +131,7 @@ function noise(dur, { vol = 0.3, at = 0, freq = 1200, q = 0.8, type = 'bandpass'
   f.frequency.value = freq;
   f.Q.value = q;
   const g = c.createGain();
+  g.gain.value = 0; // it starts at 1: rounding could let the first sample through at full level, a click
   g.gain.setValueAtTime(vol, t);
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   src.connect(f).connect(g).connect(sfxBus);

@@ -356,6 +356,7 @@ export class Deck {
     const c = this.ctx, f = hz(e.midi), len = e.dur * spb;
     const peak = v.level * e.vel * Math.min(1, (520 / f) ** 0.35); // high notes sound louder: even them out
     const g = c.createGain(), end = t + (v.hold ? len : Math.min(len, 0.25)) + v.ring;
+    g.gain.value = 0;
     g.gain.setValueAtTime(0, t);
     g.gain.linearRampToValueAtTime(peak, t + v.attack);
     if (v.hold) g.gain.setTargetAtTime(0, Math.max(t + v.attack, t + len - 0.05), v.ring / 3);
@@ -392,6 +393,7 @@ export class Deck {
   pad(e, t, spb) {
     const c = this.ctx, len = e.dur * spb, f = hz(e.midi), end = t + len + 0.9;
     const g = c.createGain();
+    g.gain.value = 0;
     g.gain.setValueAtTime(0, t);
     g.gain.linearRampToValueAtTime(0.075 * e.vel, t + Math.min(0.7, len * 0.4));
     g.gain.setTargetAtTime(0, t + len, 0.25);
@@ -410,6 +412,7 @@ export class Deck {
 
   hit(part, vel, t) {
     const c = this.ctx, g = c.createGain();
+    g.gain.value = 0; // a gain starts at 1: rounding could let the first sample of noise through at full level, a click
     g.connect(this.drum);
     const down = (peak, sec) => { g.gain.setValueAtTime(peak * vel, t); g.gain.exponentialRampToValueAtTime(0.0001, t + sec); };
     let src;

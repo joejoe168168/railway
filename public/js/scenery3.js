@@ -46,6 +46,15 @@ function paint(parts) {
   for (const g of geos) g.dispose();
   return out;
 }
+/** For painted things that move: they also glow a little (k) in their own colours, so they can be seen at night. */
+function paintMat(k, o = {}) {
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true, ...o });
+  m.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `totalEmissiveRadiance += diffuseColor.rgb * ${k.toFixed(3)};`); };
+  m.customProgramCacheKey = () => 'self-lit' + k.toFixed(3);
+  return m;
+}
+/** Window glass on the boats and the tram: at night far brighter than white, so paintMat's glow lights it up. */
+const glassOf = (night) => (night >= 0.5 ? new THREE.Color('#ffd98a').multiplyScalar(night === 1 ? 3 : 1.6) : null);
 const pick = (list, r) => list[Math.floor(r * 0.9999 * list.length)];
 const frac = (v) => v - Math.floor(v);
 
@@ -234,7 +243,7 @@ function ferrisWheel() {
     turn.push([ball(0.13, 9, 7), WALL[i % 5], Math.sin(a) * (R + 0.02), Math.cos(a) * (R + 0.02), 0]);
     lamps.push([ball(0.034, 6, 4), NEON[i % 4], Math.sin(a + 0.31) * R, Math.cos(a + 0.31) * R, 0.16], [ball(0.028, 6, 4), '#fff1b0', Math.sin(a) * R * 0.55, Math.cos(a) * R * 0.55, 0.15]);
   }
-  const lambert = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const lambert = paintMat(0.15);
   g.add(mesh(paint(still), lambert));
   const wheel = new THREE.Group();
   wheel.position.y = H;
@@ -255,7 +264,7 @@ function lookout() {
 }
 
 // ---------------------------------------------------------------- Spooky Hollow
-const BARK = '#5d4668';
+const BARK = '#7d6190';
 const eyeGlow = () => neon('#ffd84a', 0.8);
 
 /** A crooked old tree: it leans, its branches curl, and some have an owl's eyes blinking in a hollow. */
@@ -423,7 +432,7 @@ function hauntedHouse() {
   const house = new THREE.Group();
   house.position.y = 0.16;
   const lights = new THREE.MeshBasicMaterial({ vertexColors: true });
-  house.add(mesh(paint([...body, ...door]), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })), new THREE.Mesh(paint(glow), lights));
+  house.add(mesh(paint([...body, ...door]), paintMat(0.25, { flatShading: true })), new THREE.Mesh(paint(glow), lights));
   g.add(house);
   const mound = mesh(ball(1.08, 16, 8), mat('#6d5a94'), 0.05, 0, 0.1); mound.scale.y = 0.2;
   g.add(mound);
@@ -532,13 +541,13 @@ function seaMesh(extent, S, Q, night) {
   return sea;
 }
 
-function junkGeometry() {
+function junkGeometry(lamp = '#ff7a3c') {
   // a wooden junk facing -z: a curved hull with a high stern, three ribbed red sails, a lantern
   const hull = '#8a5230', deck = '#c98f55', sail = '#e4483f', rib = '#a82f2c';
   const parts = [
     [box(0.62, 0.3, 1.5), hull, 0, 0.12, 0], [box(0.5, 0.26, 0.4), hull, 0, 0.26, -0.86, 0.45, 0, 0], [box(0.66, 0.52, 0.5), hull, 0, 0.34, 0.72, -0.15, 0, 0],
     [box(0.52, 0.04, 1.3), deck, 0, 0.29, -0.05], [box(0.7, 0.06, 0.56), '#ffb23e', 0, 0.62, 0.74, -0.15, 0, 0], [box(0.42, 0.24, 0.3), deck, 0, 0.42, 0.34], [box(0.5, 0.05, 0.38), '#3f9a78', 0, 0.56, 0.34],
-    [ball(0.08, 8, 6), '#ff7a3c', 0, 0.86, 0.95], [cyl(0.015, 0.015, 0.3, 4), deck, 0, 0.75, 0.95],
+    [ball(0.09, 8, 6), lamp, 0, 0.86, 0.95], [cyl(0.015, 0.015, 0.3, 4), deck, 0, 0.75, 0.95],
     [ball(0.05, 6, 5), '#ffffff', 0.24, 0.36, -0.88], [ball(0.05, 6, 5), '#ffffff', -0.24, 0.36, -0.88], // painted eyes on the bow
     [ball(0.028, 6, 4), '#1d1b2a', 0.265, 0.37, -0.91], [ball(0.028, 6, 4), '#1d1b2a', -0.265, 0.37, -0.91],
   ];
@@ -554,7 +563,7 @@ function junkGeometry() {
   return paint(parts);
 }
 
-function ferryGeometry() {
+function ferryGeometry(glass = '#4a86b8') {
   // the star ferry facing -z: green below, white above, the same at both ends, with a star on its funnel
   const green = '#1f8a5c', cream = '#fff6e0';
   const parts = [
@@ -564,18 +573,18 @@ function ferryGeometry() {
     [box(0.42, 0.26, 0.3), cream, 0, 1.32, -0.62], [box(0.42, 0.26, 0.3), cream, 0, 1.32, 0.62],
     [cyl(0.15, 0.17, 0.5, 10), '#2b3044', 0, 1.42, 0], [cyl(0.155, 0.16, 0.14, 10), '#ffffff', 0, 1.46, 0], [cyl(0.17, 0.17, 0.05, 10), '#e4483f', 0, 1.68, 0],
   ];
-  for (let i = 0; i < 7; i++) for (const s of [-1, 1]) { parts.push([box(0.02, 0.19, 0.2), '#4a86b8', s * 0.42, 0.6, -0.84 + i * 0.28]); if (i > 0 && i < 6) parts.push([box(0.02, 0.17, 0.19), '#4a86b8', s * 0.38, 1.0, -0.84 + i * 0.28]); }
+  for (let i = 0; i < 7; i++) for (const s of [-1, 1]) { parts.push([box(0.02, 0.19, 0.2), glass, s * 0.42, 0.6, -0.84 + i * 0.28]); if (i > 0 && i < 6) parts.push([box(0.02, 0.17, 0.19), glass, s * 0.38, 1.0, -0.84 + i * 0.28]); }
   for (const s of [-1, 1]) {
-    parts.push([box(0.3, 0.13, 0.02), '#4a86b8', 0, 1.35, s * 0.78], [new THREE.TorusGeometry(0.09, 0.03, 5, 10), '#ff7a3c', s * 0.49, 0.5, 0.45, 0, Math.PI / 2, 0]);
+    parts.push([box(0.3, 0.13, 0.02), glass, 0, 1.35, s * 0.78], [new THREE.TorusGeometry(0.09, 0.03, 5, 10), '#ff7a3c', s * 0.49, 0.5, 0.45, 0, Math.PI / 2, 0]);
     for (let i = 0; i < 3; i++) parts.push([box(0.02, 0.035, 0.13), '#ffd23f', s * 0.165, 1.46, 0, (i * Math.PI) / 3, 0, 0]); // the star
     for (let i = 0; i < 4; i++) parts.push([ball(0.055, 7, 5), ['#ff9b85', '#ffd166', '#8ec5f0', '#f7a8c4'][i], s * 0.43, 0.86, -0.72 + i * 0.48]); // passengers at the rail
   }
   return paint(parts);
 }
 
-function tramGeometry(c) {
+function tramGeometry(c, glass = '#bfe9ff') {
   // a double-deck tram facing -z, tall and narrow
-  const cream = '#fff6e0', glass = '#bfe9ff';
+  const cream = '#fff6e0';
   const parts = [
     [box(0.62, 0.62, 1.62), c, 0, 0.47, 0], [box(0.6, 0.56, 1.56), c, 0, 1.12, 0], [box(0.66, 0.06, 1.68), cream, 0, 0.8, 0], [box(0.64, 0.08, 1.62), cream, 0, 1.43, 0],
     [box(0.5, 0.14, 1.3), '#2b3044', 0, 0.12, 0], [box(0.04, 0.3, 0.04), '#2b3044', 0, 1.6, 0.1, -0.5, 0, 0],
@@ -590,11 +599,11 @@ function tramGeometry(c) {
 
 /** Beyond the water: a green peak and a crowd of towers, with a second mesh for their lights. */
 function skyline(extent, rnd, S, tod) {
-  const z0 = -extent.z - 17, solid = [], lights = [], tops = [];
+  const z0 = -extent.z - 12.5, solid = [], lights = [], tops = [];
   const cols = tod === 'night' ? ['#2c3a78', '#35468c', '#3f3a80', '#28507e'] : tod === 'sunset' ? ['#c98aa8', '#e8a48c', '#a890c8', '#d8b0a0'] : ['#9cc8e0', '#f0d8c0', '#b8dccc', '#e8c0cc'];
   const hill = tod === 'night' ? '#1c3050' : tod === 'sunset' ? '#7a6a90' : '#6fb58a';
-  for (const [x, r, h] of [[-15, 11, 7], [0, 14, 10.5], [15, 12, 7.5], [28, 9, 5], [-28, 9, 5]]) solid.push([cone(r, h, 9), hill, x, SEA_Y + h / 2 - 0.3, z0 - 9, 0, x, 0]);
-  solid.push([box(74, 0.9, 5), cols[1], 0, SEA_Y + 0.2, z0 - 1]);
+  for (const [x, r, h] of [[-15, 11, 8], [0, 14, 12], [15, 12, 8.5], [28, 9, 6], [-28, 9, 6]]) solid.push([cone(r, h, 14).scale(1, 1, 0.55), hill, x, SEA_Y + h / 2 - 0.3, z0 - 11]);
+  solid.push([box(74, 0.9, 4), cols[1], 0, SEA_Y + 0.2, z0 - 0.4]);
   const n = 22;
   for (let i = 0; i < n; i++) {
     const x = -32 + (i / (n - 1)) * 64 + (rnd() - 0.5) * 1.2, w = 1.5 + rnd() * 1.1, h = 2.4 + rnd() * 3.4 + 3.2 * Math.exp(-((x / 15) ** 2)), z = z0 + (i % 2) * -2 + rnd() * 0.6;
@@ -685,7 +694,7 @@ function harbourLife(ctx) {
   const { root, rnd, extent, Q, tod = 'day', anims, hitters, out } = ctx;
   const S = SEA[tod] || SEA.day, night = tod === 'night' ? 1 : tod === 'sunset' ? 0.5 : 0;
   root.add(seaMesh(extent, S, Q, night));
-  const paintM = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: night ? '#2a2438' : '#000000' });
+  const paintM = paintMat(night === 1 ? 0.5 : night ? 0.18 : 0.06), glass = glassOf(night) || undefined;
 
   // ---- the far shore ----
   const shore = skyline(extent, rnd, S, tod);
@@ -711,12 +720,12 @@ function harbourLife(ctx) {
 
   // ---- boats ----
   const nJunk = Q.name === 'low' ? 2 : 3;
-  const junks = flock(junkGeometry(), paintM, nJunk);
+  const junks = flock(junkGeometry(glass), paintM, nJunk);
   root.add(junks);
   const near = lapOf(extent.x + 3.6, extent.z + 3.8, 3), wide = lapOf(extent.x + 7.4, extent.z + 7.2, 5);
   const boats = Array.from({ length: nJunk }, (_, i) => ({ lap: i % 2 ? near : wide, u: (i / nJunk + rnd() * 0.15) * (i % 2 ? near : wide).per, sp: (0.42 + rnd() * 0.2) * (i % 2 ? 1 : -1), ph: rnd() * 6 }));
   // the ferry starts on the near lap, where it is easy to see and to tap
-  const ferry = flock(ferryGeometry(), paintM, 1);
+  const ferry = flock(ferryGeometry(glass), paintM, 1);
   root.add(ferry);
   const boat = { pos: new THREE.Vector3(), u: near.per * (0.02 + rnd() * 0.2), toot: -99 };
   out.ferry = boat;
@@ -768,7 +777,7 @@ function harbourLife(ctx) {
     const street = new THREE.Mesh(paint(road), new THREE.MeshLambertMaterial({ vertexColors: true }));
     street.receiveShadow = true;
     root.add(street);
-    const im = flock(tramGeometry('#2c9a6c'), paintM, 1, true);
+    const im = flock(tramGeometry('#2c9a6c', glass), paintM, 1, true);
     root.add(im);
     const tram = { pos: new THREE.Vector3(), ding: -99 }, half = 0.95, travel = Math.max(0.1, len - half * 2), T = travel / 1.1 + 2.2;
     out.tram = tram;
@@ -802,7 +811,7 @@ function spookyLife(ctx) {
   // ---- ghosts drifting round the edge of the hollow, straight through anything in their way ----
   const n = Q.name === 'low' ? 2 : 3;
   const ring = edgeRing(extent, []), per = 4 * (extent.x + extent.z - 2);
-  const im = flock(ghostGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true, emissive: night ? '#8a94c8' : '#6a6288' }), n, true);
+  const im = flock(ghostGeometry(), paintMat(night ? 0.55 : 0.3), n, true);
   root.add(im);
   const boo = booSprite('Boo!');
   root.add(boo);
@@ -840,7 +849,7 @@ function spookyLife(ctx) {
   // ---- a flutter of small round bats over the far side ----
   const m = Q.name === 'low' ? 4 : 7;
   const [bodyG, wingG] = batGeometries();
-  const bodies = flock(bodyG, new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#2a2048' }), m);
+  const bodies = flock(bodyG, paintMat(0.35), m);
   const wings = flock(wingG, new THREE.MeshLambertMaterial({ color: '#7a5fb0', emissive: '#2a2048', side: THREE.DoubleSide }), m * 2);
   root.add(bodies, wings);
   const bats = Array.from({ length: m }, (_, i) => ({ ph: rnd() * 6.3, sp: 0.22 + rnd() * 0.12, rx: extent.x * (0.45 + rnd() * 0.55), rz: 2 + rnd() * 2.5, y: 3 + rnd() * 1.6, z: -extent.z - 0.5 - rnd() * 3, fl: 11 + rnd() * 4, k: 1.15 + (i % 3) * 0.2 }));

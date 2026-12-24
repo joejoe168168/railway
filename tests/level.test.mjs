@@ -180,3 +180,30 @@ test('the Dino Train is earned with 5 Dino Valley levels (the Toy Town ones do n
   assert.equal(skinOf(s).engine, 'dino');
   assert.equal(sticker('dinotrain').check(s), true);
 });
+
+test('levels 141-160 (Harbour City, Spooky Hollow): one answer each, every missing piece on the route, their promised tricks', () => {
+  for (let n = 141; n <= 160; n++) {
+    const p = campaignParams(n), l = generateLevel(p), at = `level ${n}`;
+    assert.equal(l.theme, n <= 150 ? 'harbour' : 'spooky', at);
+    assert.equal(countSolutions(l), 1, at);
+    const run = simulate(l, l.solution);
+    assert.equal(run.result, 'win', at);
+    assert.equal(run.used, l.gapCount, `${at}: every missing piece is reached`);
+    for (let i = 0; i < l.gapCount; i++) assert.notEqual(simulate(l, l.solution.map((c, k) => (k === i ? { S: 'L', L: 'R', R: 'S' }[c] : c))).result, 'win', at);
+    const tiles = l.tiles.flat().filter(Boolean), hills = new Set(tiles.filter((t) => t.hidden));
+    assert.equal(tiles.filter((t) => t.type === 'cross').length >= (p.minCross || 1) || n <= 144, true, `${at}: crossings`);
+    assert.ok(hills.size >= 2, `${at}: a tunnel`);
+    assert.ok(['day', 'sunset', 'night'].includes(p.tod), at);
+    assert.equal(l.scenery.filter((s) => ['ferrisWheel', 'hauntedHouse'].includes(s.kind)).length, 1, `${at}: one landmark`);
+    for (const s of l.scenery) assert.ok(!(s.x >= 0 && s.y >= 0 && s.x < l.w && s.y < l.h && ['hkTower', 'hkFlats', 'crane', 'neonSign'].includes(s.kind)), `${at}: ${s.kind} would hide the track`);
+  }
+});
+
+test('no puzzle of any kind has two answers, and none takes long to make', () => {
+  for (const d of Object.keys(DIFFICULTY)) {
+    const t0 = performance.now();
+    for (let seed = 1; seed <= 150; seed++) assert.equal(countSolutions(generateLevel(randomParams(d, seed * 104729))), 1, `${d} seed ${seed * 104729}`);
+    const ms = (performance.now() - t0) / 150;
+    assert.ok(ms < 60, `${d}: ${ms.toFixed(1)} ms a puzzle`);
+  }
+});

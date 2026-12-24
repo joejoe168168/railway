@@ -15,3 +15,7 @@ test('Adventure levels 1-140 are exactly the ones players know', () => {
 test('seeded random puzzles of the first 14 kinds have not changed', () => {
   assert.equal(hash(KINDS.flatMap((d) => Array.from({ length: 20 }, (_, i) => randomParams(d, (i + 1) * 7919)))), 'edf97b7cf691a642');
 });
+test('Harbour City and Spooky Hollow (levels 141-160 and their random puzzles) are fixed too', () => {
+  assert.equal(hash(Array.from({ length: 20 }, (_, i) => campaignParams(i + 141))), '19198604495a42e2');
+  assert.equal(hash(['harbour', 'spooky'].flatMap((d) => Array.from({ length: 20 }, (_, i) => randomParams(d, (i + 1) * 7919)))), 'e3be284635d9bec4');
+});
