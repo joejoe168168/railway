@@ -2780,8 +2780,9 @@ const bootQuery = new URLSearchParams(location.search), trackCode = bootQuery.ge
 if (trackCode !== null) {
   bootQuery.delete('track');
   history.replaceState(null, '', location.pathname + (String(bootQuery) && '?' + bootQuery) + location.hash);
-  show('arcade'); // what is behind it, should the game not load
-  startArcade('builder', { code: trackCode, skipHow: true });
+  show('arcade'); // what is there should the game not load
+  demoToken++; disposeViews(); // no menu backdrop to draw first: on a slow phone that alone takes seconds
+  startArcade('builder', { code: trackCode, skipHow: true }).then(() => { if (!arcade) startDemo(); });
 }
 // (the daily check-in is scheduled by show('title') above)
 // Stickers for things done before the sticker book existed (stars, worlds, streaks, coins…)

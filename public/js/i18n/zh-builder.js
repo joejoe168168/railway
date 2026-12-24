@@ -7,7 +7,7 @@ export default {
   // tools and buttons
   Draw: '畫路軌', 'Rub out': '擦走', Hide: '收起', Trap: '陷阱', Scenery: '風景',
   Undo: '還原', Redo: '重做', 'Surprise me': '給我驚喜', 'Clear all': '全部清除',
-  World: '世界', 'My tracks': '我的路軌', Send: '傳送', Stop: '停止', Test: '試車', Play: '玩',
+  World: '世界', 'My tracks': '我的路軌', Shelf: '書架', Send: '傳送', Stop: '停止', Test: '試車', Play: '玩',
   Left: '左轉', Straight: '直行', Right: '右轉', Hint: '提示', 'GO!': '開車！', Change: '修改', 'Keep it': '收藏',
   'Turn left': '左轉', 'Turn right': '右轉',
   // the line of help
@@ -54,7 +54,7 @@ export default {
   'Copied! Now paste it to your friend': '已複製！現在貼給朋友吧', 'Press the code for a moment to copy it': '長按代碼就可以複製',
   Track: '路軌', 'Track {n}': '路軌 {n}', 'The shelf is full': '書架滿了', 'Delete a track to make room for a new one.': '刪除一條路軌，才有位置放新的。',
   'Keep your drawing?': '要保留你的作品嗎？', 'It is not on your shelf yet.': '它還未放上你的書架。', 'No, thanks': '不用了',
-  Open: '打開', Rename: '改名', Copy: '複製', Delete: '刪除', 'Save this one': '儲存這條', New: '新的',
+  Open: '打開', Rename: '改名', Copy: '複製', Delete: '刪除', Save: '儲存', New: '新的',
   'Your shelf is empty. Save a track and it waits here.': '書架還是空的。儲存路軌後，它就會放在這裏。',
   'A friend’s code': '朋友的代碼', 'Delete this track?': '刪除這條路軌？', 'No, keep it': '不，留着它', 'A new name': '新名稱',
   // worlds

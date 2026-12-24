@@ -180,6 +180,9 @@ export class Table extends Board {
     if (c >= 0) { this.cellPos(c % this.t.w, Math.floor(c / this.t.w), this.ring.position).y = 0.3; }
   }
 
+  /** A little further back than other bare boards: the waiting train stands outside the grid. */
+  frame(aspect, o = {}) { return super.frame(aspect, { ...o, zoom: (o.zoom || 1) * 0.93 }); }
+
   update(dt) {
     super.update(dt);
     if (this.popping) this.place();

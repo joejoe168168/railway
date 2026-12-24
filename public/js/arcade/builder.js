@@ -139,7 +139,7 @@ export function create(ctx, opts = {}) {
       : `<div class="bld-tip" role="status">${esc(tip())}</div>`;
     const ready = !B.check(track);
     ctx.controls([
-      { a: 'WORLD', icon: '🌍', label: t('World') }, { a: 'SHELF', icon: '📚', label: t('My tracks') }, { a: 'SHARE', icon: '📤', label: t('Send') },
+      { a: 'WORLD', icon: '🌍', label: t('World') }, { a: 'SHELF', icon: '📚', label: t('Shelf'), title: t('My tracks') }, { a: 'SHARE', icon: '📤', label: t('Send') },
       mode === 'drive' ? { a: 'STOP', icon: '⏹️', label: t('Stop'), cls: 'bld-drive' } : { a: 'GO', icon: '🚂', label: t('Test'), cls: 'bld-drive' },
       { a: 'PLAY', icon: '🧩', label: t('Play'), cls: 'bld-play' + (ready ? ' ready' : '') },
     ], `<div class="bld"><div class="bld-tools">${tools}</div>${row}<div class="bld-edit">${b('UNDO', '↶', 'Undo', '', !at)}${b('REDO', '↷', 'Redo', '', at >= hist.length - 1)}${b('SURPRISE', '🎲', 'Surprise me')}${b('CLEAR', '🧹', 'Clear all', '', B.isBlank(track))}</div></div>`);
@@ -202,7 +202,7 @@ export function create(ctx, opts = {}) {
       hand = grab(p);
       if (hand) hand.id = p.id;
       else idle = !!p.cell && tool === 'draw';
-      return !!hand;
+      return !!hand || !!p.cell; // the board holds still under a drawing finger: drag the sky to turn it
     }
     if (type === 'up' && idle) { idle = false; if (p.moved < 10) say('Pull the track to bend it', '🧽 rubs it out'); }
     if (!hand || hand.id !== p.id) return false;
@@ -412,13 +412,13 @@ export function create(ctx, opts = {}) {
     playPanel();
   }
   function playAction(a) {
-    if (a === 'EDIT') {
+    if (a === 'EDIT' && play.own) {
       const { own, track: tr } = play;
       toEditor();
       if (own !== true && own !== fromId) openTrack(tr, own); // from the shelf: the drawing on the table goes first
       return;
     }
-    if (a === 'KEEP') { keepFriends(); return; }
+    if (a === 'KEEP' && !play.own) { keepFriends(); return; }
     if (play.running) return;
     const { choices, level } = play;
     if (a === 'L' || a === 'S' || a === 'R') {
@@ -627,7 +627,7 @@ export function create(ctx, opts = {}) {
     const b = (m, icon, label) => `<button data-m="${m}" title="${esc(t(label))}" aria-label="${esc(t(label))}">${icon}</button>`;
     const rows = list.map(({ id, t: tr }) => `<div class="bld-card ${id === fromId ? 'on' : ''}"><button class="bld-open" data-m="open:${id}" title="${esc(t('Open'))}">${thumb(tr)}<b>${esc(tr.name || t('Track'))}</b></button>
       <span>${B.check(tr) ? '' : b('play:' + id, '▶️', 'Play')}${b('name:' + id, '🏷️', 'Rename')}${b('copy:' + id, '📑', 'Copy')}${b('del:' + id, '🗑️', 'Delete')}</span></div>`).join('');
-    const box = open(`<h2>📚 ${esc(t('My tracks'))}</h2><div class="bld-row"><button data-m="save" ${unsaved() ? '' : 'disabled'}>💾 ${esc(t('Save this one'))}</button><button data-m="new">➕ ${esc(t('New'))}</button></div>
+    const box = open(`<h2>📚 ${esc(t('My tracks'))}</h2><div class="bld-row"><button data-m="save" ${unsaved() ? '' : 'disabled'}>💾 ${esc(t('Save'))}</button><button data-m="new">➕ ${esc(t('New'))}</button></div>
       <div class="bld-list">${rows || `<p>${esc(t('Your shelf is empty. Save a track and it waits here.'))}</p>`}</div>
       <div class="bld-paste"><input type="text" id="bld-paste" data-go="paste" placeholder="${esc(t('A friend’s code'))}" aria-label="${esc(t('A friend’s code'))}" autocomplete="off" autocapitalize="off" spellcheck="false"><button data-m="paste">📥 ${esc(t('Open'))}</button></div><p class="bad" id="bld-bad" hidden></p>`,
     [{ label: `✔ ${esc(t('Done'))}`, resume: true, onClick: ctx.closeModal }], (m) => {
@@ -730,6 +730,7 @@ function style() {
 .bld-tools .on small { color: #fff; }
 .bld-stamps button { background: #e9f7e4; font-size: 25px; }
 .bld-stamps .on { background: #fff; box-shadow: inset 0 0 0 3px var(--green); }
+.panel .bld-edit button { order: 0; } /* not the side panel's order for Undo */
 .bld-edit button { background: #fff; box-shadow: 0 3px 0 #d8d2ea; }
 .bld button:active { transform: translateY(2px); }
 .bld button:disabled { opacity: .35; }
@@ -741,7 +742,8 @@ function style() {
 .arcade-panel .pbtn.bld-play { background: #a9d9bd; box-shadow: 0 5px 0 #86b99b; }
 .arcade-panel .pbtn.bld-play.ready { background: var(--green); box-shadow: 0 5px 0 #1f8a50; }
 .arcade-panel .pbtn.bld-drive small, .arcade-panel .pbtn.bld-play small { color: #fff; }
-.pbtn.bld-ready, .bld-play.ready { animation: bob 0.9s ease-in-out infinite; }
+.arcade-panel .pbtn.bld-ready, .arcade-panel .pbtn.bld-play.ready { animation: bld-glow 1.1s ease-in-out infinite; }
+@keyframes bld-glow { 50% { box-shadow: 0 5px 0 #1f8a50, 0 0 0 5px rgba(255, 201, 60, .85); } }
 .bld-by { width: 100%; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; justify-content: center; }
 .bld-by .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .panel.side .bld, .panel.side .bld-tools { gap: 5px; min-width: 0; }
@@ -784,7 +786,7 @@ function style() {
 .bld-paste button { flex: 0 0 auto; }
 @media (max-height: 480px) { .bld-worlds { grid-template-columns: repeat(8, 1fr); max-height: none; } .bld-worlds small { display: none; } .bld-worlds button { min-height: 44px; } .bld-seg { margin-top: 5px; } .bld-list { max-height: none; } }
 @media (max-width: 640px) { .panel:not(.side):has(.bld) { gap: 7px; } }
-@media (prefers-reduced-motion: reduce) { .pbtn.bld-ready, .bld-play.ready { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .arcade-panel .pbtn.bld-ready, .arcade-panel .pbtn.bld-play.ready { animation: none; } }
 `;
   document.head.appendChild(el);
 }
