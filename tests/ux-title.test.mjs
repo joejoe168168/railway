@@ -55,6 +55,10 @@ test('keyboard: a window keeps the focus, Enter presses the button in focus once
   await page.locator('[data-go="settings"]').focus();
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => !document.querySelector('#scr-settings').hidden && !!document.activeElement.closest('#scr-settings'));
+  // bigger text stays inside the screen
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.evaluate(() => document.querySelector('#set-bigtext').click());
+  assert.ok(await page.evaluate(() => { const c = document.querySelector('#scr-settings'); return document.body.classList.contains('big-text') && c.scrollWidth <= c.clientWidth; }));
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !document.querySelector('#scr-title').hidden);
   assert.deepEqual(errors, []);

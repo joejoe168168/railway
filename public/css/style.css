@@ -818,8 +818,10 @@ body.calm .lvl.next::after { animation: none !important; }
 body.calm .toast { animation: toastfade 0.4s ease-in forwards; animation-delay: var(--life, 1.8s); }
 @keyframes toastfade { to { opacity: 0; } }
 body.calm #coach:is(.tap, .swipe) * { animation-iteration-count: infinite !important; } /* the hand is the lesson, not decoration */
-body.big-text .screen > .card:not(.title-card), body.big-text .modal-card { zoom: 1.16; }
-body.big-text .toast { font-size: 28px; } body.big-text .toast small { font-size: 19px; }
+body.big-text .screen > .card:not(.title-card), body.big-text .modal-card { zoom: 1.16; width: var(--w, 940px); max-width: calc((100vw - 2 * max(16px, var(--sa-l, env(safe-area-inset-left)), var(--sa-r, env(safe-area-inset-right)))) / 1.16); } /* zoom also grows widths in %: keep them on the screen */
+body.big-text .modal-card { --w: 440px; } body.big-text .screen > .card:not(.wide) { --w: 520px; }
+body.big-text .modal-card { max-height: calc((100dvh - 32px) / 1.16); }
+body.big-text .toast { font-size: 23px; } body.big-text .toast small { font-size: 17px; }
 body.big-text .tb-title, body.big-text .tb-chip, body.big-text .tb-timer { font-size: 21px; }
 @media (min-width: 1000px) and (min-height: 800px) { body.big-text .title-card { zoom: 1.1; } }
 
