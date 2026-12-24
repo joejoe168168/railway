@@ -46,7 +46,8 @@ export const MAX_ARCADE_COINS = 60; // per game played
 /** The saved object of one mini-game. */
 export function arcadeData(save, id) {
   save.arcade ||= {};
-  return (save.arcade[id] ||= { best: 0, plays: 0 });
+  if (!save.arcade[id] || typeof save.arcade[id] !== 'object') save.arcade[id] = { best: 0, plays: 0 };
+  return save.arcade[id];
 }
 
 /**
@@ -143,14 +144,19 @@ export class ArcadeRun {
       el.addEventListener('click', (e) => {
         const b = e.target.closest('[data-a]');
         if (!b || b.disabled) return;
-        b.blur();
+        if (e.detail) b.blur(); // tapped: the keys stay the game's. A keyboard user keeps their place
         this.action(b.dataset.a);
       });
       env.$('#panels').appendChild(el);
     }
     const html = (head ? `<div class="panel-head">${head}</div>` : '')
       + `<div class="btns">${list.map((b) => `<button class="pbtn ${esc(b.cls || '')}" data-a="${esc(b.a)}" title="${esc(b.title || b.label || '')}" aria-label="${esc(b.title || b.label || b.a)}" ${b.disabled ? 'disabled' : ''}>${b.icon}${b.label ? `<small>${esc(b.label)}</small>` : ''}</button>`).join('')}</div>`;
-    if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
+    if (this.panelHtml !== html || fresh) {
+      const had = el.contains(document.activeElement) ? document.activeElement.dataset.a : null;
+      el.innerHTML = html;
+      this.panelHtml = html;
+      if (had) [...el.querySelectorAll('[data-a]')].find((b) => b.dataset.a === had)?.focus();
+    }
     this.panel = this.view.player.panel = el;
     if (fresh) env.layout();
   }
@@ -160,8 +166,12 @@ export class ArcadeRun {
     if (this.finished) return;
     this.finished = true;
     const { env, info, data } = this;
-    score = Math.max(0, Math.floor(score));
-    coins = Math.max(0, Math.min(MAX_ARCADE_COINS, Math.round(coins)));
+    // a game's slip (NaN, undefined) must never reach the save: NaN coins would wipe the player's purse
+    const safe = (v) => (Number.isFinite(v) ? Math.max(0, v) : 0);
+    score = Math.floor(safe(score));
+    coins = Math.min(MAX_ARCADE_COINS, Math.round(safe(coins)));
+    time = safe(time);
+    if (stars !== null) stars = Math.min(3, Math.floor(safe(stars)));
     const best = data.best || 0;
     data.plays = (data.plays || 0) + 1;
     if (score > best) data.best = score;
@@ -187,7 +197,7 @@ export class ArcadeRun {
 
   dispose() {
     if (this.dead) return;
-    try { this.game.dispose?.(); } finally {
+    try { this.game?.dispose?.(); } finally {
       this.dead = true;
       this.panel?.remove();
       this.env.$('#tb-arcade').innerHTML = '';
