@@ -23,6 +23,7 @@ const HOW = [
 const HOW_KEYS = '⌨️ Keys 1–9 flip the signals. Or choose one with ← → and press Enter.';
 export let how = HOW; // in the player's language once a game is made (see create)
 export const voice = false; // far too quick for spoken commands
+export const padB = true;
 
 // a new world every stage; after the last one they come round again at night
 const WORLDS = ['meadow', 'autumn', 'snow', 'toy', 'candy', 'garden', 'desert', 'city', 'dino', 'reef', 'mountain', 'space'];
@@ -597,7 +598,7 @@ export function create(ctx, opts = {}) {
       const n = core.switches.length;
       if (a === 'L' || a === 'R') { chosen = chosen < 0 ? (a === 'R' ? 0 : n - 1) : (chosen + (a === 'R' ? 1 : n - 1)) % n; ctx.sfx.tick(); }
       else if (a === 'GO' || a === 'S') { if (chosen < 0) chosen = 0; flip(chosen); }
-      else if (a === 'UNDO') hurry();
+      else if (a === 'UNDO' || a === 'B') hurry();
     },
     dispose() { for (const tr of [...shown.keys()]) park(tr); clear(); },
   };

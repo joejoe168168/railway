@@ -24,6 +24,7 @@ const HOW = [
 ];
 export const how = [...HOW];
 export const voice = true;
+export const padB = true;
 
 const LEFT = '#2f7fe0', RIGHT = '#ff7a1a'; // the two buttons and the two arrows beside the engine
 const SIZE = 1.32;                         // cars are a little bigger than on the puzzle boards: easy to see on a phone
@@ -807,7 +808,7 @@ export function create(ctx, opts = {}) {
       if (d >= 0) { go(d); return; }
       if (a === 'L' || a === 'R') { if (!touch) showArrows = true; side(a); } // by voice
       else if (a === 'S') straight(g);
-      else if (a === 'GO') toot();
+      else if (a === 'GO' || a === 'B') toot();
     },
     pointer(type, p) {
       if (type === 'down') { drags.set(p.id, { x: p.x, y: p.y, used: false }); return true; }

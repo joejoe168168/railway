@@ -12,6 +12,9 @@
   --radius: 22px;
   --font: 'Baloo 2', ui-rounded, 'Segoe UI', system-ui, sans-serif;
 }
+/* Chinese: Hong Kong / Traditional letter shapes on every system (Baloo 2 has no Chinese, so numbers and Latin keep it) */
+:root:lang(zh) { --font: 'Baloo 2', 'PingFang HK', 'PingFang TC', 'Noto Sans HK', 'Noto Sans CJK HK', 'Microsoft JhengHei', 'Noto Sans TC', ui-rounded, system-ui, sans-serif; }
+:root:lang(zh) i { font-style: normal; } /* slanted Chinese is hard to read */
 
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #bfe6ff; color: var(--ink); font-family: var(--font); -webkit-tap-highlight-color: transparent; }
@@ -394,6 +397,7 @@ input, select, textarea { -webkit-user-select: text; user-select: text; }
 .gbtn { min-width: 44px; min-height: 44px; }
 .tb-title { min-width: 0; flex: 0 1 auto; }
 #tb-level { overflow: hidden; text-overflow: ellipsis; }
+#tb-level.icon-only .tb-name { display: none; }
 
 /* Panel docked at the side (phones in landscape) */
 .panel.side { border-top: 0; border-left: 5px solid var(--pc); padding: 8px; gap: 6px; overflow-y: auto; overscroll-behavior: contain; justify-content: flex-start; }
@@ -438,7 +442,7 @@ body.land-short .tb-right { gap: 6px; }
 #tb-level b { font-weight: 800; }
 @media (max-width: 560px) {
   .tb-sub, #tb-diff { display: none; }
-  body.solo #btn-mic { display: none; }
+  body.solo:not(.arcade) #btn-mic { display: none; } /* a mini-game has no Talk button in its panel */
   .tb-title { padding: 6px 12px; }
   .tb-chip, .tb-round { font-size: 14px; padding: 6px 9px; }
 }

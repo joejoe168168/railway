@@ -31,7 +31,7 @@ test('main.js asks with that confirmation and runs resetAdventureStars, nothing 
   const at = main.indexOf("$('#set-reset').addEventListener('click'");
   assert.ok(at > 0);
   const handler = main.slice(at, main.indexOf('\n});', at) + 4);
-  assert.match(handler, /if \(!confirm\(RESET_STARS_CONFIRM\)\) return;/);
+  assert.match(handler, /if \(!confirm\(t\(RESET_STARS_CONFIRM\)\)\) return;/);
   assert.match(handler, /resetAdventureStars\(save\);/);
   assert.match(handler, /toast\(RESET_STARS_DONE/);
   assert.doesNotMatch(handler, /save\.\w+\s*=/, 'no other save field is touched in the handler');

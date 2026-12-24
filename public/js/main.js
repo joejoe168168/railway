@@ -19,7 +19,7 @@ import { PAINTS, PATTERN_SHOP, ENGINES, hasEngine, ADDONS, CHECKIN_REWARDS, REPA
 
 import { ARCADE, ArcadeRun, arcadeInfo } from './arcade.js';
 import { esc } from './util.js';
-import { t, setUiLang, UI_LANGS } from './i18n.js';
+import { t, key, setUiLang, uiLang, browserLang, translatePage, UI_LANGS } from './i18n.js';
 import { moveFocus, nudge, trapTab } from './focus.js';
 
 const $ = (s) => document.querySelector(s);
@@ -31,7 +31,9 @@ const STORE_KEY = 'railquest.v1';
 let savedText = null; // what storage holds, as far as this tab knows
 const save = (() => {
   try { savedText = localStorage.getItem(STORE_KEY); } catch { /* private mode */ }
-  return readSave(savedText);
+  const s = readSave(savedText);
+  if (savedText === null) s.settings.uiLang = browserLang(navigator.language); // the very first visit; after that the choice is the player's
+  return s;
 })();
 let adopting = false, saveWarned = false;
 function persist() {
@@ -78,8 +80,9 @@ function applySettings() {
   const s = save.settings;
   setSound(s.sound);
   setVolumes();
-  setUiLang(s.uiLang);
+  if (uiLang() !== setUiLang(s.uiLang)) for (const id of ['#rank-level', '#rank-game']) $(id).innerHTML = ''; // lists that are filled only once
   document.documentElement.lang = s.uiLang === 'zh' ? 'zh-Hant-HK' : 'en';
+  translatePage();
   quality.calm = s.motion || lessMotion.matches; // no camera swoops or shakes; style.css stops its loops
   document.body.classList.toggle('calm', quality.calm);
   document.body.classList.toggle('big-text', s.bigText);
@@ -87,6 +90,14 @@ function applySettings() {
 }
 lessMotion.addEventListener?.('change', applySettings);
 applySettings();
+// Words made from the game's data, which itself stays in English (saves, ids, the server).
+const sec = (n) => t('{n}s', { n });
+const diffName = (d) => t(DIFFICULTY[d]?.label || '');
+const puzzleName = (d) => t('{kind} puzzle', { kind: diffName(d) });
+/** "Green Valley 3": campaignParams(n).name in the player's language ('' for a level this page does not know). */
+const levelName = (n) => { const w = WORLDS[Math.floor((n - 1) / LEVELS_PER_WORLD)]; return w ? `${t(w.name)} ${((n - 1) % LEVELS_PER_WORLD) + 1}` : ''; };
+const howTo = (k) => t(k.how, k.vars && { ...k.vars, world: t(k.vars.world || '') }); // a sticker's
+const pieceCount = (n) => (n === 1 ? t('1 missing piece') : t('{n} missing pieces', { n }));
 // a little buzz in the hand on phones (placing a piece, a crash, a win); Settings can turn it off
 const touchPhone = matchMedia('(pointer: coarse)').matches;
 const buzz = (pattern) => { if (save.settings.buzz && touchPhone) navigator.vibrate?.(pattern); };
@@ -98,7 +109,7 @@ quality.tier = detectTier(save.settings.gfx);
 try {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: quality.t.antialias, powerPreference: 'high-performance' });
 } catch (err) {
-  $('#loading').innerHTML = '<div class="card" style="text-align:center"><h2>😢 3D graphics are turned off</h2><p class="muted">Rail Quest needs WebGL. Try Chrome, Edge, Firefox or Safari, and make sure hardware acceleration is on.</p></div>';
+  $('#loading').innerHTML = `<div class="card" style="text-align:center"><h2>${t('😢 3D graphics are turned off')}</h2><p class="muted">${t('Rail Quest needs WebGL. Try Chrome, Edge, Firefox or Safari, and make sure hardware acceleration is on.')}</p></div>`;
   throw err;
 }
 // Pixel ratio: never above 2, lower on weaker tiers, and lowered further by the FPS watchdog.
@@ -135,19 +146,19 @@ const KEYSETS = {
     UNDO: ['ArrowDown', 'KeyS', 'Backspace', 'Numpad5'], GO: ['Enter', 'Space', 'NumpadEnter'], HINT: ['KeyH'], CLEAR: ['KeyC'],
   },
 };
-KEYSETS.net = { ...KEYSETS.solo, label: KEYSETS.solo.label.replace(' · <kbd>H</kbd> hint', ''), HINT: [] };
+KEYSETS.net = { ...KEYSETS.solo, label: '<kbd>↑</kbd><kbd>←</kbd><kbd>→</kbd> or <kbd>W</kbd><kbd>A</kbd><kbd>D</kbd> · <kbd>↓</kbd> undo · <kbd>Enter</kbd> go', HINT: [] };
 const LOCAL_KEYS = { 2: ['wasd', 'arrows'], 3: ['wasd', 'ijkl', 'arrows'] };
 const AUTO_MS = 1500;
 const CRASH_TEXT = {
-  derail: ['Derailed! 💥', 'That track doesn’t connect.'],
-  buffer: ['Bump! 🛑', 'That siding is a dead end.'],
-  offtrack: ['Off the rails! 🌾', 'There’s no track that way.'],
-  gap: ['Missing piece! ❓', 'Fill every ? before you go.'],
-  loop: ['Going in circles! 🔄', 'Try another way.'],
-  rock: ['Hit a stone! 🪨', 'That siding was a trick: a stone blocks the rails.'],
+  derail: [key('Derailed! 💥'), key('That track doesn’t connect.')],
+  buffer: [key('Bump! 🛑'), key('That siding is a dead end.')],
+  offtrack: [key('Off the rails! 🌾'), key('There’s no track that way.')],
+  gap: [key('Missing piece! ❓'), key('Fill every ? before you go.')],
+  loop: [key('Going in circles! 🔄'), key('Try another way.')],
+  rock: [key('Hit a stone! 🪨'), key('That siding was a trick: a stone blocks the rails.')],
 };
 // A crash out of sight inside a hill gets its own words.
-const TUNNEL_TEXT = ['Dead-end tunnel! ⛰️', 'That hill had only one opening.'];
+const TUNNEL_TEXT = [key('Dead-end tunnel! ⛰️'), key('That hill had only one opening.')];
 function crashText(p, reason) {
   const c = p.board.sim?.crash;
   if (c && p.board.level.tiles[c.y]?.[c.x]?.hidden) return TUNNEL_TEXT;
@@ -225,6 +236,7 @@ $$('[data-go]').forEach((b) => b.addEventListener('click', () => { sfx.click(); 
 let modalButtons = [];
 let modalTimer = null;
 let modalFrom = null, modalAt = 0; // where the focus was, and when the window opened
+/** A window. Button labels are translated here; the html comes ready made. */
 function showModal(html, buttons = [], { auto } = {}) {
   clearTimeout(modalTimer);
   // pop-ups already on screen would end up behind the window: show them again once it closes
@@ -237,7 +249,7 @@ function showModal(html, buttons = [], { auto } = {}) {
   buttons.forEach((b, i) => {
     const el = document.createElement('button');
     el.className = 'big-btn ' + (b.cls || (i === 0 ? 'c-green' : 'c-blue'));
-    el.innerHTML = b.label;
+    el.innerHTML = t(b.label);
     el.addEventListener('click', () => { sfx.click(); b.onClick(); });
     box.appendChild(el);
   });
@@ -250,7 +262,7 @@ function showModal(html, buttons = [], { auto } = {}) {
   if (auto) {
     let left = Math.ceil(auto.ms / 1000);
     const el = box.children[0];
-    const base = buttons[0].label;
+    const base = t(buttons[0].label);
     const tick = () => {
       if ($('#modal').hidden || modalButtons !== buttons) return;
       if (left <= 0) { buttons[0].onClick(); return; }
@@ -280,7 +292,9 @@ function modalBack() {
 // were half hidden (a crash sticker under the crash window on a landscape phone).
 const heldToasts = [];
 // Only rewards (stickers, missions) are held; passing hints are not worth showing late.
+/** A pop-up. Plain words are translated here; a sentence with something filled in comes through t() already. */
 function toast(title, sub = '', cls = '', { life = 1.8, x = null, hold = false } = {}) {
+  title = t(title); sub = t(sub);
   if (hold && x === null && !$('#modal').hidden) { if (heldToasts.length < 4) heldToasts.push([title, sub, cls, { life, hold }]); return; }
   // the same message again (tapping a locked level over and over) replaces the one on screen, and never more than three
   const key = title + '\n' + sub;
@@ -344,6 +358,7 @@ function layout() {
   const safe = safeArea();
   document.body.classList.toggle('land-short', shape.side);
   document.body.classList.toggle('portrait', !shape.landscape);
+  arcade?.fitTitle();
   if (!views.length) return;
   const n = views.length;
   const rows = n > 1 && !shape.landscape; // stacked split screen on portrait screens
@@ -490,18 +505,18 @@ function buildPanel(p, { solo, compact }) {
   el.className = 'panel' + (compact ? ' compact' : '');
   el.style.setProperty('--pc', p.color);
   el.style.setProperty('--auto', AUTO_MS + 'ms');
-  const keys = KEYSETS[p.keyset]?.label || '';
+  const keys = t(KEYSETS[p.keyset]?.label || '');
   el.innerHTML = `
     <div class="panel-head">${avatarIcon(p.avatar) ? `<span class="av" style="--pc:${p.color}">${esc(avatarIcon(p.avatar))}</span>` : '<span class="dot"></span>'}<span class="nm">${esc(p.name)}</span><span class="status"></span><span class="score"></span>${solo && game.mode === 'single' ? '<span class="belt"></span>' : ''}</div>
     <div class="chips"></div>
     <div class="btns">
-      ${solo ? '<button class="pbtn mic" data-a="MIC" title="Voice: tap to turn on/off, or hold while you talk (M)">🎤<small>Talk</small></button>' : ''}
-      <button class="pbtn" data-a="L" title="Turn left">↰<small>Left</small></button>
-      <button class="pbtn" data-a="S" title="Straight">⬆<small>Straight</small></button>
-      <button class="pbtn" data-a="R" title="Turn right">↱<small>Right</small></button>
-      <button class="pbtn sm" data-a="UNDO" title="Undo">↶<small>Undo</small></button>
-      ${solo && game.mode === 'single' ? '<button class="pbtn sm" data-a="HINT" title="Hint (H)">💡<small>Hint</small></button>' : ''}
-      <button class="pbtn go" data-a="GO" title="Go!">🚂<small>GO!</small></button>
+      ${solo ? '<button class="pbtn mic" data-a="MIC" title="' + t('Voice: tap to turn on/off, or hold while you talk (M)') + '">🎤<small>' + t('Talk') + '</small></button>' : ''}
+      <button class="pbtn" data-a="L" title="${t('Turn left')}">↰<small>${t('Left')}</small></button>
+      <button class="pbtn" data-a="S" title="${t('Straight')}">⬆<small>${t('Straight')}</small></button>
+      <button class="pbtn" data-a="R" title="${t('Turn right')}">↱<small>${t('Right')}</small></button>
+      <button class="pbtn sm" data-a="UNDO" title="${t('Undo')}">↶<small>${t('Undo')}</small></button>
+      ${solo && game.mode === 'single' ? '<button class="pbtn sm" data-a="HINT" title="' + t('Hint (H)') + '">💡<small>' + t('Hint') + '</small></button>' : ''}
+      <button class="pbtn go" data-a="GO" title="${t('Go!')}">🚂<small>${t('GO!')}</small></button>
     </div>
     <div class="keys">${keys}</div>`;
   const micBtn = el.querySelector('[data-a="MIC"]');
@@ -523,7 +538,7 @@ function renderPanel(p) {
   const n = p.choices.length;
   const chips = [];
   for (let i = 0; i < total; i++) {
-    if (i < n) chips.push(`<div class="chip filled" title="${CHOICE_NAMES[p.choices[i]]}">${CHOICE_ICONS[p.choices[i]]}<small>${i + 1}</small></div>`);
+    if (i < n) chips.push(`<div class="chip filled" title="${t(CHOICE_NAMES[p.choices[i]])}">${CHOICE_ICONS[p.choices[i]]}<small>${i + 1}</small></div>`);
     else if (i === n) chips.push(`<div class="chip next">?<small>${i + 1}</small></div>`);
     else chips.push(`<div class="chip">?<small>${i + 1}</small></div>`);
   }
@@ -531,7 +546,7 @@ function renderPanel(p) {
   // split screen, Super mode: the look-countdown sits in the panel, not over the middle of the board
   const peeking = p.state === 'build' && p.peekLeft > 0 && game.players.length > 1;
   // 'arriving' (online): the train is at the station, the server has not decided the round yet
-  const status = peeking ? `👀 ${p.peekLeft}` : { build: '', running: '🚂 Choo choo!', crashed: '💥 Oops!', arriving: '⏳ Checking finish…', won: '🏁 Arrived!', done: '' }[p.state] || '';
+  const status = peeking ? `👀 ${p.peekLeft}` : t({ build: '', running: '🚂 Choo choo!', crashed: '💥 Oops!', arriving: '⏳ Checking finish…', won: '🏁 Arrived!', done: '' }[p.state] || '');
   const st = p.panel.querySelector('.status');
   st.textContent = status;
   st.classList.toggle('peeking', peeking);
@@ -559,7 +574,7 @@ function renderBelt(p, locked) {
   const key = list.map((g) => g.id + save.gadgets[g.id]).join() + locked;
   if (el.dataset.key === key) return;
   el.dataset.key = key;
-  el.innerHTML = list.map((g, i) => `<button class="gbtn" data-g="${g.id}" title="${esc(g.name)}: ${esc(g.desc)} (key ${i + 1})" ${locked ? 'disabled' : ''}>${g.icon}<b>${save.gadgets[g.id]}</b></button>`).join('');
+  el.innerHTML = list.map((g, i) => `<button class="gbtn" data-g="${g.id}" title="${esc(t('{name}: {desc} (key {n})', { name: t(g.name), desc: t(g.desc), n: i + 1 }))}" ${locked ? 'disabled' : ''}>${g.icon}<b>${save.gadgets[g.id]}</b></button>`).join('');
   el.querySelectorAll('.gbtn').forEach((b) => b.addEventListener('click', (e) => { e.preventDefault(); if (e.detail) b.blur(); useGadget(p, b.dataset.g); }));
 }
 function levelTraits(level) {
@@ -578,7 +593,7 @@ function useGadget(p, id) {
   if (!game || game.mode !== 'single' || game.repair || p.state !== 'build' || game.locked) return;
   const g = GADGETS.find((x) => x.id === id);
   if (!g) return;
-  if (!(save.gadgets[id] > 0)) { sfx.error(); toast(`${g.icon} No ${g.name} left`, 'Buy more in the Garage, or win them in daily missions', 'bad', { life: 2.4 }); return; }
+  if (!(save.gadgets[id] > 0)) { sfx.error(); toast(`${g.icon} ${t('No {name} left', { name: t(g.name) })}`, 'Buy more in the Garage, or win them in daily missions', 'bad', { life: 2.4 }); return; }
   const gm = game;
   if (gm.gadgetBusy?.[id] > performance.now()) return; // still working: a second tap would only waste one
   const dark = !!p.dimEl?.classList.contains('on');
@@ -588,7 +603,7 @@ function useGadget(p, id) {
     p.dimEl.classList.remove('on');
     back(() => p.dimEl.classList.add('on'), 2000);
   } else if (id === 'xray' || id === 'detector') {
-    if (dark) { toast(`${g.icon} The map is dark`, 'Use it while you can see the map', '', { life: 2 }); return; }
+    if (dark) { toast(`${g.icon} ${t('The map is dark')}`, 'Use it while you can see the map', '', { life: 2 }); return; }
     if (id === 'xray') { p.board.xray(); back(() => p.board.hideHills(), 3000); }
     else p.board.flashTraps(2);
     gm.gadgetBusy = { ...gm.gadgetBusy, [id]: performance.now() + (id === 'xray' ? 3000 : 2000) };
@@ -600,7 +615,7 @@ function useGadget(p, id) {
   save.gadgets[id]--;
   persist();
   sfx.ding();
-  toast(`${g.icon} ${g.name}`, `${save.gadgets[id]} left`, 'good', { life: 1.3 });
+  toast(`${g.icon} ${t(g.name)}`, t('{n} left', { n: save.gadgets[id] }), 'good', { life: 1.3 });
   noteEvent('gadget', { id });
   renderPanel(p);
 }
@@ -653,7 +668,7 @@ function beginMatch({ mode, level, players, title, roundLabel, campaign = null, 
     if (superSec) {
       const el = document.createElement('div');
       el.className = 'dimmer';
-      el.innerHTML = '<div class="dim-msg"><b>🌙</b>Remember the track!</div><div class="peek"></div>';
+      el.innerHTML = `<div class="dim-msg"><b>🌙</b>${t('Remember the track!')}</div><div class="peek"></div>`;
       $('#dimmers').appendChild(el);
       p.dimEl = el;
     }
@@ -675,7 +690,7 @@ function beginMatch({ mode, level, players, title, roundLabel, campaign = null, 
   // phones hide the clock (style.css ≤640 px) except in Rush and online races, where it is the shared race clock
   document.body.classList.toggle('online-race', mode === 'online');
   const badge = $('#tb-diff');
-  badge.textContent = DIFFICULTY[difficulty]?.label || '';
+  badge.textContent = diffName(difficulty);
   badge.className = 'badge ' + difficulty;
   $('#tb-round').hidden = !roundLabel;
   $('#tb-round').textContent = roundLabel || '';
@@ -695,11 +710,12 @@ function startSingle(opts = {}) {
   const seed = opts.seed ?? randSeed();
   if (campaign) lastLevel = campaign;
   const params = campaign ? campaignParams(campaign) : daily ? randomParams(daily.difficulty, daily.seed)
-    : stop ? { ...randomParams(stop.difficulty, stop.seed), theme: stop.theme, tod: stop.tod, name: `Stop ${trip + 1} of 3` }
+    : stop ? { ...randomParams(stop.difficulty, stop.seed), theme: stop.theme, tod: stop.tod }
     : randomParams(difficulty, seed);
   const level = generateLevel(params);
-  const me = makePlayer(0, save.name || 'You', PLAYER_COLORS[0], 'solo', { skin: skinOf(save) });
-  const title = repair ? '🔧 Repair job' : daily ? `📅 Daily · ${daily.date}` : campaign ? `Level ${campaign} · ${params.name}` : stop ? `🧭 Trip · ${params.name}` : params.name;
+  const me = makePlayer(0, save.name || t('You'), PLAYER_COLORS[0], 'solo', { skin: skinOf(save) });
+  const stopName = stop && t('Stop {n} of {of}', { n: trip + 1, of: 3 });
+  const title = repair ? t('🔧 Repair job') : daily ? `${t('📅 Daily')} · ${daily.date}` : campaign ? `${t('Level {n}', { n: campaign })} · ${levelName(campaign)}` : stop ? `${t('🧭 Trip')} · ${stopName}` : puzzleName(params.difficulty);
   beginMatch({ mode: 'single', level, players: [me], campaign, difficulty: params.difficulty, title, superSec: repair ? 0 : save.settings.superSec });
   game.daily = daily;
   game.trip = trip;
@@ -710,11 +726,10 @@ function startSingle(opts = {}) {
   game.par = parTimes(level);
   renderPanel(me);
   $('#tb-par').hidden = false;
-  $('#tb-par').title = 'Finish within this time for 3 stars';
+  $('#tb-par').title = t('Finish within this time for 3 stars');
   renderCondition();
-  const pieces = `${level.gapCount} missing piece${level.gapCount > 1 ? 's' : ''}`;
   if (repair) toast('🔧 Repair job', 'Finish this easy track to fix your train for free', 'good', { life: 2.6 });
-  else toast(campaign ? `Level ${campaign}` : daily ? '📅 Daily Challenge' : stop ? `🧭 Stop ${trip + 1} of 3` : DIFFICULTY[params.difficulty].label, `${pieces} · ★★★ within ${game.par.par3}s`, 'good', { life: 2.4 });
+  else toast(campaign ? t('Level {n}', { n: campaign }) : daily ? '📅 Daily Challenge' : stop ? `🧭 ${stopName}` : diffName(params.difficulty), `${pieceCount(level.gapCount)} · ${t('★★★ within {n}s', { n: game.par.par3 })}`, 'good', { life: 2.4 });
   // first level of a world with a new trick: explain it
   const world = campaign && WORLDS[Math.floor((campaign - 1) / LEVELS_PER_WORLD)];
   if (world?.intro && (campaign - 1) % LEVELS_PER_WORLD === 0) setTimeout(() => game?.level === level && toast(world.intro[0], world.intro[1], '', { life: 4 }), 2300);
@@ -729,15 +744,17 @@ function renderCondition() {
 }
 
 // ---- local multiplayer ----
-let localCfg = { n: 2, names: ['Player 1', 'Player 2', 'Player 3'], difficulty: 'moderate', rounds: 5, voice: 0 };
+let localCfg = { n: 2, names: [], difficulty: 'moderate', rounds: 5, voice: 0 };
+
+const localName = (i) => localCfg.names[i] || t('Player {n}', { n: i + 1 });
 
 function startLocalRound(prevPlayers) {
   const cfg = localCfg;
   const round = prevPlayers ? game.round + 1 : 1;
   const level = generateLevel(randomParams(cfg.difficulty, randSeed()));
   const keys = LOCAL_KEYS[cfg.n];
-  const players = Array.from({ length: cfg.n }, (_, i) => makePlayer(i, cfg.names[i] || `Player ${i + 1}`, PLAYER_COLORS[i], keys[i], { score: prevPlayers ? prevPlayers[i].score : 0 }));
-  beginMatch({ mode: 'local', level, players, title: 'Race', roundLabel: `Round ${round}/${cfg.rounds}`, difficulty: cfg.difficulty, superSec: save.settings.superSec });
+  const players = Array.from({ length: cfg.n }, (_, i) => makePlayer(i, localName(i), PLAYER_COLORS[i], keys[i], { score: prevPlayers ? prevPlayers[i].score : 0 }));
+  beginMatch({ mode: 'local', level, players, title: t('Race'), roundLabel: t('Round {n}/{of}', { n: round, of: cfg.rounds }), difficulty: cfg.difficulty, superSec: save.settings.superSec });
   game.round = round;
   game.rounds = cfg.rounds;
   countdown(peekAll);
@@ -754,7 +771,7 @@ function countdown(after) {
     // the pause menu holds a local countdown: no GO (and no super-mode peek) behind it
     if (g.paused) { g.countdownTimer = setTimeout(tick, 100); return; }
     if (i < steps.length) {
-      toast(steps[i], i === 0 ? `Round ${g.round}` : '', i === 3 ? 'good' : '', { life: 0.55 });
+      toast(steps[i], i === 0 ? t('Round {n}', { n: g.round }) : '', i === 3 ? 'good' : '', { life: 0.55 });
       if (i === 3) sfx.whistle(); else sfx.tick();
       i++;
       g.countdownTimer = setTimeout(tick, 700);
@@ -794,7 +811,7 @@ function countdownAt(startAt, after) {
       g.startTime = go;
       if (!show) return;
       const last = i === steps.length - 1;
-      toast(steps[i], shown ? '' : `Round ${g.round}`, last ? 'good' : '', { life: 0.55 });
+      toast(steps[i], shown ? '' : t('Round {n}', { n: g.round }), last ? 'good' : '', { life: 0.55 });
       if (last) sfx.whistle(); else sfx.tick();
       shown = true;
     },
@@ -872,14 +889,15 @@ function hint(p) {
   // In Rush a hint costs time. The hint lamp add-on gives hints that cost no star.
   if (again || game.repair) { /* paid for already, or nothing at stake */ }
   else if (game.rush) rushPenalty(RUSH_HINT);
-  else if (save.addons.lamp > 0) { save.addons.lamp--; persist(); toast('🔦 Free hint', `${save.addons.lamp} left`, '', { life: 1.2 }); }
+  else if (save.addons.lamp > 0) { save.addons.lamp--; persist(); toast('🔦 Free hint', t('{n} left', { n: save.addons.lamp }), '', { life: 1.2 }); }
   else p.hints++;
+  const piece = `${CHOICE_ICONS[sol[i]]} ${t(CHOICE_NAMES[sol[i]])}`;
   if (i < p.choices.length) {
     p.choices = p.choices.slice(0, i);
     applyChoices(p);
-    toast(`Piece ${i + 1} was wrong`, `I removed it. Next: ${CHOICE_ICONS[sol[i]]} ${CHOICE_NAMES[sol[i]]}`, '', { life: 2.6 });
+    toast(t('Piece {n} was wrong', { n: i + 1 }), t('I removed it. Next: {piece}', { piece }), '', { life: 2.6 });
   } else {
-    toast(`💡 ${CHOICE_ICONS[sol[i]]} ${CHOICE_NAMES[sol[i]]}`, `for missing piece ${i + 1}`, 'good', { life: 2.4 });
+    toast(`💡 ${piece}`, t('for missing piece {n}', { n: i + 1 }), 'good', { life: 2.4 });
   }
   sfx.ding();
 }
@@ -960,7 +978,7 @@ function damage(p) {
 }
 
 function crashPrompt(p, reason) {
-  const [t, s] = crashText(p, reason);
+  const [title, why] = crashText(p, reason).map((x) => t(x));
   const g = game;
   const again = (keep) => {
     hideModal();
@@ -973,13 +991,13 @@ function crashPrompt(p, reason) {
     peek(p);
   };
   if (save.condition <= 0 && !g.repair) {
-    repairPrompt(() => startSingle(g.restart), `<h2>💥 ${esc(t)}</h2><p>${esc(s)}</p>`);
+    repairPrompt(() => startSingle(g.restart), `<h2>💥 ${esc(title)}</h2><p>${esc(why)}</p>`);
     return;
   }
   const max = maxCondition(save);
-  const note = p.lastHit === 'shield' ? '<p>🧲 Your bumper took the hit: no star lost, no damage.</p>'
-    : g.repair ? '' : save.condition <= 1 ? `<p class="bad">⚠️ Your train is badly damaged (🔧 ${save.condition}/${max}). One more crash and it needs a repair!</p>`
-    : `<p class="muted">🔧 Train condition ${save.condition}/${max}</p>`;
+  const note = p.lastHit === 'shield' ? `<p>${t('🧲 Your bumper took the hit: no star lost, no damage.')}</p>`
+    : g.repair ? '' : save.condition <= 1 ? `<p class="bad">${t('⚠️ Your train is badly damaged (🔧 {n}/{max}). One more crash and it needs a repair!', { n: save.condition, max })}</p>`
+    : `<p class="muted">${t('🔧 Train condition {n}/{max}', { n: save.condition, max })}</p>`;
   const btns = [
     { label: '↺ Try again', onClick: () => again(false) },
     { label: '✏️ Keep my pieces', cls: 'c-blue', onClick: () => again(true) },
@@ -989,16 +1007,16 @@ function crashPrompt(p, reason) {
   let ok = 0;
   while (ok < p.choices.length && p.choices[ok] === sol[ok]) ok++;
   if (!g.repair && save.gadgets.rewind > 0 && ok > 0) {
-    btns.push({ label: `⏪ Rewind (${save.gadgets.rewind})`, cls: 'c-purple', gadget: 'rewind', onClick: () => {
+    btns.push({ label: t('⏪ Rewind ({n})', { n: save.gadgets.rewind }), cls: 'c-purple', gadget: 'rewind', onClick: () => {
       save.gadgets.rewind--;
       persist();
       p.choices = p.choices.slice(0, ok);
       again(true);
-      toast('⏪ Rewind', `Kept your first ${ok} right piece${ok > 1 ? 's' : ''}. Piece ${ok + 1} was wrong.`, 'good', { life: 2.6 });
+      toast('⏪ Rewind', ok === 1 ? t('Kept your first {n} right piece. Piece {next} was wrong.', { n: ok, next: ok + 1 }) : t('Kept your first {n} right pieces. Piece {next} was wrong.', { n: ok, next: ok + 1 }), 'good', { life: 2.6 });
       noteEvent('gadget', { id: 'rewind' });
     } });
   }
-  showModal(`<h2>💥 ${esc(t)}</h2><p>${esc(s)}</p>${note}<p class="muted">Try again: the pieces are cleared so you think the route through from the start.</p>`, btns);
+  showModal(`<h2>💥 ${esc(title)}</h2><p>${esc(why)}</p>${note}<p class="muted">${t('Try again: the pieces are cleared so you think the route through from the start.')}</p>`, btns);
 }
 
 // Races: a crash wipes that player's pieces and they start the puzzle again.
@@ -1012,10 +1030,10 @@ function retryRace(p) {
 }
 
 function repairPrompt(resume, head = '') {
-  const body = `${head}<h2>🔧 Your train needs a repair</h2><p>It has crashed too many times. Do a quick repair job (an easy track) for free, or pay 🪙 ${REPAIR_PRICE}.</p><p class="muted">You have 🪙 ${save.coins}</p>`;
+  const body = `${head}<h2>${t('🔧 Your train needs a repair')}</h2><p>${t('It has crashed too many times. Do a quick repair job (an easy track) for free, or pay 🪙 {n}.', { n: REPAIR_PRICE })}</p><p class="muted">${t('You have 🪙 {n}', { n: save.coins })}</p>`;
   showModal(body, [
     { label: '🔧 Repair job (free)', onClick: () => { hideModal(); startSingle({ difficulty: 'easy', repair: true, after: resume }); } },
-    { label: `🪙 Pay ${REPAIR_PRICE}`, cls: 'c-orange', onClick: () => {
+    { label: t('🪙 Pay {n}', { n: REPAIR_PRICE }), cls: 'c-orange', onClick: () => {
       if (save.coins < REPAIR_PRICE) { sfx.error(); toast('Not enough coins 🪙', 'Do the free repair job instead', 'bad'); return; }
       save.coins -= REPAIR_PRICE;
       fullRepair();
@@ -1103,7 +1121,7 @@ function singleResult(p) {
     const btns = [];
     if (g.after) btns.push({ label: '▶ Carry on', onClick: g.after });
     btns.push({ label: '🏠 Menu', cls: 'c-blue', onClick: () => goMenu() });
-    showModal(`<h2>🔧 Train repaired!</h2><p>Good as new: 🔧 ${save.condition}/${maxCondition(save)}</p>`, btns);
+    showModal(`<h2>${t('🔧 Train repaired!')}</h2><p>${t('Good as new: 🔧 {n}/{max}', { n: save.condition, max: maxCondition(save) })}</p>`, btns);
     return;
   }
   const { stars, byMistakes, byTime } = starsFor(p, g.par);
@@ -1137,22 +1155,22 @@ function singleResult(p) {
   persist();
   const missionHtml = missionLines(done) + stickerLines(got);
   const starHtml = `<div class="stars">${[0, 1, 2].map((i) => `<span class="${i < stars ? 'on' : ''}">★</span>`).join('')}</div>`;
-  const msg = ['', 'You made it!', 'Great driving!', 'Perfect run!'][stars];
+  const msg = ['', t('You made it!'), t('Great driving!'), t('Perfect run!')][stars];
   // what one more star would take
   const faster = Math.ceil((time - (byTime === 2 ? g.par.par3 : g.par.par2)) * 10) / 10;
   const why = byTime < byMistakes ? `<p class="nudge">⏱ ${esc(t('{n} s faster gives you {stars}', { n: faster, stars: '★'.repeat(byTime + 1) }))}</p>`
     : stars < 3 ? `<p class="nudge">${esc(t(p.crashes ? 'No crash gives you more ★' : 'No hint gives you more ★'))}</p>` : '';
-  const record = best && time < best ? ' · 🎯 new best!' : best ? ` · best ${best}s` : '';
+  const record = best && time < best ? ' · ' + t('🎯 new best!') : best ? ' · ' + t('best {n}', { n: sec(best) }) : '';
   const board = n ? 'L' + n : g.daily ? 'D' + g.daily.date : null;
-  const body = `<h2>🎉 ${msg}</h2>${starHtml}<p>⏱ ${time.toFixed(1)}s${record} · 💥 ${p.crashes} · 💡 ${p.hints}</p>${why}`
-    + `<p class="coins-won">+🪙 <span id="coin-count">${coins}</span></p>${missionHtml}${board ? '<p class="muted" id="rank-line">Checking the rankings…</p>' : ''}`;
+  const body = `<h2>🎉 ${msg}</h2>${starHtml}<p>⏱ ${sec(time.toFixed(1))}${record} · 💥 ${p.crashes} · 💡 ${p.hints}</p>${why}`
+    + `<p class="coins-won">+🪙 <span id="coin-count">${coins}</span></p>${missionHtml}${board ? `<p class="muted" id="rank-line">${t('Checking the rankings…')}</p>` : ''}`;
   if (board) {
     const fair = p.rankTime ?? time;
     const note = fair > time ? ' · ' + t('counted as {n}s, without ⚡ or 🧊', { n: fair.toFixed(1) }) : '';
     const line = () => (game === g ? $('#rank-line') : null); // a slow answer never lands on the next level's window
     submitScore(board, fair, stars).then((r) => {
       const el = line();
-      if (el && r.me) el.textContent = `🏆 You're #${r.me.rank} of ${r.count} ${g.daily ? 'today' : 'on this level'}${note}`;
+      if (el && r.me) el.textContent = (g.daily ? t("🏆 You're #{rank} of {count} today", { rank: r.me.rank, count: r.count }) : t("🏆 You're #{rank} of {count} on this level", { rank: r.me.rank, count: r.count })) + note;
     }).catch((e) => { const el = line(); if (el) el.textContent = rankFailText(e); });
   }
   setTimeout(() => celebrate(g, stars, coins), 0); // once the window below is up
@@ -1161,8 +1179,8 @@ function singleResult(p) {
     // "Next stop" plays today's trip, so it is only offered while the run's trip is still today's
     const next = trip.date === today() ? trip.done.findIndex((d) => !d) : -1;
     const dots =`<p class="trip-line">${trip.done.map((d) => (d ? '🟠' : '⚪')).join(' ')}</p>`;
-    const extra = g.tripFinished ? `<p class="coins-won">🧭 Trip complete! +🪙 ${TRIP_BONUS} bonus</p><p class="muted">A new trip is ready tomorrow.</p>` : '';
-    const btns = next >= 0 ? [{ label: `Next stop ${next + 1} ▶`, onClick: () => startSingle({ trip: next }) }] : [];
+    const extra = g.tripFinished ? `<p class="coins-won">${t('🧭 Trip complete! +🪙 {n} bonus', { n: TRIP_BONUS })}</p><p class="muted">${t('A new trip is ready tomorrow.')}</p>` : '';
+    const btns = next >= 0 ? [{ label: t('Next stop {n} ▶', { n: next + 1 }), onClick: () => startSingle({ trip: next }) }] : [];
     btns.push({ label: '🏠 Menu', cls: 'c-blue', onClick: () => goMenu() });
     showModal(body + dots + extra, btns);
   } else if (g.daily) {
@@ -1175,7 +1193,7 @@ function singleResult(p) {
     if (n < TOTAL_LEVELS) btns.push({ label: 'Next level ▶', cls: 'c-green main', onClick: () => startSingle({ campaign: n + 1 }) });
     btns.push({ label: stars < 3 ? '↺ ' + t('Try for ★★★') : '↺ Replay', cls: 'c-orange', onClick: () => startSingle({ campaign: n }) });
     btns.push({ label: '🗺️ Levels', cls: 'c-blue', onClick: () => goMenu('levels') });
-    showModal(body + (n === TOTAL_LEVELS ? '<p><b>You finished every level! 🏆</b></p>' : ''), btns);
+    showModal(body + (n === TOTAL_LEVELS ? `<p><b>${t('You finished every level! 🏆')}</b></p>` : ''), btns);
   } else {
     const d = game.difficulty;
     showModal(body, [
@@ -1212,14 +1230,14 @@ function localRoundOver(winner) {
   const final = game.round >= game.rounds;
   const players = game.players;
   if (!final) {
-    showModal(`<h2>🏆 ${esc(winner.name)} wins!</h2><p>Round ${game.round} of ${game.rounds} · ${winner.time.toFixed(1)}s</p>${scoreTable(players)}`, [
+    showModal(`<h2>🏆 ${esc(t('{name} wins!', { name: winner.name }))}</h2><p>${t('Round {n} of {of}', { n: game.round, of: game.rounds })} · ${sec(winner.time.toFixed(1))}</p>${scoreTable(players)}`, [
       { label: 'Next round ▶', onClick: () => { hideModal(); startLocalRound(players); } },
       { label: '🏠 Menu', cls: 'c-blue', onClick: () => goMenu() },
     ], { auto: { ms: 6000 } });
   } else {
     const best = Math.max(...players.map((p) => p.score));
     const champs = players.filter((p) => p.score === best).map((p) => esc(p.name));
-    showModal(`<h2>👑 ${champs.join(' & ')} ${champs.length > 1 ? 'tie!' : 'wins the race!'}</h2>${scoreTable(players)}`, [
+    showModal(`<h2>👑 ${champs.length > 1 ? t('{names} tie!', { names: champs.join(' & ') }) : t('{name} wins the race!', { name: champs[0] })}</h2>${scoreTable(players)}`, [
       { label: '↺ Play again', onClick: () => { hideModal(); startLocalRound(null); } },
       { label: '🏠 Menu', cls: 'c-blue', onClick: () => goMenu() },
     ]);
@@ -1242,7 +1260,7 @@ const MEDALS = ['🥇', '🥈', '🥉'];
 // client) → the plain colour dot.
 function whoHtml(p) {
   const av = avatarIcon(p.avatar);
-  return av ? `<span class="av" style="--pc:${p.color}" title="${esc(avatarName(p.avatar))}">${esc(av)}</span>` : `<span class="dot" style="--pc:${p.color}"></span>`;
+  return av ? `<span class="av" style="--pc:${p.color}" title="${esc(t(avatarName(p.avatar)))}">${esc(av)}</span>` : `<span class="dot" style="--pc:${p.color}"></span>`;
 }
 
 /** The avatar picker (Online screen and lobby). Locked engine avatars say how to get them. */
@@ -1250,17 +1268,17 @@ function renderAvatarPicker(box) {
   const mine = avatarOf(save);
   box.innerHTML = AVATARS.map((a) => {
     const ok = hasAvatar(save, a.id);
-    const tip = ok ? a.name : `${a.name}: ${a.how}`;
+    const tip = ok ? t(a.name) : `${t(a.name)}: ${t(a.how)}`;
     return `<button type="button" class="avp${a.id === mine ? ' on' : ''}${ok ? '' : ' locked'}" data-av="${a.id}" role="radio" aria-checked="${a.id === mine}" aria-label="${esc(tip)}" title="${esc(tip)}">${a.icon}</button>`;
   }).join('');
 }
 function renderAvatarNow() {
-  $('#online-avatar-now').textContent = `${avatarIcon(avatarOf(save))} ${avatarName(avatarOf(save))}`;
+  $('#online-avatar-now').textContent = `${avatarIcon(avatarOf(save))} ${t(avatarName(avatarOf(save)))}`;
 }
 function pickAvatar(id) {
   const a = AVATARS.find((x) => x.id === id);
   if (!a) return;
-  if (!hasAvatar(save, id)) { sfx.click(); toast(`🔒 ${a.name}`, a.how, '', { life: 1.8 }); return; }
+  if (!hasAvatar(save, id)) { sfx.click(); toast(`🔒 ${t(a.name)}`, a.how, '', { life: 1.8 }); return; }
   sfx.click();
   save.avatar = id;
   persist();
@@ -1312,24 +1330,24 @@ function renderLiveBoard() {
   if (!online || !game || game.mode !== 'online') { box.hidden = true; return; }
   box.hidden = false;
   const rows = liveRows();
-  const head = `<div class="lb-head">🏆 Round ${game.round}/${game.rounds}</div>`;
+  const head = `<div class="lb-head">🏆 ${t('Round {n}/{of}', { n: game.round, of: game.rounds })}</div>`;
   box.innerHTML = head + rows.map((r) => {
     const total = r.total || 1;
     const won = r.status === 'won';
     const pct = won ? 100 : Math.round(Math.min(1, r.filled / total) * 100);
     const me = r.id === net.id;
-    const pr = r.away && !me ? '📶 …' : won ? `🏁${Number.isFinite(r.time) ? ` ${r.time.toFixed(1)}s` : ''}` : `${STATUS_ICON[r.status] || '🛠️'} ${r.filled}/${total}`;
-    return `<div class="opp${me ? ' me' : ''}${won ? ' won' : ''}${r.away && !me ? ' away' : ''}" style="--pc:${r.color}"><span class="rk">${r.rank}</span>${whoHtml(r)}<span class="nm">${esc(r.name)}${me ? ' (you)' : ''}</span><span class="sc">★${r.score}</span><span class="bar"><i style="width:${pct}%"></i></span><span class="pr">${pr}</span></div>`;
-  }).join('') + (rows.length < 2 ? '<div class="opp lb-wait" style="--pc:#aaa"><span class="nm">Waiting for friends…</span></div>' : '');
+    const pr = r.away && !me ? '📶 …' : won ? `🏁${Number.isFinite(r.time) ? ` ${sec(r.time.toFixed(1))}` : ''}` : `${STATUS_ICON[r.status] || '🛠️'} ${r.filled}/${total}`;
+    return `<div class="opp${me ? ' me' : ''}${won ? ' won' : ''}${r.away && !me ? ' away' : ''}" style="--pc:${r.color}"><span class="rk">${r.rank}</span>${whoHtml(r)}<span class="nm">${esc(me ? t('{name} (you)', { name: r.name }) : r.name)}</span><span class="sc">★${r.score}</span><span class="bar"><i style="width:${pct}%"></i></span><span class="pr">${pr}</span></div>`;
+  }).join('') + (rows.length < 2 ? `<div class="opp lb-wait" style="--pc:#aaa"><span class="nm">${t('Waiting for friends…')}</span></div>` : '');
 }
 
 /** Between-round / final standings: rank, this round's result, score (+1 for the round winner). */
 function standingsTable(rows, m) {
   return `<table class="score-table stand-table">${rows.map((r) => {
     const won = r.id === m.winnerId;
-    const res = won ? `🏁 ${Number.isFinite(r.time) ? r.time.toFixed(1) + 's' : ''}` : r.total ? `${STATUS_ICON[r.status] || '⌛'} ${r.filled || 0}/${r.total}` : '';
+    const res = won ? `🏁 ${Number.isFinite(r.time) ? sec(r.time.toFixed(1)) : ''}` : r.total ? `${STATUS_ICON[r.status] || '⌛'} ${r.filled || 0}/${r.total}` : '';
     const rank = m.final ? (MEDALS[r.rank - 1] || r.rank) : r.rank;
-    const who = `${whoHtml(r)}${esc(r.name)}${r.id === net.id ? ' <small>(you)</small>' : ''}${r.left ? ' <small>(left)</small>' : ''}`;
+    const who = `${whoHtml(r)}${esc(r.name)}${r.id === net.id ? ` <small>${t('(you)')}</small>` : ''}${r.left ? ` <small>${t('(left)')}</small>` : ''}`;
     return `<tr class="${r.id === net.id ? 'me' : ''}${won ? ' won' : ''}"><td class="rk">${rank}</td><td class="who">${who}</td><td class="rt">${res}</td><td>★ ${r.score}${won ? ' <b class="plus">+1</b>' : ''}</td></tr>`;
   }).join('')}</table>`;
 }
@@ -1353,9 +1371,9 @@ function renderResults() {
   online.cheered = m.roundId;
   online.resultsKey = key;
   const rows = resultRows(m, online.players);
-  const where = m.level ? `Level ${m.level}` : DIFFICULTY[m.difficulty]?.label || '';
+  const where = m.level ? t('Level {n}', { n: m.level }) : diffName(m.difficulty);
   const table = standingsTable(rows, m);
-  const note = host && failed ? `<p class="bad center">⚠️ ${esc(failed.msg || 'Could not build the next track.')}<br>🏠 Lobby takes you back to the track settings.</p>` : '';
+  const note = host && failed ? `<p class="bad center">⚠️ ${esc(t(failed.msg || 'Could not build the next track.'))}<br>${t('🏠 Lobby takes you back to the track settings.')}</p>` : '';
   // the buttons (and whether Next starts by itself) come from standings.js resultsActions
   const act = resultsActions({ host, final: !!m.final, failed: !!failed });
   const BUTTONS = {
@@ -1368,13 +1386,14 @@ function renderResults() {
   const opts = act.auto ? { auto: { ms: act.auto } } : {};
   if (!m.final) {
     const youWon = m.winnerId === net.id;
-    const time = Number.isFinite(m.time) ? ` · ${m.time.toFixed(1)}s` : '';
-    const body = `<h2>${youWon ? '🏆 You win the round!' : `🏁 ${esc(avatarIcon(m.winnerAvatar) ? avatarIcon(m.winnerAvatar) + ' ' : '')}${esc(m.winnerName)} wins the round!`}</h2><p class="muted">Round ${m.round} of ${m.rounds}${where ? ` · ${esc(where)}` : ''}${time}</p>${table}`;
-    showModal(body + (host ? note : '<p class="muted center">Waiting for the host to start the next round…</p>'), buttons, opts);
+    const time = Number.isFinite(m.time) ? ` · ${sec(m.time.toFixed(1))}` : '';
+    const body = `<h2>${youWon ? t('🏆 You win the round!') : `🏁 ${esc(t('{name} wins the round!', { name: (avatarIcon(m.winnerAvatar) ? avatarIcon(m.winnerAvatar) + ' ' : '') + m.winnerName }))}`}</h2><p class="muted">${t('Round {n} of {of}', { n: m.round, of: m.rounds })}${where ? ` · ${esc(where)}` : ''}${time}</p>${table}`;
+    showModal(body + (host ? note : `<p class="muted center">${t('Waiting for the host to start the next round…')}</p>`), buttons, opts);
   } else {
     const champs = champions(rows);
-    const body = `<h2>👑 ${champs.map((r) => esc((avatarIcon(r.avatar) ? avatarIcon(r.avatar) + ' ' : '') + r.name)).join(' & ')} ${champs.length > 1 ? 'tie!' : 'wins!'}</h2><p class="muted">Game over · ${m.rounds} rounds</p>${table}`;
-    showModal(body + (host ? note : '<p class="muted center">Waiting for the host: play again or back to the lobby…</p>'), buttons, opts);
+    const names = champs.map((r) => esc((avatarIcon(r.avatar) ? avatarIcon(r.avatar) + ' ' : '') + r.name)).join(' & ');
+    const body = `<h2>👑 ${champs.length > 1 ? t('{names} tie!', { names }) : t('{name} wins!', { name: names })}</h2><p class="muted">${t('Game over · {n} rounds', { n: m.rounds })}</p>${table}`;
+    showModal(body + (host ? note : `<p class="muted center">${t('Waiting for the host: play again or back to the lobby…')}</p>`), buttons, opts);
     if (first) sfx.win();
   }
   roomUI.dock($('#modal-body table'));
@@ -1397,11 +1416,10 @@ function hostSend(t) {
 const pickOf = (o) => (o?.pick?.type === 'level' && Number.isInteger(o.pick.level) ? o.pick : { type: 'random' });
 function pickNote(pick, o) {
   if (pick.type === 'level') {
-    let name = '';
-    try { name = campaignParams(pick.level).name; } catch { /* unknown level */ }
-    return `Everyone plays Adventure Level ${pick.level}${name ? ` · ${name}` : ''}${o.rounds > 1 ? ', then the next level each round' : ''}.`;
+    const name = levelName(pick.level), level = `${pick.level}${name ? ` · ${name}` : ''}`;
+    return o.rounds > 1 ? t('Everyone plays Adventure Level {level}, then the next level each round.', { level }) : t('Everyone plays Adventure Level {level}.', { level });
   }
-  return `Everyone gets the same new ${DIFFICULTY[o.difficulty]?.label || ''} puzzle each round.`;
+  return t('Everyone gets the same new {kind} puzzle each round.', { kind: diffName(o.difficulty) });
 }
 
 function renderLobby() {
@@ -1409,8 +1427,8 @@ function renderLobby() {
   $('#lobby-code').textContent = $('#lobby-code2').textContent = online.code;
   $('#lobby-link').textContent = `${location.origin}${location.pathname}?room=${online.code}`;
   $('#lobby-share').hidden = !navigator.share;
-  $('#lobby-count').textContent = `Players ${online.players.length}/${online.maxPlayers || 4}`;
-  $('#lobby-players').innerHTML = online.players.map((p) => `<li style="--pc:${p.color}">${whoHtml(p)}${esc(p.name)}${p.id === net.id ? ' (you)' : ''}${p.away ? ' <small class="muted">📶 …</small>' : ''}${p.id === online.hostId ? '<span class="host">👑 host</span>' : ''}</li>`).join('');
+  $('#lobby-count').textContent = t('Players {n}/{of}', { n: online.players.length, of: online.maxPlayers || 4 });
+  $('#lobby-players').innerHTML = online.players.map((p) => `<li style="--pc:${p.color}">${whoHtml(p)}${esc(p.id === net.id ? t('{name} (you)', { name: p.name }) : p.name)}${p.away ? ' <small class="muted">📶 …</small>' : ''}${p.id === online.hostId ? `<span class="host">${t('👑 host')}</span>` : ''}</li>`).join('');
   roomUI.dock($('#lobby-players'));
   const host = online.hostId === net.id;
   const pick = pickOf(online);
@@ -1425,7 +1443,7 @@ function renderLobby() {
   for (const id of ['#lobby-pick', '#lobby-level', '#lobby-diff', '#lobby-rounds', '#lobby-super']) $(id).disabled = !host;
   $('#lobby-start').hidden = !host;
   $('#lobby-wait').hidden = host;
-  $('#lobby-start').textContent = online.players.length < 2 ? '🚂 Start (solo practice)' : `🚂 Start game (${online.players.length} players)`;
+  $('#lobby-start').textContent = online.players.length < 2 ? t('🚂 Start (solo practice)') : t('🚂 Start game ({n} players)', { n: online.players.length });
 }
 
 /**
@@ -1439,11 +1457,11 @@ function versionPrompt(kind) {
   race.end();
   if (online) { online = null; goMenu('online'); } // back to Create / Join, where the message shows
   if (kind === 'server') {
-    $('#online-status').textContent = '⚠️ The game server is being updated. Try again in a minute.';
+    $('#online-status').textContent = t('⚠️ The game server is being updated. Try again in a minute.');
     return;
   }
-  $('#online-status').textContent = '⚠️ Rail Quest has been updated. Reload the page to play online.';
-  showModal('<h2>🔄 New version ready</h2><p>Rail Quest has been updated. Reload the page so everyone in the room plays the same puzzle.</p>', [
+  $('#online-status').textContent = t('⚠️ Rail Quest has been updated. Reload the page to play online.');
+  showModal(`<h2>${t('🔄 New version ready')}</h2><p>${t('Rail Quest has been updated. Reload the page so everyone in the room plays the same puzzle.')}</p>`, [
     { label: '↻ Reload', onClick: () => location.reload() },
     { label: 'Not now', cls: 'c-blue', onClick: () => hideModal() },
   ]);
@@ -1472,7 +1490,7 @@ async function onlineConnect() {
   persist();
   const attempt = net.startAttempt();
   if (!attempt) return null;
-  $('#online-status').textContent = 'Connecting…';
+  $('#online-status').textContent = t('Connecting…');
   setConnecting(true);
   try {
     await net.connect();
@@ -1484,7 +1502,7 @@ async function onlineConnect() {
     return { name, attempt };
   } catch (e) {
     if (!net.isCurrent(attempt)) return null; // cancelled: no error for an attempt the player abandoned
-    $('#online-status').textContent = '⚠️ ' + e.message + ' Start it with “npm start”.';
+    $('#online-status').textContent = `⚠️ ${t(e.message)} ${t('Start it with “npm start”.')}`;
     net.settle();
     return null;
   } finally {
@@ -1499,12 +1517,12 @@ function roomRequest(r, msg) {
   if (!net.isCurrent(r.attempt)) return; // cancelled meanwhile
   net.settle();
   setConnecting(false);
-  $('#online-status').textContent = '⚠️ Could not reach the game server. Try again.';
+  $('#online-status').textContent = t('⚠️ Could not reach the game server. Try again.');
 }
 net.on('requestLost', ({ reason }) => {
   if (online) return;
   setConnecting(false);
-  $('#online-status').textContent = reason === 'timeout' ? '⚠️ The game server did not answer. Try again.' : '⚠️ Lost the connection to the game server. Try again.';
+  $('#online-status').textContent = reason === 'timeout' ? t('⚠️ The game server did not answer. Try again.') : t('⚠️ Lost the connection to the game server. Try again.');
 });
 
 $('#online-create').addEventListener('click', async () => {
@@ -1516,7 +1534,7 @@ $('#online-join').addEventListener('click', async () => {
   sfx.click();
   if (connecting || net.busy) return;
   const code = $('#online-code').value.trim().toUpperCase();
-  if (!/^[A-Z]{4}$/.test(code)) { $('#online-status').textContent = 'Type the 4-letter room code.'; return; }
+  if (!/^[A-Z]{4}$/.test(code)) { $('#online-status').textContent = t('Type the 4-letter room code.'); return; }
   const r = await onlineConnect();
   roomRequest(r, { t: 'join', v: CLIENT_PROTOCOL, code, name: r?.name, avatar: avatarOf(save) });
 });
@@ -1528,7 +1546,7 @@ $('#lobby-copy').addEventListener('click', async () => {
 });
 $('#lobby-share').addEventListener('click', () => {
   if (!online || !navigator.share) return;
-  navigator.share({ title: 'Rail Quest', text: `Race me in Rail Quest! Room code ${online.code}`, url: $('#lobby-link').textContent }).catch(() => {});
+  navigator.share({ title: 'Rail Quest', text: t('Race me in Rail Quest! Room code {code}', { code: online.code }), url: $('#lobby-link').textContent }).catch(() => {});
 });
 // first Adventure level without stars: a sensible start when the host switches to "Adventure level"
 function nextAdventureLevel() {
@@ -1618,10 +1636,10 @@ net.on('error', (m) => {
     renderResults();
     return;
   }
-  $('#online-status').textContent = '⚠️ ' + m.msg;
+  $('#online-status').textContent = '⚠️ ' + t(m.msg); // the server speaks English
   toast('Oops', m.msg, 'bad');
 });
-net.on('left', (m) => { if (online) { delete online.opp[m.id]; toast(`${m.name} left`, '', '', { life: 1.4 }); } });
+net.on('left', (m) => { if (online) { delete online.opp[m.id]; toast(t('{name} left', { name: m.name }), '', '', { life: 1.4 }); } });
 net.on('progress', (m) => { if (!online) return; online.opp[m.id] = m; renderLiveBoard(); });
 net.on('standings', (m) => {
   if (!online || !Array.isArray(m.standings)) return;
@@ -1651,9 +1669,9 @@ net.on('round', (m) => {
   const meInfo = m.players.find((p) => p.id === net.id) || { name: save.name, color: PLAYER_COLORS[0], score: 0 };
   // your pattern on your room colour (gold would hide the colour, so it shows as plain here)
   const skin = { color: meInfo.color, pattern: skinOf(save).pattern === 'gold' ? 'plain' : skinOf(save).pattern };
-  const me = makePlayer(0, meInfo.name + ' (you)', meInfo.color, 'net', { score: meInfo.score, id: net.id, skin, avatar: meInfo.avatar ?? avatarOf(save) });
-  const title = m.level ? `🌐 Level ${m.level} · ${params.name}` : '🌐 Race';
-  beginMatch({ mode: 'online', level, players: [me], title, roundLabel: `Round ${m.round}/${m.rounds}`, difficulty: m.difficulty, superSec: m.superSec || 0 });
+  const me = makePlayer(0, t('{name} (you)', { name: meInfo.name }), meInfo.color, 'net', { score: meInfo.score, id: net.id, skin, avatar: meInfo.avatar ?? avatarOf(save) });
+  const title = m.level ? `🌐 ${t('Level {n}', { n: m.level })} · ${levelName(m.level)}` : `🌐 ${t('Race')}`;
+  beginMatch({ mode: 'online', level, players: [me], title, roundLabel: t('Round {n}/{of}', { n: m.round, of: m.rounds }), difficulty: m.difficulty, superSec: m.superSec || 0 });
   game.round = m.round;
   game.roundId = m.roundId;
   game.rounds = m.rounds;
@@ -1696,7 +1714,7 @@ function applyResult(m, snapshot) {
     }
     for (const p of game.players) { clearTimeout(p.autoTimer); if (p.state !== 'won') p.state = 'done'; renderPanel(p); }
     if (youWon) { sfx.roundWin(); noteEvent('race'); }
-    else toast(`🏁 ${avatarIcon(m.winnerAvatar) ? avatarIcon(m.winnerAvatar) + ' ' : ''}${m.winnerName} got there first`, Number.isFinite(m.time) ? `${m.time.toFixed(1)}s` : '', '', { life: 1.2 });
+    else toast(`🏁 ${t('{name} got there first', { name: (avatarIcon(m.winnerAvatar) ? avatarIcon(m.winnerAvatar) + ' ' : '') + m.winnerName })}`, Number.isFinite(m.time) ? sec(m.time.toFixed(1)) : '', '', { life: 1.2 });
   }
   renderLiveBoard();
   // a short pause so the winning train is seen arriving, then the standings
@@ -1708,14 +1726,14 @@ function applyResult(m, snapshot) {
 // belongs to, retries where waiting fixes it (too-early, too-fast, a dropped launch) and otherwise calls
 // raceFailed() below.
 const REJECT_TEXT = {
-  'no-run': 'The server never got your train. Try again!',
-  'run-does-not-reach': 'That track does not reach the station. Try again!',
-  'bad-choices': 'Something went wrong sending your track. Try again!',
-  'bad-attempt': 'Something went wrong sending your track. Try again!',
-  'too-early': 'Your train left before GO. Try again!',
-  'too-fast': 'Your finish did not count. Try again!',
-  'no-level': 'The server has no puzzle for this round.',
-  'no-ack': 'The game server did not answer. Try again!',
+  'no-run': key('The server never got your train. Try again!'),
+  'run-does-not-reach': key('That track does not reach the station. Try again!'),
+  'bad-choices': key('Something went wrong sending your track. Try again!'),
+  'bad-attempt': key('Something went wrong sending your track. Try again!'),
+  'too-early': key('Your train left before GO. Try again!'),
+  'too-fast': key('Your finish did not count. Try again!'),
+  'no-level': key('The server has no puzzle for this round.'),
+  'no-ack': key('The game server did not answer. Try again!'),
 };
 net.on('runAck', (m) => { if (game?.mode === 'online') race.onAck(m); });
 net.on('rejected', (m) => { if (online && game?.mode === 'online' && !game.roundOver) race.onRejected(m); });
@@ -1768,9 +1786,9 @@ function renderLevels() {
   const go = $('#lvl-next');
   go.dataset.n = next;
   go.style.setProperty('--wc', worldColor(here));
-  go.innerHTML = `<i>${WORLDS[here].icon}</i><span>${esc(allDone ? t('Every level finished! 🏆') : t('Next stop'))}<b>${esc(t('Level {n}', { n: next }))} · ${esc(WORLDS[here].name)}</b></span><em aria-hidden="true">▶</em>`;
+  go.innerHTML = `<i>${WORLDS[here].icon}</i><span>${esc(allDone ? t('Every level finished! 🏆') : t('Next stop'))}<b>${esc(t('Level {n}', { n: next }))} · ${esc(t(WORLDS[here].name))}</b></span><em aria-hidden="true">▶</em>`;
   $('#worlds').innerHTML = J.perWorld.map((w, i) => `<button class="world ${i === worldTab ? 'on' : ''} ${w.done === LEVELS_PER_WORLD ? 'done' : ''}" data-w="${i}" aria-pressed="${i === worldTab}" style="--wc:${worldColor(i)};--p:${w.done / LEVELS_PER_WORLD}">`
-    + `<i>${w.icon}</i>${i === here && !allDone ? '<u aria-hidden="true">🚂</u>' : ''}<b>${w.name}</b><small>★${w.stars}<span class="wb"> / ${LEVELS_PER_WORLD * 3}</span></small></button>`).join('');
+    + `<i>${w.icon}</i>${i === here && !allDone ? '<u aria-hidden="true">🚂</u>' : ''}<b>${t(w.name)}</b><small>★${w.stars}<span class="wb"> / ${LEVELS_PER_WORLD * 3}</span></small></button>`).join('');
   $$('#worlds .world').forEach((b) => b.addEventListener('click', () => {
     sfx.click(); worldTab = Number(b.dataset.w); renderLevels();
     $(`#worlds [data-w="${worldTab}"]`).focus({ preventScroll: true });
@@ -1780,7 +1798,7 @@ function renderLevels() {
   if (on && $('#worlds').scrollWidth > $('#worlds').clientWidth) $('#worlds').scrollLeft = on.offsetLeft - ($('#worlds').clientWidth - on.offsetWidth) / 2;
   const w = J.perWorld[worldTab];
   $('#world-panel').style.setProperty('--wc', worldColor(worldTab));
-  $('#world-head').innerHTML = `<i>${w.icon}</i><div><b>${w.name}</b><small>${w.blurb}</small></div><span class="wp-bar" aria-hidden="true"><i style="width:${(100 * w.done) / LEVELS_PER_WORLD}%"></i></span><span class="wp-n">${w.done}/${LEVELS_PER_WORLD}</span>`;
+  $('#world-head').innerHTML = `<i>${w.icon}</i><div><b>${t(w.name)}</b><small>${t(w.blurb)}</small></div><span class="wp-bar" aria-hidden="true"><i style="width:${(100 * w.done) / LEVELS_PER_WORLD}%"></i></span><span class="wp-n">${w.done}/${LEVELS_PER_WORLD}</span>`;
   let html = '';
   for (let k = 1; k <= LEVELS_PER_WORLD; k++) {
     const n = worldTab * LEVELS_PER_WORLD + k;
@@ -1808,8 +1826,8 @@ function renderLocalSetup() {
   $('#local-players').innerHTML = keys.map((k, i) => `
     <div class="lp" style="--pc:${PLAYER_COLORS[i]}">
       <span class="tag">P${i + 1}</span>
-      <input data-i="${i}" value="${esc(localCfg.names[i])}" maxlength="14">
-      <div class="keys">${KEYSETS[k].label}${i === 0 ? '' : ''}</div>
+      <input data-i="${i}" value="${esc(localCfg.names[i] ?? localName(i))}" maxlength="14">
+      <div class="keys">${t(KEYSETS[k].label)}</div>
     </div>`).join('');
   $$('#local-players input').forEach((inp) => inp.addEventListener('input', () => { localCfg.names[Number(inp.dataset.i)] = inp.value; renderVoiceSelect(); }));
   $('#local-diff').value = localCfg.difficulty;
@@ -1818,7 +1836,7 @@ function renderLocalSetup() {
 }
 function renderVoiceSelect() {
   const sel = $('#local-voice');
-  sel.innerHTML = '<option value="-1">Nobody</option>' + Array.from({ length: localCfg.n }, (_, i) => `<option value="${i}">${esc(localCfg.names[i] || 'P' + (i + 1))}</option>`).join('');
+  sel.innerHTML = `<option value="-1">${t('Nobody')}</option>` + Array.from({ length: localCfg.n }, (_, i) => `<option value="${i}">${esc(localName(i))}</option>`).join('');
   if (localCfg.voice >= localCfg.n) localCfg.voice = 0;
   sel.value = String(localCfg.voice);
 }
@@ -1849,7 +1867,7 @@ function renderSettings() {
   $('#set-uilang').innerHTML = UI_LANGS.map((l) => `<option value="${l.code}">${l.label}</option>`).join('');
   $('#set-uilang').value = s.uiLang;
   for (const [id, key] of [['#set-music', 'musicVol'], ['#set-sfx', 'sfxVol']]) { $(id).value = String(Math.round(s[key] * 100)); $(id).style.setProperty('--v', $(id).value + '%'); }
-  $('#set-gfx-now').textContent = s.gfx === 'auto' ? `(now: ${quality.tier})` : '';
+  $('#set-gfx-now').textContent = s.gfx === 'auto' ? t('(now: {tier})', { tier: t(quality.tier) }) : '';
 }
 $('#set-gfx').addEventListener('change', (e) => {
   save.settings.gfx = e.target.value;
@@ -1879,20 +1897,20 @@ function restartMic() {
 function renderEngineNote() {
   const { engine, lang } = save.settings;
   const en = OfflineVoice.handles(lang);
-  let t;
-  if (engine === 'offline' && !en) t = 'Offline voice is English only, so this language uses the browser’s voice.';
+  let note;
+  if (engine === 'offline' && !en) note = t('Offline voice is English only, so this language uses the browser’s voice.');
   else if (engine === 'offline') {
     const p = getModelProgress();
-    t = p.active && !p.done
-      ? `Downloading offline voice… ${Math.min(99, Math.round(100 * p.loaded / (p.total || 1)))}%`
-      : 'Runs on this device: quick, private and works without internet. Downloads 28 MB once, then stays on the device.';
+    note = p.active && !p.done
+      ? t('Downloading offline voice… {n}%', { n: Math.min(99, Math.round(100 * p.loaded / (p.total || 1))) })
+      : t('Runs on this device: quick, private and works without internet. Downloads 28 MB once, then stays on the device.');
     if (!p.active) modelSaved().then((ok) => {
-      if (ok && save.settings.engine === 'offline') $('#set-engine-note').textContent = '✅ Saved on this device: no download needed. Quick, private and works without internet.';
+      if (ok && save.settings.engine === 'offline') $('#set-engine-note').textContent = t('✅ Saved on this device: no download needed. Quick, private and works without internet.');
     });
   }
-  else if (engine === 'browser') t = engines.browser.onDevice ? 'Your browser recognises this language on the device.' : 'Uses Google (Chrome) or Apple (Safari) speech recognition. Needs internet.';
-  else t = en ? 'Uses the browser’s voice, and switches to offline voice when there’s no internet.' : 'Uses the browser’s voice (Cantonese and Mandarin need internet).';
-  $('#set-engine-note').textContent = t;
+  else if (engine === 'browser') note = engines.browser.onDevice ? t('Your browser recognises this language on the device.') : t('Uses Google (Chrome) or Apple (Safari) speech recognition. Needs internet.');
+  else note = en ? t('Uses the browser’s voice, and switches to offline voice when there’s no internet.') : t('Uses the browser’s voice (Cantonese and Mandarin need internet).');
+  $('#set-engine-note').textContent = note;
 }
 $('#set-autogo').addEventListener('change', (e) => { save.settings.autoGo = e.target.checked; persist(); });
 $('#set-cross').addEventListener('change', (e) => { save.settings.preview = e.target.checked; persist(); });
@@ -1906,7 +1924,7 @@ for (const [id, key] of [['#set-music', 'musicVol'], ['#set-sfx', 'sfxVol']]) {
 for (const [id, key] of [['#set-ride', 'ride'], ['#set-motion', 'motion'], ['#set-bigtext', 'bigText']]) {
   $(id).addEventListener('change', (e) => { save.settings[key] = e.target.checked; persist(); applySettings(); });
 }
-$('#set-uilang').addEventListener('change', (e) => { save.settings.uiLang = e.target.value; persist(); applySettings(); });
+$('#set-uilang').addEventListener('change', (e) => { save.settings.uiLang = e.target.value; persist(); applySettings(); renderSettings(); });
 // ---- take the save to another device, or keep a copy ----
 $('#set-export').addEventListener('click', () => {
   sfx.click();
@@ -1927,7 +1945,7 @@ $('#set-export').addEventListener('click', () => {
     { label: t('Close'), cls: 'c-blue', resume: true, onClick: () => hideModal() },
   ]);
 });
-const IMPORT_ERR = { empty: 'Paste a code or pick a file first.', format: 'That is not a Rail Quest code.', damaged: 'Part of the code is missing. Copy the whole code and try again.' };
+const IMPORT_ERR = { empty: key('Paste a code or pick a file first.'), format: key('That is not a Rail Quest code.'), damaged: key('Part of the code is missing. Copy the whole code and try again.') };
 $('#set-import').addEventListener('click', () => {
   sfx.click();
   showModal(`<h2>${esc(t('📥 Load progress'))}</h2><p>${esc(t('Paste the code from your other device, or pick the file.'))}</p><textarea id="load-code" rows="4" autocomplete="off" spellcheck="false" aria-label="${esc(t('Code'))}"></textarea><input type="file" id="load-file" accept=".txt,text/plain" aria-label="${esc(t('Pick the file'))}"><p class="bad" id="load-err" role="alert"></p>`, [
@@ -1945,7 +1963,7 @@ $('#set-import').addEventListener('click', () => {
   $('#load-file').addEventListener('change', async (e) => { const f = e.target.files[0]; if (f && f.size < 3e6) $('#load-code').value = await f.text(); });
 });
 $('#set-reset').addEventListener('click', () => {
-  if (!confirm(RESET_STARS_CONFIRM)) return;
+  if (!confirm(t(RESET_STARS_CONFIRM))) return;
   resetAdventureStars(save);
   persist();
   toast(RESET_STARS_DONE, '', '');
@@ -1963,15 +1981,15 @@ function pauseMenu() {
   const g = game;
   const online = g.mode === 'online';
   pauseGame(g);
-  const btns = [{ label: online ? '▶ Back to the race' : '▶ Resume', resume: true, onClick: () => { hideModal(); resumeGame(g); } }];
+  const btns = [{ label: online ? t('▶ Back to the race') : t('▶ Resume'), resume: true, onClick: () => { hideModal(); resumeGame(g); } }];
   if (g.rush) btns.push({ label: '↺ Restart', cls: 'c-orange', onClick: startRush });
   else if (g.mode === 'single' && !g.repair) btns.push({ label: '↺ Restart', cls: 'c-orange', onClick: () => startSingle(g.restart) });
   if (online) btns.push({ label: 'Leave room', cls: 'c-red', onClick: leaveOnline });
   else btns.push({ label: '🏠 Menu', cls: 'c-blue', onClick: () => goMenu(g.campaign ? 'levels' : g.rush ? 'quick' : 'title') });
   // an online race runs on the shared server clock: this menu cannot stop it, so it does not say "Paused"
-  const head = online ? '<h2>☰ Menu</h2>' : '<h2>⏸ Paused</h2>';
-  const note = online ? '<p class="muted">Online races can’t be paused: the race keeps going while this is open.</p>'
-    : g.rush ? '<p class="muted">The Rush clock waits while you are paused.</p>' : '';
+  const head = `<h2>${online ? t('☰ Menu') : t('⏸ Paused')}</h2>`;
+  const note = online ? `<p class="muted">${t('Online races can’t be paused: the race keeps going while this is open.')}</p>`
+    : g.rush ? `<p class="muted">${t('The Rush clock waits while you are paused.')}</p>` : '';
   showModal(`${head}<p>${esc($('#tb-level').textContent)}</p>${note}`, btns);
 }
 
@@ -2117,19 +2135,19 @@ function bubble(html) {
   bubbleTimer = setTimeout(() => { $('#vb-text').innerHTML = hintText(); }, 3500);
 }
 function hintText() {
-  return save.settings.lang.startsWith('zh') ? 'Say: “直行… 左轉… 右轉… 開車”' : 'Say: “straight… left… right… start”';
+  return save.settings.lang.startsWith('zh') ? t('Say: “直行… 左轉… 右轉… 開車”') : t('Say: “straight… left… right… start”');
 }
 let voiceWaiting = false;
 onModelProgress((p) => {
   if (!$('#scr-settings').hidden) renderEngineNote();
   if (!voiceWaiting) return;
-  $('#vb-text').textContent = p.done ? 'Preparing offline voice…' : `Downloading voice… ${Math.min(99, Math.round(100 * p.loaded / (p.total || 1)))}%`;
+  $('#vb-text').textContent = p.done ? t('Preparing offline voice…') : t('Downloading voice… {n}%', { n: Math.min(99, Math.round(100 * p.loaded / (p.total || 1))) });
 });
 function onVoiceState(s, detail) {
   voiceWaiting = s === 'loading';
   if (s === 'loading') {
     const p = getModelProgress();
-    $('#vb-text').textContent = !p.done && p.total ? `Downloading voice… ${Math.min(99, Math.round(100 * p.loaded / p.total))}%` : 'Preparing offline voice…';
+    $('#vb-text').textContent = !p.done && p.total ? t('Downloading voice… {n}%', { n: Math.min(99, Math.round(100 * p.loaded / p.total)) }) : t('Preparing offline voice…');
     if (!p.done) toast('Offline voice 🎤', 'Downloading the voice model. It stays on this device after that.', '', { life: 3.5 });
   }
   if (s === 'listening') { $('#vb-text').innerHTML = hintText(); }
@@ -2157,7 +2175,7 @@ function onVoiceDirection(c) {
   action(p, c);
   noteEvent('voice');
   navigator.vibrate?.(30);
-  const span = `<span class="cmd">${CHOICE_ICONS[c]} ${CHOICE_NAMES[c]}</span>`;
+  const span = `<span class="cmd">${CHOICE_ICONS[c]} ${t(CHOICE_NAMES[c])}</span>`;
   $('#vb-text').insertAdjacentHTML('beforeend', span);
 }
 function onVoiceControl(c) {
@@ -2264,7 +2282,8 @@ window.addEventListener('keydown', (e) => {
 });
 
 // ---------------- gamepads ----------------
-// In a game: D-pad or stick to build, A / Start = GO, B = undo, Select (Back) = pause menu.
+// In a game: D-pad or stick to build, A / Start = GO, B = undo, Select (Back) = pause menu. A mini-game that says
+// padB (arcade.js) gets B as an action of its own, so its stick can mean "down".
 // In menus and windows: D-pad or stick moves the focus, A presses, B goes back.
 const padPrev = {};
 function pollGamepads() {
@@ -2277,7 +2296,7 @@ function pollGamepads() {
     const down = b(13) || pad.axes[1] > 0.6;
     const now = {
       S: b(12) || pad.axes[1] < -0.6,
-      UNDO: down || b(1),
+      UNDO: down || (b(1) && !arcade?.mod.padB),
       L: b(14) || pad.axes[0] < -0.6,
       R: b(15) || pad.axes[0] > 0.6,
       GO: b(0) || b(9),
@@ -2302,7 +2321,7 @@ function padPress(a, p) {
     return;
   }
   if (a === 'MENU') pauseMenu();
-  else if (a === 'DOWN' || a === 'B') return; // UNDO above
+  else if (a === 'DOWN' || (a === 'B' && !arcade?.mod.padB)) return; // UNDO above
   else if (arcade) arcade.action(a);
   else if (p) action(p, a);
 }
@@ -2566,7 +2585,7 @@ function frame(now) {
         const { par3, par2 } = game.par;
         el.classList.toggle('late', t > par3 && t <= par2);
         el.classList.toggle('later', t > par2);
-        const par = t <= par3 ? `★★★ ≤ ${par3}s` : t <= par2 ? `★★ ≤ ${par2}s` : '★';
+        const par = t <= par3 ? `★★★ ≤ ${sec(par3)}` : t <= par2 ? `★★ ≤ ${sec(par2)}` : '★';
         if ($('#tb-par').textContent !== par) $('#tb-par').textContent = par;
       }
     }
@@ -2577,14 +2596,14 @@ function frame(now) {
 function renderWallet() {
   const max = maxCondition(save);
   $('#wallet').innerHTML = `<span>🪙 ${save.coins}</span><span>⭐ ${totalStars(save)}</span>`
-    + (save.daily.streak ? `<span>🔥 ${save.daily.streak}<em>-day streak</em></span>` : '')
-    + `<span class="${save.condition <= 0 ? 'broken' : ''}">🔧 ${save.condition <= 0 ? 'Needs repair' : `${save.condition}/${max}`}</span>`;
+    + (save.daily.streak ? `<span>🔥 ${save.daily.streak}<em>${t('-day streak')}</em></span>` : '')
+    + `<span class="${save.condition <= 0 ? 'broken' : ''}">🔧 ${save.condition <= 0 ? t('Needs repair') : `${save.condition}/${max}`}</span>`;
   renderMissions();
   $('#sticker-count').textContent = `${Object.keys(save.stickers).length}/${STICKERS.length}`;
   const helpN = $('#help-sticker-n'); if (helpN) helpN.textContent = String(STICKERS.length);
   const dc = dailyChallenge();
   const done = save.daily.done[dc.date];
-  $('#daily-sub').textContent = done ? `✅ Done · best ${done}s` : `Today: ${DIFFICULTY[dc.difficulty].label}`;
+  $('#daily-sub').textContent = done ? t('✅ Done · best {n}', { n: sec(done) }) : t('Today: {kind}', { kind: diffName(dc.difficulty) });
 }
 // ---------------- daily missions ----------------
 // Count an event for missions and stickers, and pop up anything it finished.
@@ -2592,23 +2611,23 @@ function noteEvent(ev, data) {
   const done = missionEvent(save, ev, data);
   const got = stickerEvent(save, ev, data);
   persist();
-  const pops = done.map((m) => ['🎯 Mission done!', `${m.text} · +🪙${m.coins} +1 ${m.gadget.icon}`]);
-  if (done.bonus) pops.push(['🏆 All missions done!', `+🪙 ${done.bonus}`]);
-  if (got.length > 2) pops.push([`🏅 ${got.length} new stickers! ${got.map((k) => k.icon).join('')}`, `+🪙${got.length * STICKER_COINS} · see them in the Sticker book`]);
-  else for (const k of got) pops.push([`🏅 New sticker: ${k.icon} ${k.name}`, `${k.how} · +🪙${STICKER_COINS}`]);
-  pops.forEach(([t, sub], i) => setTimeout(() => toast(t, sub, 'good', { life: 3, hold: true }), i * 900));
+  const pops = done.map((m) => [key('🎯 Mission done!'), `${t(m.text)} · +🪙${m.coins} +1 ${m.gadget.icon}`]);
+  if (done.bonus) pops.push([key('🏆 All missions done!'), `+🪙 ${done.bonus}`]);
+  if (got.length > 2) pops.push([`${t('🏅 {n} new stickers!', { n: got.length })} ${got.map((k) => k.icon).join('')}`, `+🪙${got.length * STICKER_COINS} · ${t('see them in the Sticker book')}`]);
+  else for (const k of got) pops.push([`🏅 ${t('New sticker: {name}', { name: `${k.icon} ${t(k.name)}` })}`, `${howTo(k)} · +🪙${STICKER_COINS}`]);
+  pops.forEach(([title, sub], i) => setTimeout(() => toast(title, sub, 'good', { life: 3, hold: true }), i * 900));
 }
-const missionLines = (done) => done.map((m) => `<p class="mission-done">🎯 Mission done: ${esc(m.text)} <b>+🪙${m.coins} +1 ${m.gadget.icon}</b></p>`).join('')
-  + (done.bonus ? `<p class="mission-done">🏆 All 3 missions done! <b>+🪙${done.bonus}</b></p>` : '');
-const stickerLines = (got) => got.map((k) => `<p class="mission-done sticker-got"><span class="stk mini">${k.icon}</span> New sticker: ${esc(k.name)} <b>+🪙${STICKER_COINS}</b></p>`).join('');
+const missionLines = (done) => done.map((m) => `<p class="mission-done">🎯 ${esc(t('Mission done: {what}', { what: t(m.text) }))} <b>+🪙${m.coins} +1 ${m.gadget.icon}</b></p>`).join('')
+  + (done.bonus ? `<p class="mission-done">${t('🏆 All 3 missions done!')} <b>+🪙${done.bonus}</b></p>` : '');
+const stickerLines = (got) => got.map((k) => `<p class="mission-done sticker-got"><span class="stk mini">${k.icon}</span> ${esc(t('New sticker: {name}', { name: t(k.name) }))} <b>+🪙${STICKER_COINS}</b></p>`).join('');
 function renderMissions() {
   const list = todaysMissions(save);
   persist();
   const all = list.every((m) => m.done);
-  $('#missions').innerHTML = `<div class="mh"><b>🎯 Today's missions</b><small>${all ? '✅ All done! Back tomorrow for new ones' : `each +🪙${MISSION_COINS} and a gadget · all 3: +🪙${MISSION_BONUS}`}</small></div>`
-    + list.map((m, i) => `<div class="mission ${m.done ? 'done' : ''}"><span class="mt">${m.done ? '✅' : '⬜'} ${esc(m.text)}</span>`
+  $('#missions').innerHTML = `<div class="mh"><b>${t("🎯 Today's missions")}</b><small>${all ? t('✅ All done! Back tomorrow for new ones') : t('each +🪙{n} and a gadget · all 3: +🪙{all}', { n: MISSION_COINS, all: MISSION_BONUS })}</small></div>`
+    + list.map((m, i) => `<div class="mission ${m.done ? 'done' : ''}"><span class="mt">${m.done ? '✅' : '⬜'} ${esc(t(m.text))}</span>`
       + `<span class="mbar"><i style="width:${Math.round((100 * m.n) / m.goal)}%"></i></span><span class="mn">${m.n}/${m.goal}</span>`
-      + (!m.done && !save.missions.swapped ? `<button class="mswap" data-i="${i}" title="Swap this mission (once a day)" aria-label="${esc(t('Swap this mission'))}: ${esc(m.text)}">↻</button>` : '') + '</div>').join('');
+      + (!m.done && !save.missions.swapped ? `<button class="mswap" data-i="${i}" title="${esc(t('Swap this mission (once a day)'))}" aria-label="${esc(t('Swap this mission'))}: ${esc(t(m.text))}">↻</button>` : '') + '</div>').join('');
 }
 $('#missions').addEventListener('click', (e) => {
   const b = e.target.closest('.mswap');
@@ -2629,13 +2648,13 @@ function nextLevel() {
 function renderPlay() {
   const n = nextLevel();
   const w = WORLDS[Math.floor((n - 1) / LEVELS_PER_WORLD)];
-  $('#play-sub').textContent = `${w.icon} Level ${n} · ${w.name}`;
+  $('#play-sub').textContent = `${w.icon} ${t('Level {n}', { n })} · ${t(w.name)}`;
   $('#adv-sub').textContent = `★ ${totalStars(save)} / ${TOTAL_LEVELS * 3}`;
   const trip = todaysTrip(save);
   persist();
   const next = trip.done.findIndex((d) => !d);
   $('#trip-dots').innerHTML = trip.done.map((d, i) => `<i class="${d ? 'on' : i === next ? 'next' : ''}"></i>`).join('');
-  $('#trip-sub').textContent = next < 0 ? 'All done! New trip tomorrow' : next === 0 ? '3 new puzzles' : `Stop ${next + 1} of 3`;
+  $('#trip-sub').textContent = next < 0 ? t('All done! New trip tomorrow') : next === 0 ? t('3 new puzzles') : t('Stop {n} of {of}', { n: next + 1, of: 3 });
   $('#btn-trip').classList.toggle('done', next < 0);
 }
 $('#btn-trip').addEventListener('click', () => {
@@ -2654,9 +2673,9 @@ function checkInModal() {
   if (!r) return;
   persist();
   const day = Math.min(r.day, 7);
-  const boxes = CHECKIN_REWARDS.map((c, i) => `<div class="${i + 1 < day ? 'got' : i + 1 === day ? 'today' : ''}">Day ${i + 1}<b>🪙${c}</b></div>`).join('');
-  const extra = r.day === 7 ? '<p><b>🌈 Rainbow pattern unlocked in the Garage!</b></p>' : '<p class="muted">Come back tomorrow for more. 7 days in a row unlocks the 🌈 Rainbow pattern.</p>';
-  showModal(`<h2>📅 Daily check-in</h2><p>Day ${r.day} in a row! <span class="coins-won">+🪙 ${r.reward}</span></p><div class="checkin">${boxes}</div>${extra}`,
+  const boxes = CHECKIN_REWARDS.map((c, i) => `<div class="${i + 1 < day ? 'got' : i + 1 === day ? 'today' : ''}">${t('Day {n}', { n: i + 1 })}<b>🪙${c}</b></div>`).join('');
+  const extra = r.day === 7 ? `<p><b>${t('🌈 Rainbow pattern unlocked in the Garage!')}</b></p>` : `<p class="muted">${t('Come back tomorrow for more. 7 days in a row unlocks the 🌈 Rainbow pattern.')}</p>`;
+  showModal(`<h2>${t('📅 Daily check-in')}</h2><p>${t('Day {n} in a row!', { n: r.day })} <span class="coins-won">+🪙 ${r.reward}</span></p><div class="checkin">${boxes}</div>${extra}`,
     [{ label: 'Collect ▶', onClick: () => { hideModal(); noteEvent('check'); renderWallet(); } }]);
   sfx.ding();
 }
@@ -2724,33 +2743,34 @@ function renderGarage() {
   $('#g-paints').innerHTML = PAINTS.map((p) => {
     const owned = save.owned.paints.includes(p.id);
     const on = skin.color === p.color && (garagePreview?.kind === 'paint' ? garagePreview.id === p.id : save.skin.paint === p.id);
-    return `<button class="swatch ${on ? 'on' : ''} ${owned ? '' : 'locked'}" style="--sw:${p.color}" data-paint="${p.id}" title="${owned ? 'Use' : '🪙 ' + p.price}">${owned ? '' : p.price}</button>`;
+    return `<button class="swatch ${on ? 'on' : ''} ${owned ? '' : 'locked'}" style="--sw:${p.color}" data-paint="${p.id}" title="${owned ? t('Use') : '🪙 ' + p.price}">${owned ? '' : p.price}</button>`;
   }).join('');
   $('#g-engines').innerHTML = ENGINES.map((e) => {
     const owned = hasEngine(save, e.id);
-    const sub = owned ? (skinOf(save).engine === e.id ? 'In use' : 'Owned') : e.earn ? `🏅 ${e.earn}` : `🪙 ${e.price}`;
-    return `<button class="pat eng ${skin.engine === e.id ? 'on' : ''} ${owned ? '' : 'locked'}" data-engine="${e.id}"><i>${e.icon}</i>${e.name}<small>${sub}</small></button>`;
+    const sub = owned ? (skinOf(save).engine === e.id ? t('In use') : t('Owned')) : e.earn ? `🏅 ${t(e.earn)}` : `🪙 ${e.price}`;
+    return `<button class="pat eng ${skin.engine === e.id ? 'on' : ''} ${owned ? '' : 'locked'}" data-engine="${e.id}"><i>${e.icon}</i>${t(e.name)}<small>${sub}</small></button>`;
   }).join('');
   const base = skinOf(save).color;
   $('#g-patterns').innerHTML = PATTERN_SHOP.map((p) => {
     const owned = hasPattern(save, p.id);
     const on = skin.pattern === p.id;
     const img = p.id === 'plain' ? '' : p.id === 'gold' ? 'background:linear-gradient(135deg,#f7d774,#c9962c)' : `background-image:url(${patternTexture(p.id, base).image.toDataURL()})`;
-    const sub = owned ? (save.skin.pattern === p.id ? 'In use' : 'Owned') : p.earn ? `🏅 ${p.earn}` : `🪙 ${p.price}`;
-    return `<button class="pat ${on ? 'on' : ''} ${owned ? '' : 'locked'}" data-pattern="${p.id}"><i style="${img || 'background:' + base}"></i>${p.name}<small>${sub}</small></button>`;
+    const sub = owned ? (save.skin.pattern === p.id ? t('In use') : t('Owned')) : p.earn ? `🏅 ${t(p.earn)}` : `🪙 ${p.price}`;
+    return `<button class="pat ${on ? 'on' : ''} ${owned ? '' : 'locked'}" data-pattern="${p.id}"><i style="${img || 'background:' + base}"></i>${t(p.name)}<small>${sub}</small></button>`;
   }).join('');
   $('#g-addons').innerHTML = ADDONS.map((a) => {
     const have = save.addons[a.id] || 0;
+    const step = () => t('Level {n}/{of}', { n: have, of: a.levels.length });
     let price, label, status;
-    if (a.consumable) { price = a.price; label = `Buy 🪙${price}`; status = `You have ${have}`; }
-    else if (have >= a.levels.length) { price = null; label = 'Max'; status = a.levels.length > 1 ? `Level ${have}/${a.levels.length}` : 'Owned'; }
-    else { price = a.levels[have]; label = `${have ? 'Upgrade' : 'Buy'} 🪙${price}`; status = a.levels.length > 1 ? `Level ${have}/${a.levels.length}` : ''; }
-    return `<div class="addon"><i>${a.icon}</i><div><b>${a.name}</b><small>${a.desc}${status ? ` · <b>${status}</b>` : ''}</small></div><button data-addon="${a.id}" ${price === null || coins < price ? 'disabled' : ''}>${label}</button></div>`;
+    if (a.consumable) { price = a.price; label = `${t('Buy')} 🪙${price}`; status = t('You have {n}', { n: have }); }
+    else if (have >= a.levels.length) { price = null; label = t('Max'); status = a.levels.length > 1 ? step() : t('Owned'); }
+    else { price = a.levels[have]; label = `${have ? t('Upgrade') : t('Buy')} 🪙${price}`; status = a.levels.length > 1 ? step() : ''; }
+    return `<div class="addon"><i>${a.icon}</i><div><b>${t(a.name)}</b><small>${t(a.desc)}${status ? ` · <b>${status}</b>` : ''}</small></div><button data-addon="${a.id}" ${price === null || coins < price ? 'disabled' : ''}>${label}</button></div>`;
   }).join('');
-  $('#g-gadgets').innerHTML = GADGETS.map((g) => `<div class="addon"><i>${g.icon}</i><div><b>${g.name}</b><small>${g.desc} · <b>You have ${save.gadgets[g.id] || 0}</b></small></div>`
-    + `<button data-gadget="${g.id}" ${coins < g.price ? 'disabled' : ''}>Buy ${GADGET_PACK} 🪙${g.price}</button></div>`).join('');
+  $('#g-gadgets').innerHTML = GADGETS.map((g) => `<div class="addon"><i>${g.icon}</i><div><b>${t(g.name)}</b><small>${t(g.desc)} · <b>${t('You have {n}', { n: save.gadgets[g.id] || 0 })}</b></small></div>`
+    + `<button data-gadget="${g.id}" ${coins < g.price ? 'disabled' : ''}>${t('Buy {n}', { n: GADGET_PACK })} 🪙${g.price}</button></div>`).join('');
   const max = maxCondition(save);
-  $('#garage-cond').innerHTML = `<span>🔧 Condition ${'■'.repeat(save.condition)}${'□'.repeat(max - save.condition)} ${save.condition}/${max}</span><button id="g-repair" ${save.condition >= max || coins < REPAIR_PRICE ? 'disabled' : ''}>Repair 🪙${REPAIR_PRICE}</button>`;
+  $('#garage-cond').innerHTML = `<span>${t('🔧 Condition')} ${'■'.repeat(save.condition)}${'□'.repeat(max - save.condition)} ${save.condition}/${max}</span><button id="g-repair" ${save.condition >= max || coins < REPAIR_PRICE ? 'disabled' : ''}>${t('Repair')} 🪙${REPAIR_PRICE}</button>`;
   garageTrain(skin);
   garageScene().start();
 }
@@ -2768,21 +2788,21 @@ $('#scr-garage').addEventListener('click', (e) => {
     if (save.owned.paints.includes(p.id)) { save.skin.paint = p.id; garagePreview = null; sfx.click(); }
     else if (garagePreview?.kind === 'paint' && garagePreview.id === p.id) {
       if (buy(p.price)) { save.owned.paints.push(p.id); save.skin.paint = p.id; garagePreview = null; toast('New paint! 🎨', '', 'good'); }
-    } else { garagePreview = { kind: 'paint', id: p.id }; sfx.click(); toast('Trying it on 👀', `Tap again to buy for 🪙 ${p.price}`, '', { life: 1.6 }); }
+    } else { garagePreview = { kind: 'paint', id: p.id }; sfx.click(); toast('Trying it on 👀', t('Tap again to buy for 🪙 {n}', { n: p.price }), '', { life: 1.6 }); }
   } else if (b.dataset.engine) {
     const e = ENGINES.find((x) => x.id === b.dataset.engine);
     if (hasEngine(save, e.id)) { save.skin.engine = e.id; garagePreview = null; sfx.click(); }
-    else if (e.earn) { garagePreview = { kind: 'engine', id: e.id }; sfx.click(); toast(`🏅 ${e.icon} ${e.name}`, `Earn it: ${e.earn}`, '', { life: 2.2 }); }
+    else if (e.earn) { garagePreview = { kind: 'engine', id: e.id }; sfx.click(); toast(`🏅 ${e.icon} ${t(e.name)}`, t('Earn it: {how}', { how: t(e.earn) }), '', { life: 2.2 }); }
     else if (garagePreview?.kind === 'engine' && garagePreview.id === e.id) {
-      if (buy(e.price)) { save.owned.engines = [...(save.owned.engines || ['steam']), e.id]; save.skin.engine = e.id; garagePreview = null; toast(`New engine! ${e.icon}`, '', 'good'); }
-    } else { garagePreview = { kind: 'engine', id: e.id }; sfx.click(); toast('Trying it on 👀', `Tap again to buy for 🪙 ${e.price}`, '', { life: 1.6 }); }
+      if (buy(e.price)) { save.owned.engines = [...(save.owned.engines || ['steam']), e.id]; save.skin.engine = e.id; garagePreview = null; toast(`${t('New engine!')} ${e.icon}`, '', 'good'); }
+    } else { garagePreview = { kind: 'engine', id: e.id }; sfx.click(); toast('Trying it on 👀', t('Tap again to buy for 🪙 {n}', { n: e.price }), '', { life: 1.6 }); }
   } else if (b.dataset.pattern) {
     const p = PATTERN_SHOP.find((x) => x.id === b.dataset.pattern);
     if (hasPattern(save, p.id)) { save.skin.pattern = p.id; garagePreview = null; sfx.click(); }
-    else if (p.earn) { garagePreview = { kind: 'pattern', id: p.id }; sfx.click(); toast(`🏅 ${p.name}`, `Earn it: ${p.earn}`, '', { life: 2.2 }); }
+    else if (p.earn) { garagePreview = { kind: 'pattern', id: p.id }; sfx.click(); toast(`🏅 ${t(p.name)}`, t('Earn it: {how}', { how: t(p.earn) }), '', { life: 2.2 }); }
     else if (garagePreview?.kind === 'pattern' && garagePreview.id === p.id) {
       if (buy(p.price)) { save.owned.patterns.push(p.id); save.skin.pattern = p.id; garagePreview = null; toast('New pattern! ✨', '', 'good'); }
-    } else { garagePreview = { kind: 'pattern', id: p.id }; sfx.click(); toast('Trying it on 👀', `Tap again to buy for 🪙 ${p.price}`, '', { life: 1.6 }); }
+    } else { garagePreview = { kind: 'pattern', id: p.id }; sfx.click(); toast('Trying it on 👀', t('Tap again to buy for 🪙 {n}', { n: p.price }), '', { life: 1.6 }); }
   } else if (b.dataset.addon) {
     const a = ADDONS.find((x) => x.id === b.dataset.addon);
     const have = save.addons[a.id] || 0;
@@ -2790,11 +2810,11 @@ $('#scr-garage').addEventListener('click', (e) => {
     if (price !== undefined && buy(price)) {
       save.addons[a.id] = have + (a.amount || 1);
       if (a.id === 'frame') save.condition += maxCondition(save) - 5;
-      toast(`${a.icon} ${a.name}`, a.consumable ? `You have ${save.addons[a.id]}` : 'Installed!', 'good');
+      toast(`${a.icon} ${t(a.name)}`, a.consumable ? t('You have {n}', { n: save.addons[a.id] }) : 'Installed!', 'good');
     }
   } else if (b.dataset.gadget) {
     const g = GADGETS.find((x) => x.id === b.dataset.gadget);
-    if (buy(g.price)) { save.gadgets[g.id] = (save.gadgets[g.id] || 0) + GADGET_PACK; toast(`${g.icon} ${g.name}`, `You have ${save.gadgets[g.id]}`, 'good'); }
+    if (buy(g.price)) { save.gadgets[g.id] = (save.gadgets[g.id] || 0) + GADGET_PACK; toast(`${g.icon} ${t(g.name)}`, t('You have {n}', { n: save.gadgets[g.id] }), 'good'); }
   } else if (b.id === 'g-repair') {
     if (buy(REPAIR_PRICE)) { fullRepair(); toast('Repaired! 🔧', '', 'good'); }
   } else return;
@@ -2817,17 +2837,17 @@ function startRush() {
 function rushPuzzle(rush) {
   const difficulty = RUSH_STEPS[Math.min(rush.solved, RUSH_STEPS.length - 1)];
   const level = generateLevel(randomParams(difficulty, randSeed()));
-  const me = makePlayer(0, save.name || 'You', PLAYER_COLORS[0], 'solo', { skin: skinOf(save) });
-  beginMatch({ mode: 'single', level, players: [me], difficulty, title: `⏱️ Rush · puzzle ${rush.solved + 1}` });
+  const me = makePlayer(0, save.name || t('You'), PLAYER_COLORS[0], 'solo', { skin: skinOf(save) });
+  beginMatch({ mode: 'single', level, players: [me], difficulty, title: `${t('⏱️ Rush')} · ${t('puzzle {n}', { n: rush.solved + 1 })}` });
   game.rush = rush;
   document.body.classList.add('rushing'); // phones show the countdown even where the clock is normally hidden
   renderPanel(me);
   const tag = $('#tb-par');
   tag.hidden = false;
-  tag.title = 'Puzzles solved in this Rush';
+  tag.title = t('Puzzles solved in this Rush');
   tag.textContent = `✅ ${rush.solved}`;
   rushTick(game, me, 0);
-  if (!rush.solved) toast('⏱️ Rush!', `Solve as many as you can in ${RUSH_SECONDS / 60} minutes`, 'good', { life: 2.6 });
+  if (!rush.solved) toast('⏱️ Rush!', t('Solve as many as you can in {n} minutes', { n: RUSH_SECONDS / 60 }), 'good', { life: 2.6 });
 }
 function rushTick(g, p, dt) {
   const rush = g.rush;
@@ -2840,13 +2860,13 @@ function rushTick(g, p, dt) {
   el.classList.toggle('later', left <= 10);
   if (rush.left <= 0 && p.state === 'build') rushOver(g);
 }
-function rushPenalty(sec) {
-  game.rush.left -= sec;
+function rushPenalty(cost) {
+  game.rush.left -= cost;
   const el = $('#tb-timer');
   el.classList.remove('penalty');
   void el.offsetWidth;
   el.classList.add('penalty');
-  el.dataset.pen = `−${sec}s`;
+  el.dataset.pen = `−${sec(cost)}`;
 }
 function rushCrash(p, reason) {
   const g = game;
@@ -2856,7 +2876,7 @@ function rushCrash(p, reason) {
   p.board.setChoices([]);
   renderPanel(p);
   rushPenalty(RUSH_CRASH);
-  toast(crashText(p, reason)[0], `−${RUSH_CRASH} seconds · pieces cleared`, 'bad', { life: 1.6 });
+  toast(crashText(p, reason)[0], t('−{n} seconds · pieces cleared', { n: RUSH_CRASH }), 'bad', { life: 1.6 });
   if (g.rush.left <= 0) rushOver(g);
 }
 function rushSolved(p) {
@@ -2866,8 +2886,8 @@ function rushSolved(p) {
   rush.lastSolve = Math.round((RUSH_SECONDS - rush.left) * 10) / 10;
   $('#tb-par').textContent = `✅ ${rush.solved}`;
   const next = RUSH_STEPS[Math.min(rush.solved, RUSH_STEPS.length - 1)];
-  const harder = next !== g.difficulty ? `Next: ${DIFFICULTY[next].label}` : '';
-  toast(`✅ ${rush.solved} solved!`, harder, 'good', { life: 1.2 });
+  const harder = next !== g.difficulty ? t('Next: {kind}', { kind: diffName(next) }) : '';
+  toast(t('✅ {n} solved!', { n: rush.solved }), harder, 'good', { life: 1.2 });
   // a pause in the meantime holds the next puzzle (its beginMatch would close the pause menu and run the clock)
   const nextPuzzle = () => { if (game !== g) return; if (g.paused) setTimeout(nextPuzzle, 100); else rushPuzzle(rush); };
   setTimeout(nextPuzzle, 700);
@@ -2887,15 +2907,15 @@ function rushOver(g) {
   const got = stickerEvent(save, 'rush', { solved: n });
   persist();
   n ? sfx.win() : sfx.error();
-  const record = n > best && best ? ' · 🎯 new best!' : best ? ` · best ${best}` : '';
-  const body = `<h2>⏱️ Time's up!</h2><div class="rush-score">${n}</div><p>puzzle${n === 1 ? '' : 's'} solved${record}</p>`
-    + `<p class="coins-won">+🪙 ${coins}</p>${missionLines(done)}${stickerLines(got)}${n ? '<p class="muted" id="rank-line">Checking the rankings…</p>' : ''}`;
+  const record = n > best && best ? ' · ' + t('🎯 new best!') : best ? ' · ' + t('best {n}', { n: best }) : '';
+  const body = `<h2>${t("⏱️ Time's up!")}</h2><div class="rush-score">${n}</div><p>${n === 1 ? t('puzzle solved') : t('puzzles solved')}${record}</p>`
+    + `<p class="coins-won">+🪙 ${coins}</p>${missionLines(done)}${stickerLines(got)}${n ? `<p class="muted" id="rank-line">${t('Checking the rankings…')}</p>` : ''}`;
   if (n) {
     const line = () => (game === g ? $('#rank-line') : null);
     api('/api/score', { board: 'rush', player: save.player, name: save.name || 'Engineer', solved: n, time: Math.max(0.1, rush.lastSolve) }).then((r) => {
       const el = line();
-      if (el && r.me) el.textContent = `🏆 You're #${r.me.rank} of ${r.count} in Rush`;
-    }).catch(() => { const el = line(); if (el) el.textContent = 'Rankings need the internet'; });
+      if (el && r.me) el.textContent = t("🏆 You're #{rank} of {count} in {game}", { rank: r.me.rank, count: r.count, game: t('Rush') });
+    }).catch(() => { const el = line(); if (el) el.textContent = t('Rankings need the internet'); });
   }
   showModal(body, [
     { label: '↺ Rush again', onClick: startRush },
@@ -2905,7 +2925,7 @@ function rushOver(g) {
 }
 $('#btn-rush').addEventListener('click', () => { sfx.click(); startRush(); });
 function renderRushBest() {
-  $('#rush-sub').textContent = save.rushBest ? `2 minutes · your best: ${save.rushBest}` : '2 minutes · how many can you solve?';
+  $('#rush-sub').textContent = save.rushBest ? t('2 minutes · your best: {n}', { n: save.rushBest }) : t('2 minutes · how many can you solve?');
 }
 
 // ---------------- sticker book ----------------
@@ -2913,13 +2933,13 @@ function renderStickers() {
   const have = Object.keys(save.stickers).length;
   $('#sticker-total').textContent = `🏅 ${have}/${STICKERS.length}`;
   let i = 0;
-  $('#sticker-book').innerHTML = STICKER_GROUPS.map(([title, list]) => `<h3>${esc(title)}</h3><div class="sticker-grid">` + list.map((k) => {
+  $('#sticker-book').innerHTML = STICKER_GROUPS.map(([title, list]) => `<h3>${esc(t(title))}</h3><div class="sticker-grid">` + list.map((k) => {
     const when = save.stickers[k.id];
     const hidden = !when && k.secret;
     const tilt = ((i++ * 37) % 11) - 5; // a little wonky, like real stickers
-    return `<div class="sticker ${when ? 'got' : 'locked'}" title="${esc(hidden ? 'Secret sticker' : k.how)}">`
-      + `<span class="stk" style="--tilt:${tilt}deg">${hidden ? '❓' : k.icon}</span>${when === today() ? '<i class="new">NEW</i>' : ''}`
-      + `<b>${esc(hidden ? 'Secret sticker' : k.name)}</b><small>${esc(hidden ? 'Keep playing to find it!' : k.how)}</small></div>`;
+    return `<div class="sticker ${when ? 'got' : 'locked'}" title="${esc(hidden ? t('Secret sticker') : howTo(k))}">`
+      + `<span class="stk" style="--tilt:${tilt}deg">${hidden ? '❓' : k.icon}</span>${when === today() ? `<i class="new">${t('NEW')}</i>` : ''}`
+      + `<b>${esc(hidden ? t('Secret sticker') : t(k.name))}</b><small>${esc(hidden ? t('Keep playing to find it!') : howTo(k))}</small></div>`;
   }).join('') + '</div>').join('');
 }
 
@@ -2930,13 +2950,13 @@ function renderJourney() {
   $('#journey-tiles').innerHTML = [
     ['🗺️', `${J.levels}<em>/${TOTAL_LEVELS}</em>`, t('levels finished')], ['⭐', J.stars, t('stars')], ['💯', J.perfect, t('perfect ★★★ levels')],
     ['🚂', J.trains, t('trains driven home')], ['🔥', J.bestStreak, t('days in a row, best')], ['📅', J.dailies, t('Daily Challenges')],
-    ['⏱️', J.rush || '–', t('best Rush')], ['⚡', J.fastest ? `${J.fastest}<em>s</em>` : '–', t('fastest level')], ['🏅', `${J.stickers}<em>/${STICKERS.length}</em>`, t('stickers')],
+    ['⏱️', J.rush || '–', t('best Rush')], ['⚡', J.fastest ? t('{n}<em>s</em>', { n: J.fastest }) : '–', t('fastest level')], ['🏅', `${J.stickers}<em>/${STICKERS.length}</em>`, t('stickers')],
   ].map((x) => tile(...x)).join('');
   const f = J.favourite;
-  $('#journey-fav').innerHTML = f ? `<i>${f.icon}</i><div><small>${esc(t('Favourite world'))}</small><b>${f.name}</b><small>${f.wins ? esc(t('{n} trains driven home there', { n: f.wins })) : `★ ${f.stars}`}</small></div>` : `<i>🧭</i><div><small>${esc(t('Favourite world'))}</small><b>${esc(t('Play a level to find out!'))}</b></div>`;
+  $('#journey-fav').innerHTML = f ? `<i>${f.icon}</i><div><small>${esc(t('Favourite world'))}</small><b>${t(f.name)}</b><small>${f.wins ? esc(t('{n} trains driven home there', { n: f.wins })) : `★ ${f.stars}`}</small></div>` : `<i>🧭</i><div><small>${esc(t('Favourite world'))}</small><b>${esc(t('Play a level to find out!'))}</b></div>`;
   if (f) $('#journey-fav').style.setProperty('--wc', worldColor(f.i));
-  $('#journey-games').innerHTML = ARCADE.filter((g) => g.unit).map((g) => { const d = save.arcade[g.id]; return `<li style="--gc:${g.color}"><i>${g.icon}</i><b>${esc(g.name)}</b><span>${d?.best ? `🏆 ${d.best} ${esc(g.unit)}` : esc(t('not played yet'))}</span></li>`; }).join('');
-  $('#journey-worlds').innerHTML = J.perWorld.map((w, i) => `<li style="--wc:${worldColor(i)}"><i>${w.icon}</i><b>${w.name}</b><span class="wp-bar"><i style="width:${(100 * w.done) / LEVELS_PER_WORLD}%"></i></span><span>★ ${w.stars}</span></li>`).join('');
+  $('#journey-games').innerHTML = ARCADE.filter((g) => g.unit).map((g) => { const d = save.arcade[g.id]; return `<li style="--gc:${g.color}"><i>${g.icon}</i><b>${esc(t(g.name))}</b><span>${d?.best ? `🏆 ${d.best} ${esc(t(g.unit))}` : esc(t('not played yet'))}</span></li>`; }).join('');
+  $('#journey-worlds').innerHTML = J.perWorld.map((w, i) => `<li style="--wc:${worldColor(i)}"><i>${w.icon}</i><b>${t(w.name)}</b><span class="wp-bar"><i style="width:${(100 * w.done) / LEVELS_PER_WORLD}%"></i></span><span>★ ${w.stars}</span></li>`).join('');
 }
 
 // ---------------- rankings ----------------
@@ -2952,7 +2972,7 @@ async function api(path, body) {
 // The rank line after a refused score: a Daily replayed after its day is closed (scores.js dailyOpen), anything else
 // is treated as no connection.
 function rankFailText(e) {
-  return e?.reason === 'daily closed' ? 'This Daily’s ranking has closed — scores count only on its day' : 'Rankings need the internet';
+  return e?.reason === 'daily closed' ? t('This Daily’s ranking has closed — scores count only on its day') : t('Rankings need the internet');
 }
 const submitScore = (board, time, stars) => api('/api/score', { board, player: save.player, name: save.name || 'Engineer', time, stars });
 let rankTab = 'game';
@@ -2963,37 +2983,38 @@ async function renderRanks() {
   $$('#rank-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.b === rankTab));
   $('#rank-level-row').hidden = rankTab !== 'level';
   const sel = $('#rank-level');
-  if (!sel.options.length) sel.innerHTML = Array.from({ length: TOTAL_LEVELS }, (_, i) => `<option value="${i + 1}">${i + 1} · ${campaignParams(i + 1).name}</option>`).join('');
+  if (!sel.options.length) sel.innerHTML = Array.from({ length: TOTAL_LEVELS }, (_, i) => `<option value="${i + 1}">${i + 1} · ${levelName(i + 1)}</option>`).join('');
   sel.value = String(rankLevel);
   const gsel = $('#rank-game');
   $('#rank-game-row').hidden = rankTab !== 'arcade';
-  if (!gsel.options.length) gsel.innerHTML = ARCADE.filter((g) => g.ranked).map((g) => `<option value="${g.id}">${g.icon} ${g.name}</option>`).join('');
+  if (!gsel.options.length) gsel.innerHTML = ARCADE.filter((g) => g.ranked).map((g) => `<option value="${g.id}">${g.icon} ${t(g.name)}</option>`).join('');
   gsel.value = rankGame;
   const boardNow = () => ({ arcade: 'A-' + rankGame, game: 'game', daily: 'D' + today(), rush: 'rush' }[rankTab] || 'L' + rankLevel);
   const board = boardNow();
   const list = $('#rank-list');
-  const mine = rankTab === 'game' ? `⭐ ${totalStars(save)} stars` : rankTab === 'daily' ? (save.daily.done[today()] ? `${save.daily.done[today()]}s` : 'not played yet')
-    : rankTab === 'arcade' ? (save.arcade[rankGame]?.best ? `best ${save.arcade[rankGame].best}` : 'not played yet')
-    : rankTab === 'rush' ? (save.rushBest ? `best ${save.rushBest} solved` : 'not played yet') : (save.best[rankLevel] ? `${save.best[rankLevel]}s` : 'not finished yet');
-  list.innerHTML = '<p class="muted">Loading…</p>';
+  const no = t('not played yet'), bestOf = (n) => t('best {n}', { n });
+  const mine = rankTab === 'game' ? t('⭐ {n} stars', { n: totalStars(save) }) : rankTab === 'daily' ? (save.daily.done[today()] ? sec(save.daily.done[today()]) : no)
+    : rankTab === 'arcade' ? (save.arcade[rankGame]?.best ? bestOf(save.arcade[rankGame].best) : no)
+    : rankTab === 'rush' ? (save.rushBest ? t('best {n} solved', { n: save.rushBest }) : no) : (save.best[rankLevel] ? sec(save.best[rankLevel]) : t('not finished yet'));
+  list.innerHTML = `<p class="muted">${t('Loading…')}</p>`;
   try {
     const r = await api(`/api/top?board=${board}&player=${save.player}`);
     if (board !== boardNow()) return; // tab changed meanwhile
-    const val = (e) => (board === 'game' ? `★${e.stars} · ${e.levels} lv · ${e.time}s` : board === 'rush' ? `✅ ${e.solved} · ${e.time}s` : board.startsWith('A-') ? `🎮 ${e.score}` : `${'★'.repeat(e.stars)} ${e.time}s`);
+    const val = (e) => (board === 'game' ? `★${e.stars} · ${t('{n} lv', { n: e.levels })} · ${sec(e.time)}` : board === 'rush' ? `✅ ${e.solved} · ${sec(e.time)}` : board.startsWith('A-') ? `🎮 ${e.score}` : `${'★'.repeat(e.stars)} ${sec(e.time)}`);
     // the server keeps no avatars, so only your own row shows yours (from this device)
-    const youAv = `<span class="av rank-av" style="--pc:#8a5cf0" title="${esc(avatarName(avatarOf(save)))}">${avatarIcon(avatarOf(save))}</span>`;
+    const youAv = `<span class="av rank-av" style="--pc:#8a5cf0" title="${esc(t(avatarName(avatarOf(save))))}">${avatarIcon(avatarOf(save))}</span>`;
     const rows = r.top.map((e, i) => {
       const me = r.me && r.me.rank === i + 1;
       return `<tr class="${me ? 'me' : ''}"><td>${['🥇', '🥈', '🥉'][i] || i + 1}</td><td>${me ? youAv : ''}${esc(e.name)}</td><td>${val(e)}</td></tr>`;
     });
-    if (r.me && r.me.rank > 10) rows.push(`<tr class="me"><td>${r.me.rank}</td><td>${youAv}${esc(r.me.name)} (you)</td><td>${val(r.me)}</td></tr>`);
-    const intro = board === 'game' ? 'Total stars across Adventure, then total time.' : board === 'rush' ? 'Most puzzles solved in a 2-minute Rush, then the quickest.'
-      : board.startsWith('A-') ? `Highest score in ${arcadeInfo(rankGame).name}.`
-      : board.startsWith('D') ? 'Fastest time on today’s Daily Challenge (then more stars).' : 'Fastest on this level (more stars first).';
-    list.innerHTML = `<p class="muted">${intro} You: ${mine}</p>` + (rows.length ? `<table class="rank-table">${rows.join('')}</table>` : '<p>No one yet. Be the first! 🚂</p>');
+    if (r.me && r.me.rank > 10) rows.push(`<tr class="me"><td>${r.me.rank}</td><td>${youAv}${esc(t('{name} (you)', { name: r.me.name }))}</td><td>${val(r.me)}</td></tr>`);
+    const intro = board === 'game' ? t('Total stars across Adventure, then total time.') : board === 'rush' ? t('Most puzzles solved in a 2-minute Rush, then the quickest.')
+      : board.startsWith('A-') ? t('Highest score in {game}.', { game: t(arcadeInfo(rankGame).name) })
+      : board.startsWith('D') ? t('Fastest time on today’s Daily Challenge (then more stars).') : t('Fastest on this level (more stars first).');
+    list.innerHTML = `<p class="muted">${intro} ${t('You: {mine}', { mine })}</p>` + (rows.length ? `<table class="rank-table">${rows.join('')}</table>` : `<p>${t('No one yet. Be the first! 🚂')}</p>`);
   } catch {
     if (board !== boardNow()) return;
-    list.innerHTML = `<p class="muted">Rankings need the internet. Your record: ${mine}</p>`;
+    list.innerHTML = `<p class="muted">${t('Rankings need the internet. Your record: {mine}', { mine })}</p>`;
   }
 }
 $$('#rank-tabs button').forEach((b) => b.addEventListener('click', () => { sfx.click(); rankTab = b.dataset.b; renderRanks(); }));
@@ -3006,7 +3027,7 @@ let arcadeToken = 0;
 function renderArcade() {
   $('#arcade-list').innerHTML = ARCADE.map((g) => {
     const best = save.arcade[g.id]?.best;
-    return `<button class="game-card" data-game="${g.id}" style="--gc:${g.color}"><i>${g.icon}</i><b>${esc(g.name)}</b><span>${esc(g.blurb)}</span>${best && g.unit ? `<small>🏆 ${best} ${esc(g.unit)}</small>` : ''}</button>`;
+    return `<button class="game-card" data-game="${g.id}" style="--gc:${g.color}"><i>${g.icon}</i><b>${esc(t(g.name))}</b><span>${esc(t(g.blurb))}</span>${best && g.unit ? `<small>🏆 ${best} ${esc(t(g.unit))}</small>` : ''}</button>`;
   }).join('');
 }
 $('#btn-builder').addEventListener('click', () => { sfx.click(); startArcade('builder'); });
@@ -3022,7 +3043,7 @@ function submitArcade(id, score, time) {
   const run = arcade, line = () => (arcade === run ? $('#rank-line') : null); // not on the next game's window
   api('/api/score', { board: 'A-' + id, player: save.player, name: save.name || 'Engineer', score, time }).then((r) => {
     const el = line();
-    if (el && r.me) el.textContent = `🏆 You're #${r.me.rank} of ${r.count} in ${arcadeInfo(id).name}`;
+    if (el && r.me) el.textContent = t("🏆 You're #{rank} of {count} in {game}", { rank: r.me.rank, count: r.count, game: t(arcadeInfo(id).name) });
   }).catch((e) => { const el = line(); if (el) el.textContent = rankFailText(e); });
 }
 function arcadeOrbit(view) {
@@ -3074,7 +3095,7 @@ function endArcade() {
 function arcadePause() {
   const run = arcade;
   if (modalOpen() || run.finished) return;
-  showModal(`<h2>⏸ Paused</h2><p>${run.info.icon} ${esc(run.info.name)}</p>`, [
+  showModal(`<h2>${t('⏸ Paused')}</h2><p>${run.info.icon} ${esc(t(run.info.name))}</p>`, [
     { label: '▶ Resume', resume: true, onClick: () => hideModal() },
     { label: '❓ How to play', cls: 'c-purple', onClick: () => showModal(run.howHtml(), [{ label: '▶ Resume', resume: true, onClick: () => hideModal() }]) },
     { label: '↺ Restart', cls: 'c-orange', onClick: () => startArcade(run.info.id, run.opts) },
