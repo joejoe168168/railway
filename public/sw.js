@@ -8,7 +8,7 @@
 // The voice archive lives in its own cache (filled by voice-offline.js). Vosk also unpacks it into IndexedDB.
 //
 // Adding a module: add it to CORE and raise CACHE's number (tests/sw.test.mjs compares CORE with the files).
-const CACHE = 'railquest-v40';
+const CACHE = 'railquest-v41';
 const VOICE = 'railquest-voice-v1';
 const CORE = [
   './', 'css/style.css', 'manifest.webmanifest',
