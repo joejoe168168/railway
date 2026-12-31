@@ -46,3 +46,22 @@ test('the Garage offers the Rocket and the Dragon once their worlds are half don
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('the Rocket and the Dragon drive through the big top to a win; Less motion keeps the rides slow', { timeout: 110000 }, async () => {
+  const { page, errors, ctx } = await rig.page({ width: 390, height: 844, mobile: true, save: { stars: { ...stars(101, 5), ...stars(161, 5) }, settings: { motion: true, autoGo: false, coach: false } } });
+  for (const engine of ['rocket', 'dragon']) {
+    await page.evaluate((e) => { window.__rq.save.skin.engine = e; window.__rq.timeScale = 5; window.__rq.startSingle({ campaign: 163 }); }, engine);
+    await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 0.5, null, { timeout: 30000 });
+    if (engine === 'rocket') {
+      // a tapped wheel turns a little faster, but never whirls
+      const turned = await page.evaluate(() => { const w = window.__rq.game.players[0].board.critters.fair.wheel, B = window.__rq.game.players[0].board, a = w.angle, t = B.time; w.at = t; for (let i = 0; i < 60; i++) for (const f of B.critters.anims) f(t + i / 30); return Math.abs(w.angle - a); });
+      assert.ok(turned > 0.1 && turned < 1.2, `the wheel turned ${turned.toFixed(2)} rad in 2 s`);
+    }
+    await page.evaluate(() => { const g = window.__rq.game; for (const c of g.level.solution) window.__rq.action(g.players[0], c); window.__rq.action(g.players[0], 'GO'); });
+    await page.waitForFunction(() => window.__rq.game?.players?.[0]?.state === 'won', null, { timeout: 40000 });
+    const r = await page.evaluate(() => { const T = window.__rq.game.players[0].board.train, d = T.parts[0].userData; return { wheels: T.wheels.length, eyes: !!d.eyes, smoke: !!d.chimney, flame: d.flame ? d.flame.scale.x !== 1 : null }; });
+    assert.deepEqual(r, { wheels: 6 + 4 + 4, eyes: true, smoke: true, flame: engine === 'rocket' ? true : null });
+  }
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
