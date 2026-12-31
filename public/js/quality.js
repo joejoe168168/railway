@@ -48,9 +48,14 @@ export const quality = {
  * stays under ~45 fps (only while `active()` is true, e.g. during a game, not behind a menu).
  */
 export function fpsWatch({ onSlow, active = () => true, windowSec = 3, slowMs = 22 }) {
-  let acc = 0, n = 0, strikes = 0, cool = 0;
+  let acc = 0, n = 0, strikes = 0, cool = 0, long = 0;
   return (ms) => {
-    if (document.hidden || ms > 250 || !active()) { acc = n = 0; return; }
+    // one very long frame is a hiccup (a level being built, a tab coming back); several in a row are a device
+    // that cannot keep up at all, and it needs the help most
+    long = ms > 250 ? long + 1 : 0;
+    if (document.hidden || !active()) { acc = n = long = 0; return; }
+    if (long && long < 4) { acc = n = 0; return; }
+    ms = Math.min(ms, 1000);
     if (cool > 0) { cool -= ms; return; }
     acc += ms; n++;
     if (acc < windowSec * 1000) return;

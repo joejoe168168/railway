@@ -610,9 +610,13 @@ export function worldExtras(kind, scene, root, rnd, R0, Q) {
     // light from above: sunbeams and caustics on the sand
     if (Q.name !== 'low') {
       const beams = new THREE.Group();
-      const bm = new THREE.MeshBasicMaterial({ color: '#e8fdff', transparent: true, opacity: 0.08, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false });
+      const bm = new THREE.MeshBasicMaterial({ color: '#e8fdff', transparent: true, opacity: 0.08, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false, vertexColors: true });
       for (let i = 0; i < 5; i++) {
-        const b = new THREE.Mesh(new THREE.PlaneGeometry(1.5 + rnd() * 2, 40), bm);
+        // bright along the middle and fading out to every edge (they were hard-edged stripes)
+        const g = new THREE.PlaneGeometry(2.4 + rnd() * 3, 40, 4, 4), uv = g.attributes.uv, col = [];
+        for (let k = 0; k < uv.count; k++) { const c = 1.5 * Math.sin(uv.getX(k) * Math.PI) ** 2 * Math.sin(uv.getY(k) * Math.PI); col.push(c, c, c); }
+        g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+        const b = new THREE.Mesh(g, bm);
         b.position.set((rnd() - 0.5) * R0 * 2.5, 10, (rnd() - 0.6) * R0 * 2.5);
         b.rotation.set(0.25, rnd() * 3, 0.2);
         beams.add(b);
