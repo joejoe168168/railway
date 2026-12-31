@@ -568,7 +568,7 @@ function beltGadgets() {
   if (!game || game.mode !== 'single' || game.repair) return [];
   const t = game.traits;
   const fits = { super: game.superSec > 0, tunnels: t.tunnels, traps: t.traps, always: true, crash: false };
-  return GADGETS.filter((g) => fits[g.when] && save.gadgets[g.id] > 0);
+  return GADGETS.filter((g) => fits[g.when] && save.gadgets[g.id] > 0 && !(game.rush && g.id === 'freeze')); // (Rush is ranked by its clock)
 }
 function renderBelt(p, locked) {
   const el = p.panel?.querySelector('.belt');
@@ -611,7 +611,7 @@ function useGadget(p, id) {
     else p.board.flashTraps(2);
     gm.gadgetBusy = { ...gm.gadgetBusy, [id]: performance.now() + (id === 'xray' ? 3000 : 2000) };
   } else if (id === 'freeze') {
-    if (game.freezeUntil > performance.now()) return;
+    if (game.rush || game.freezeUntil > performance.now()) return;
     game.freezeFrom = performance.now();
     game.freezeUntil = game.freezeFrom + 10000;
   } else return;
@@ -1154,7 +1154,7 @@ function singleResult(p) {
   save.coins += coins;
   const tr = g.traits;
   const win = { stars, hints: p.hints, crashes: p.crashes, gaps: g.level.gapCount, time, tunnels: tr.tunnels, cross: tr.cross, traps: tr.rocks, superSec: g.superSec, daily: !!g.daily,
-    frozen: p.frozenAtArrival, quick: !n && !g.daily ? g.difficulty : null, night: g.level.params?.tod === 'night', sunset: g.level.params?.tod === 'sunset', theme: g.level.theme, trip: g.trip !== null && g.trip !== undefined };
+    frozen: p.frozenAtArrival, quick: !n && !g.daily && (g.trip ?? null) === null ? g.difficulty : null, night: g.level.params?.tod === 'night', sunset: g.level.params?.tod === 'sunset', theme: g.level.theme, trip: g.trip !== null && g.trip !== undefined };
   const done = missionEvent(save, 'win', win);
   const got = stickerEvent(save, 'win', win);
   persist();
@@ -2176,7 +2176,9 @@ function onVoiceDirection(c) {
   if (arcade) { if (!modalOpen()) arcade.action(c); return; } // (steering places no pieces: not for the voice mission)
   const p = voicePlayer();
   if (!p || p.state !== 'build' || modalOpen()) return;
+  const had = p.choices.length;
   action(p, c);
+  if (p.choices.length === had) return; // every piece is in place already: nothing was laid
   noteEvent('voice');
   navigator.vibrate?.(30);
   const span = `<span class="cmd">${CHOICE_ICONS[c]} ${t(CHOICE_NAMES[c])}</span>`;
@@ -3074,6 +3076,8 @@ async function startArcade(id, opts = {}) {
   try { arcade = new ArcadeRun(arcadeEnv(), info, mod, opts); } catch (err) {
     // a broken game (or a broken shared track) must not leave an empty page with no way out
     console.warn('mini-game', id, err);
+    document.body.classList.remove('arcade');
+    $('#btn-mic').hidden = false;
     goMenu('arcade');
     toast('Could not open the game', '', 'bad');
     return;

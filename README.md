@@ -70,7 +70,7 @@ Use them during a single-player level from the **gadget belt** at the top of the
 | 🔭 Periscope | Super mode: the map comes back for 2 seconds |
 | 🕶️ X-ray specs | Every hill turns see-through for 3 seconds |
 | 📡 Trap detector | Every dead-end siding (buffers and stone lures, even inside hills) flashes red for 2 seconds |
-| 🧊 Time freeze | The star clock stops for 10 seconds |
+| 🧊 Time freeze | The star clock stops for 10 seconds (not in Rush: its ranking runs on the clock) |
 | ⏪ Rewind | Shows up after a crash: takes out only the first wrong piece and keeps the right ones |
 
 Gadgets never cost a star, and they don't work in races.

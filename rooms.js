@@ -139,6 +139,8 @@ export const PROGRESS_STATUS = new Set(['build', 'running', 'crashed']);
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const int = (v, lo, hi) => (Number.isInteger(v) && v >= lo && v <= hi ? v : null);
+/** Names nobody chose: the server's fallback, and what the page sends for an empty name box (main.js onlineConnect). */
+const UNNAMED = new Set(['Player', 'Engineer']);
 const ROUND_ID = /^[a-z0-9-]{1,40}$/;
 
 /** A seat's secret: 128 random bits in hex. (server.js passes its own source: Node 18 has no global crypto.) */
@@ -516,9 +518,10 @@ export function createRooms(opts = {}) {
   }
   /**
    * The seat of somebody whose page died (no token left to resume with) and who now joins again as a new player:
-   * away, with the same chosen name and avatar. Not one who has finished this round: that result stands.
+   * away, with the same chosen name and avatar (two friends who typed no name are not the same player). Not one who
+   * has finished this round: that result stands.
    */
-  const ghostOf = (room, name, avatar) => (name === 'Player' ? null : room.players.find((p) => p.away !== null && p.name === name && p.avatar === avatar
+  const ghostOf = (room, name, avatar) => (UNNAMED.has(name) ? null : room.players.find((p) => p.away !== null && p.name === name && p.avatar === avatar
     && !(room.state === 'playing' && p.rs?.roundId === room.roundId && p.rs.finishMs !== null)) || null);
   /** `client` gets `ghost`'s place: score, colour, join order and host role. The round starts afresh on the new page. */
   function takeOver(room, ghost, client) {

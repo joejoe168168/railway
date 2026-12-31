@@ -400,6 +400,7 @@ export function create(ctx, opts = {}) {
       p = makePuzzle(stageSpec(mode, run.stage), stageSeed(run.seed, run.stage));
       if (wide()) p = rotatePuzzle(p);
       play = newPlay(p);
+      play.hints = run.hinted?.stage === run.stage ? run.hinted.n : 0; // Restart gives the tiles back, not the hints: they showed the answer
       stageTime = 0;
     }
     const board = puzzleBoard(p, ctx);
@@ -536,6 +537,8 @@ export function create(ctx, opts = {}) {
     if (phase !== 'play' || at.joined) return;
     const h = useHint(p, play);
     if (!h) return;
+    run.hinted = { stage: run.stage, n: play.hints };
+    save();
     tiles.turn(h.i, h.n);
     tiles.hop(h.i, 6);
     const q = tiles.pos[h.i];

@@ -236,6 +236,20 @@ test('a page that died: the player joins again under the same name and gets the 
   assert.equal(b.last('room').players.length, 4);
 });
 
+test('two friends who typed no name: the second never gets the seat of the host whose connection dropped', () => {
+  for (const name of ['Engineer', '', 'Player']) {
+    const r = room(1), host = r.mk();
+    host.say({ t: 'create', v: V, name, avatar: 'engine-steam' });
+    const { code } = host.last('room');
+    host.drop();
+    const friend = r.mk();
+    friend.say({ t: 'join', v: V, code, name, avatar: 'engine-steam' });
+    assert.equal(friend.last('room').players.length, 2, name);
+    assert.equal(friend.last('room').hostId, host.last('room').seat.id, `${name}: still the host's room`);
+    assert.equal(back(r, host).last('room').players.length, 2, `${name}: the host comes back`);
+  }
+});
+
 test('a full lobby lets a new player in for the one who has been gone the longest', () => {
   const r = room(4), [a, b, c] = r.ps;
   c.drop(); r.tick(1000); b.drop();
