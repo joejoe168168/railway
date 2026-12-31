@@ -107,7 +107,7 @@ test('mini-games on a phone: how to play and the board in Chinese, the title fit
     window.pad = { index: 0, connected: true, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false })) };
     navigator.getGamepads = () => [window.pad];
   });
-  for (const id of ['signal', 'snake', 'twist']) {
+  for (const id of ['signal', 'snake', 'twist', 'endless']) {
     await page.evaluate((g) => window.__rq.startArcade(g), id);
     await page.waitForFunction(() => !document.querySelector('#modal').hidden);
     assert.deepEqual(await look(page), CLEAN, `${id}: how to play`);
@@ -119,7 +119,7 @@ test('mini-games on a phone: how to play and the board in Chinese, the title fit
       title: (({ scrollWidth, clientWidth }) => scrollWidth <= clientWidth + 1)(document.querySelector('#tb-level')),
       right: Math.max(...[...document.querySelectorAll('#topbar *')].map((e) => e.getBoundingClientRect().right)),
     }));
-    assert.equal(bar.mic >= 44, id === 'snake', `${id}: microphone ${bar.mic}`);
+    assert.equal(bar.mic >= 44, id === 'snake' || id === 'endless', `${id}: microphone ${bar.mic}`);
     assert.ok(bar.title && bar.right <= 390, `${id}: the top bar fits ${JSON.stringify(bar)}`);
     // B and "down" are two different actions for the game
     const acts = await page.evaluate(() => {

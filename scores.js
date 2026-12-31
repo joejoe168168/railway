@@ -9,7 +9,7 @@ import { TOTAL_LEVELS } from './public/js/level.js';
 
 const KEEP = 100;
 // Mini-game boards (public/js/arcade.js, the ranked ones): most points, then the quicker game.
-export const ARCADE_BOARDS = ['A-signal', 'A-snake', 'A-twist'];
+export const ARCADE_BOARDS = ['A-signal', 'A-snake', 'A-twist', 'A-endless'];
 export const MAX_ARCADE_SCORE = 1_000_000;
 const BOARD = /^(L[1-9]\d{0,2}|D\d{4}-\d\d-\d\d|rush|A-[a-z]{1,12})$/;
 const isArcade = (board) => board.startsWith('A-');

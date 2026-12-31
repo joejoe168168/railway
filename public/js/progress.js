@@ -134,6 +134,7 @@ export const MISSIONS = [
   { id: 'rush8', text: 'Solve 8 puzzles in one Rush ⏱️', goal: 1, ev: 'rush', test: (e) => e.solved >= 8 },
   { id: 'mini1', text: 'Play a mini-game 🎮', goal: 1, ev: 'arcade' },
   { id: 'mini3', text: 'Play 3 mini-games 🎮', goal: 3, ev: 'arcade' },
+  { id: 'endless300', text: 'Score 300 points in Endless Express 🛤️', goal: 1, ev: 'arcade', test: (e) => e.id === 'endless' && e.score >= 300 },
   { id: 'tap5', text: 'Tap 5 things that move on the boards 👆', goal: 5, ev: 'poke' },
 ];
 export const MISSION_COINS = 20;
@@ -548,12 +549,14 @@ export const STICKER_GROUPS = [
   // mini-games: the 'arcade' event is { id, score, win, stars, time }
   ['🎮 Mini-games', [
     { id: 'mini', icon: '🎮', name: 'Game on!', how: 'Play any mini-game', ev: 'arcade' },
-    { id: 'miniall', icon: '🕹️', name: 'All-rounder', how: 'Play all four mini-games', check: (s) => ['signal', 'snake', 'twist', 'builder'].every((g) => (s.tally.arcade || []).includes(g)) },
+    { id: 'miniall', icon: '🕹️', name: 'All-rounder', how: 'Play all five mini-games', check: (s) => ['signal', 'snake', 'twist', 'endless', 'builder'].every((g) => (s.tally.arcade || []).includes(g)) },
     { id: 'signal15', icon: '🚥', name: 'Signal master', how: 'Send 15 trains home in one Signal Box game', ev: 'arcade', test: (e) => e.id === 'signal' && e.score >= 15 },
     { id: 'signal40', icon: '🎛️', name: 'Station controller', how: 'Send 40 trains home in one Signal Box game', ev: 'arcade', test: (e) => e.id === 'signal' && e.score >= 40 },
     { id: 'snake10', icon: '🐍', name: 'Longer and longer', how: 'Pull 10 wagons in Long Train', ev: 'arcade', test: (e) => e.id === 'snake' && e.score >= 10 },
     { id: 'snake25', icon: '🐉', name: 'Dragon train', how: 'Pull 25 wagons in Long Train', ev: 'arcade', test: (e) => e.id === 'snake' && e.score >= 25 },
     { id: 'twist3', icon: '🔄', name: 'Twist and shout', how: 'Solve a Track Twist puzzle with ★★★', ev: 'arcade', test: (e) => e.id === 'twist' && e.stars === 3 },
+    { id: 'endless1000', icon: '🛤️', name: 'Rolling along', how: 'Score 1000 points in Endless Express', ev: 'arcade', test: (e) => e.id === 'endless' && e.score >= 1000 },
+    { id: 'endless4000', icon: '♾️', name: 'Never-ending journey', how: 'Score 4000 points in Endless Express', ev: 'arcade', test: (e) => e.id === 'endless' && e.score >= 4000 },
     { id: 'built', icon: '🛠️', name: 'Track architect', how: 'Build your own track and drive it to the goal', ev: 'arcade', test: (e) => e.id === 'builder' && e.win && !!e.own },
   ]],
 ];

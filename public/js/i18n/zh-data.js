@@ -81,7 +81,7 @@ export default {
   'Play with 3 toys in Toy Town 🧸': '在玩具鎮玩 3 件玩具 🧸',
   'Tap something flying: a toy plane, the helicopter, a flying saucer or the Moon 🚁': '點一點天上的東西：玩具飛機、直升機、飛碟或月亮 🚁',
   'Wake up the Moon on a night puzzle 🌙': '在晚上的謎題叫醒月亮 🌙',
-  'Play a mini-game 🎮': '玩一次小遊戲 🎮', 'Play 3 mini-games 🎮': '玩 3 次小遊戲 🎮', 'Tap 5 things that move on the boards 👆': '點 5 樣會動的東西 👆',
+  'Play a mini-game 🎮': '玩一次小遊戲 🎮', 'Play 3 mini-games 🎮': '玩 3 次小遊戲 🎮', 'Score 300 points in Endless Express 🛤️': '在無盡特快拿到 300 分 🛤️', 'Tap 5 things that move on the boards 👆': '點 5 樣會動的東西 👆',
 
   // stickers
   '🚂 Driving': '🚂 駕駛', '💥 Oops': '💥 哎呀', '🌟 Collecting': '🌟 收集', '🧰 Gadgets & voice': '🧰 法寶和說話', '🏁 Races & Rush': '🏁 比賽和極速挑戰',
@@ -156,17 +156,20 @@ export default {
   Express: '特快列車', 'Solve 10 puzzles in one Rush': '一次極速挑戰解開 10 題',
   'Rocket train': '火箭列車', 'Solve 15 puzzles in one Rush': '一次極速挑戰解開 15 題',
   'Game on!': '遊戲開始！', 'Play any mini-game': '玩任何一款小遊戲',
-  'All-rounder': '全能高手', 'Play all four mini-games': '四款小遊戲都玩過',
+  'All-rounder': '全能高手', 'Play all five mini-games': '五款小遊戲都玩過',
   'Signal master': '信號高手', 'Send 15 trains home in one Signal Box game': '在一局信號站送 15 列火車到站',
   'Station controller': '車站總指揮', 'Send 40 trains home in one Signal Box game': '在一局信號站送 40 列火車到站',
   'Longer and longer': '越來越長', 'Pull 10 wagons in Long Train': '在長長列車拉 10 節車廂',
   'Dragon train': '巨龍列車', 'Pull 25 wagons in Long Train': '在長長列車拉 25 節車廂',
   'Twist and shout': '轉轉高手', 'Solve a Track Twist puzzle with ★★★': '以 ★★★ 完成一題轉轉路軌',
+  'Rolling along': '一路向前', 'Score 1000 points in Endless Express': '在無盡特快拿到 1000 分',
+  'Never-ending journey': '永不停站', 'Score 4000 points in Endless Express': '在無盡特快拿到 4000 分',
   'Track architect': '路軌建築師', 'Build your own track and drive it to the goal': '自己建造路軌，並駛到終點',
 
   // mini-games
   'Signal Box': '信號站', 'Flip the switches: send every train to its own colour': '轉動路軌，把每列火車送到相同顏色的車站', 'trains home': '列火車到站',
   'Long Train': '長長列車', 'Steer, pick up wagons, and never hit your own tail': '控制方向，接上車廂，不要撞到自己的車尾', wagons: '節車廂',
+  'Endless Express': '無盡特快', 'The train never stops: lay the track in front of it': '火車不會停下來，快在它前面鋪路軌',
   'Track Twist': '轉轉路軌', 'Turn the tiles until the line joins up': '轉動路軌，接通整條路線', points: '分',
   'Track Builder': '路軌建造師', 'Build your own puzzle and send it to a friend': '自己設計謎題給朋友玩',
 };
