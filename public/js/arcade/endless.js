@@ -252,7 +252,7 @@ export function create(ctx, opts = {}) {
     const f = g.createRadialGradient(32, 32, 0, 32, 32, 32);
     f.addColorStop(0, 'rgba(255,255,255,1)'); f.addColorStop(0.5, 'rgba(255,255,255,0.55)'); f.addColorStop(1, 'rgba(255,255,255,0)');
     g.fillStyle = f; g.fillRect(0, 0, 64, 64);
-  }), 0.5), ROWS * 9, { tint: true, order: 1 });
+  }), 0.42), ROWS * 9, { tint: true, order: 1 });
   const soilM = new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true, emissive: '#ffffff', emissiveIntensity: 0.03 });
   const soil = layer(mergePainted([painted(box(W * CELL + 0.3, 1.3, CELL + 0.02, 0, -0.95, 0), '#ffffff'), painted(box(W * CELL + 0.5, 0.3, CELL + 0.02, 0, -0.42, 0), '#e9f3d8')]), new THREE.MeshStandardMaterial({ roughness: 1, vertexColors: true, emissive: '#ffffff', emissiveIntensity: 0.03 }), ROWS, { tint: true });
   const rocks = layer(new THREE.DodecahedronGeometry(1.5, 0), soilM, ROWS * 5, { tint: true });
@@ -567,7 +567,7 @@ export function create(ctx, opts = {}) {
         const [kind, sc] = K.rim[Math.floor(hash(r, s, i + 2) * K.rim.length)];
         const rx = X(s < 0 ? -1 - i : COLS + i) + (hash(r, s, 5) - 0.5) * 0.5, rz = z + (hash(r, s, 6) - 0.5) * 0.5;
         look(row.biome, kind, hash(r, i, s)).add(rx, y, rz, kind === 'house' ? s * -Math.PI / 2 : FACING.has(kind) ? view.az + hash(r, i, 4) - 0.5 : hash(r, i, 4) * 6.28, sc * (0.85 + hash(r, s, 9) * 0.25));
-        shade.add(rx, y + 0.012, rz, 0, 2.1, 1, A.shade);
+        if (kind !== 'flowers' && kind !== 'crater') shade.add(rx, y + 0.012, rz, 0, 2.1, 1, A.shade);
       }
       for (let x = 0; x < COLS; x++) {
         const q = row.cells[x], px = X(x);
@@ -819,6 +819,7 @@ export function create(ctx, opts = {}) {
   }
 
   // ---------------------------------------------------------------- playing
+  const told = new Set();
   const teach = (ctx.data.plays || 0) < 3, best = ctx.data.best || 0; // the first runs show which button to press
   let idleFor = 0, coinRow = 0, coinAt = -9, bestSaid = !best, lastBiome = run.biomes[0], waitTold = 0, stopped = 0, lastReal = 0, gap = 16, askedAt = -9;
   function act(a) {
@@ -852,7 +853,10 @@ export function create(ctx, opts = {}) {
         case 'cross': float(t('Crossing! +{n}', { n: e.points }), x, 1.4, z, 'good'); burst(x, 0.6, z, 8); ctx.sfx.bell(); break;
         case 'close': float(t('Phew! +{n}', { n: e.points }), x, 1.4, z, 'good'); break;
         case 'station': { const s = run.stations.get(e.id); if (s) s.at = time; float(t('Station! +{n}', { n: e.points }), x, 1.8, z, 'good'); burst(X(s ? s.x : 3), 1.6, z, 18); horn(ctx.skin?.engine); break; }
-        case 'power': ctx.sfx.twinkle(); burst(x, 1, z, 14); tell(t(POWER_TXT[e.kind][0]), t(POWER_TXT[e.kind][1]), 'good', 1.3); break;
+        case 'power': ctx.sfx.twinkle(); burst(x, 1, z, 14);
+          // explained the first time, then only its name: pop-ups hide the track ahead
+          if (told.has(e.kind)) float(t(POWER_TXT[e.kind][0]), x, 1.6, z, 'good'); else { told.add(e.kind); tell(t(POWER_TXT[e.kind][0]), t(POWER_TXT[e.kind][1]), 'good', 1.3); }
+          break;
         case 'powerEnd': ctx.sfx.undo(); break;
         case 'combo': ctx.sfx.roundWin(); again(el.mult, 'up'); break;
         case 'blocked': {

@@ -882,9 +882,11 @@ body.arcade #tb-timer, body.arcade #tb-diff, body.arcade #tb-round { display: no
 .panel.ee-panel:not(.side) .btns { width: min(400px, 100%); }
 .panel.ee-panel:not(.side) { min-width: min(430px, 100%); }
 .arcade-panel.ee-panel .pbtn { order: 4; min-width: 0; min-height: 76px; padding: 6px 2px 4px; font-size: 38px; justify-content: center; touch-action: manipulation; }
+.panel.arcade-panel.ee-panel .pbtn:is([data-a="L"], [data-a="S"], [data-a="R"]) { font-size: 38px; }
 .arcade-panel.ee-panel [data-a="S"] { order: 5; } .arcade-panel.ee-panel [data-a="R"] { order: 6; }
-.arcade-panel.ee-panel [data-a="UNDO"], .arcade-panel.ee-panel [data-a="GO"] { order: 1; min-height: 46px; font-size: 26px; grid-column: auto; }
-.arcade-panel.ee-panel .ee-mult { order: 2; } .arcade-panel.ee-panel [data-a="GO"] { order: 3; }
+.arcade-panel.ee-panel [data-a="UNDO"], .arcade-panel.ee-panel [data-a="GO"] { order: 1; min-height: 46px; font-size: 26px; }
+.arcade-panel.ee-panel .ee-mult { order: 2; } .panel.arcade-panel.ee-panel .pbtn[data-a="GO"] { order: 3; grid-column: auto; min-width: 0; }
+.panel.side.ee-panel { height: 100vh; overflow: hidden; } .panel.side.ee-panel .btns { flex: 1; grid-template-rows: minmax(44px, 60px) 1fr; } /* (its max-height stops it): tall buttons, easy for a thumb */
 .ee-mult { position: relative; display: grid; place-items: center; padding-bottom: 6px; border-radius: 16px; overflow: hidden; color: #fff; background: var(--mc, #7d8599); font-size: 25px; line-height: 1; }
 .ee-mult[data-m="2"] { --mc: #2f7fe0; } .ee-mult[data-m="3"] { --mc: #8a5cf0; } .ee-mult[data-m="4"] { --mc: #d63c84; } .ee-mult[data-m="5"] { --mc: #e8590c; }
 .ee-mult i { position: absolute; left: 0; right: 0; bottom: 0; height: 8px; background: #ffe066; transform-origin: left; transform: scaleX(0); transition: transform 0.2s; }
@@ -909,4 +911,3 @@ body.arcade #tb-timer, body.arcade #tb-diff, body.arcade #tb-round { display: no
 .ee-floats .on { animation: ee-float 0.95s ease-out; }
 .ee-floats .coin { color: #ffd23f; } .ee-floats .good { color: #ffe27a; font-size: 26px; } .ee-floats .note { font-size: 19px; }
 @keyframes ee-float { 0% { opacity: 0; transform: translate(-50%, -30%) scale(0.5); } 18% { opacity: 1; transform: translate(-50%, -60%) scale(1.15); } 70% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -190%); } }
-@media (max-height: 360px) { .arcade-panel.ee-panel .pbtn { min-height: 62px; } }
