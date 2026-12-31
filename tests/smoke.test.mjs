@@ -372,12 +372,12 @@ test('night: a sleepy moon sits in open sky (portrait and landscape) and wakes u
     await page.touchscreen.tap(x, y);
     await page.waitForTimeout(150);
     if (await page.evaluate(() => !!window.__rq.save.stickers.timber)) { fell = true; break; }
-    await page.waitForFunction(() => !window.__rq.game.players[0].board.poked, null, { timeout: 10000 });
+    await page.waitForFunction(() => !window.__rq.game.players[0].board.poked, null, { timeout: 60000 });
   }
   assert.ok(fell, 'tapping a block tower earns the Timber! sticker');
-  // it tips right over, then stands back up
-  await page.waitForFunction(() => { const p = window.__rq.game.players[0].board.poked; return p && p.obj.children[0].quaternion.w < 0.8; }, null, { timeout: 10000 });
-  await page.waitForFunction(() => !window.__rq.game.players[0].board.poked, null, { timeout: 10000 });
+  // it tips right over, then stands back up (about 35 frames: in slow motion where frames are slow, so a long wait)
+  await page.waitForFunction(() => { const p = window.__rq.game.players[0].board.poked; return p && p.obj.children[0].quaternion.w < 0.8; }, null, { timeout: 60000 });
+  await page.waitForFunction(() => !window.__rq.game.players[0].board.poked, null, { timeout: 60000 });
   assert.equal(await page.evaluate(() => window.__rq.game.players[0].choices.length), 0, 'no piece was placed');
   assert.deepEqual(errors, []);
   await ctx.close();
