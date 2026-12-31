@@ -72,7 +72,7 @@ return { fn: { ${names.join(', ')} }, get: (n) => eval(n) };`;
 }
 
 /** main.js names every page has since the mini-games came: a test that isn't about them gets "no mini-game is running". */
-export const PAGE_DEFAULTS = { arcade: null, endArcade() {}, t, sec: (n) => t('{n}s', { n }), key: i18nKey };
+export const PAGE_DEFAULTS = { arcade: null, endArcade() {}, t, sec: (n) => t('{n}s', { n }), key: i18nKey, contextLost: false, photoWanted: false, glowFor: () => null };
 
 /** A forgiving DOM element: hidden / textContent / innerHTML / classList / dataset / style, queries return more of the same. */
 export function fakeEl() {
