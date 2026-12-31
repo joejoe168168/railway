@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
-import { createRooms, cleanAvatar, COUNTDOWN_MS, MAX_FRAME_BYTES, MAX_MESSAGE_CHARS, PROTOCOL_VERSION as V } from '../rooms.js';
+import { createRooms, cleanAvatar, COUNTDOWN_MS, MAX_FRAME_BYTES, MAX_MESSAGE_CHARS, MISS_COST, RATE, PROTOCOL_VERSION as V } from '../rooms.js';
 import { createScores } from '../scores.js';
 import { generateLevel, campaignParams, randomParams, simulate } from '../public/js/level.js';
 import { expectedTravelMs } from './expected-travel.mjs';
@@ -405,4 +405,19 @@ test('avatars: one shared check on server and browser; a raw emoji must be visib
   a.say({ t: 'profile', avatar: 'engine-bullet' });
   assert.equal(b.last('room').players[0].avatar, 'engine-bullet');
   assert.equal(avatarIcon('engine-bullet'), '\u{1F684}');
+});
+
+test('room codes: a few wrong ones are fine, guessing many is slowed down', () => {
+  const { mk, tick } = harness();
+  const host = mk();
+  host.say({ t: 'create', v: V, name: 'Ann' });
+  const code = host.last('room').code, wrong = code === 'QQQQ' ? 'WWWW' : 'QQQQ';
+  const kid = mk();
+  for (let i = 0; i < 5; i++) kid.say({ t: 'join', v: V, code: wrong });
+  kid.say({ t: 'join', v: V, code });
+  assert.equal(kid.last('room').code, code);
+  const guesser = mk();
+  for (let i = 0; i < 60 * RATE.perSec; i++) { guesser.say({ t: 'join', v: V, code: wrong }); tick(1000 / RATE.perSec); }
+  const answered = guesser.inbox.filter((m) => m.t === 'error').length, most = (RATE.burst + 60 * RATE.perSec) / (1 + MISS_COST);
+  assert.ok(answered > 5 && answered <= most + 1, `${answered} guesses answered in a minute`);
 });

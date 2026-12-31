@@ -120,6 +120,7 @@ export const MAX_RELAYED_RUNS = 20; // per player per round
 export const MAX_ATTEMPT = 1_000_000; // launches per round per player (attempt ids are 1..MAX_ATTEMPT)
 export const MAX_SEND_NO = 1_000_000; // an echoed send number `n` (arrived { n }) is 1..MAX_SEND_NO
 export const RATE = { perSec: 15, burst: 40 }; // token bucket for every frame: sustained per second, burst
+export const MISS_COST = 5; // extra tokens for a join with a wrong code (guessing codes: 15 a second becomes under 3)
 export const PROGRESS_RESERVE = 12; // tokens cosmetic progress may not use (kept for run / arrived / ...)
 export const MAX_DROPS = 200; // a client that keeps flooding after this many dropped messages is disconnected
 export const GRACE_MS = 30_000; // a dropped player's seat is kept this long
@@ -725,7 +726,11 @@ export function createRooms(opts = {}) {
         if (!upToDate(m)) { needUpdate(client, m); break; }
         const code = typeof m.code === 'string' ? m.code.toUpperCase().trim() : '';
         const r = /^[A-Z]{4}$/.test(code) ? rooms.get(code) : null;
-        if (!r) { fail(client, m, 'Room not found. Check the code.'); break; }
+        if (!r) {
+          client.tokens -= MISS_COST; // may go below 0: paid off before the next message counts
+          fail(client, m, 'Room not found. Check the code.');
+          break;
+        }
         if (r === room) { send(client, withReq(withSeat(client, roomState(r)), m)); break; }
         const name = cleanName(m.name), avatar = cleanAvatar(m.avatar);
         const ghost = ghostOf(r, name, avatar);
