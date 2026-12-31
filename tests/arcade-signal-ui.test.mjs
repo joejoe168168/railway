@@ -38,7 +38,7 @@ test('Signal Box: tap a signal, use the keys, finish a stage, lose the game', { 
   await page.keyboard.press('ArrowRight'); // from 2 round to 1
   await page.keyboard.press('Enter');
   assert.equal(await page.evaluate(() => window.sb.c.switches[1]), 1 - b1);
-  assert.equal(await page.evaluate(() => window.sb.g.world.ring.visible), true);
+  await page.waitForFunction(() => window.sb.g.world.ring.visible); // (drawn with the next frame)
   // the whole stage, then the next world with one more station
   assert.ok(await page.evaluate(() => window.sb.run(() => window.sb.c.trains.length >= 2, true)));
   assert.ok(await page.evaluate(() => { let n = 0; window.sb.g.world.group.traverse((o) => { if (o.isSprite && o.visible) n++; }); return n > 6; }));
