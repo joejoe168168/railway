@@ -121,7 +121,7 @@ test('mini-games on a phone: how to play and the board in Chinese, the title fit
     }));
     assert.equal(bar.mic >= 44, id === 'snake' || id === 'endless', `${id}: microphone ${bar.mic}`);
     assert.ok(bar.title && bar.right <= 390, `${id}: the top bar fits ${JSON.stringify(bar)}`);
-    // B and "down" are two different actions for the game
+    // B and "down" are two different actions for a game that says so (padB)
     const acts = await page.evaluate(() => {
       const game = window.__rq.arcade.game, was = game.action, got = [];
       game.action = (a) => got.push(a);
@@ -132,7 +132,7 @@ test('mini-games on a phone: how to play and the board in Chinese, the title fit
       game.action = was;
       return got;
     });
-    assert.deepEqual(acts, ['B', 'UNDO'], id);
+    assert.deepEqual(acts, id === 'endless' ? ['UNDO', 'UNDO'] : ['B', 'UNDO'], id); // (Endless Express lays track like the puzzles do: both take a piece back)
     await page.evaluate(() => window.__rq.goMenu());
   }
   assert.deepEqual(errors, []);
