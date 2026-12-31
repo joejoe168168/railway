@@ -222,3 +222,7 @@ The browser tests need Chromium once: `npx playwright-core install chromium`. `t
 
 - [three.js](https://threejs.org) (MIT) for 3D graphics.
 - [vosk-browser](https://github.com/ccoreilly/vosk-browser) and the [Vosk](https://alphacephei.com/vosk/) small English model `vosk-model-small-en-us-0.15` (Apache 2.0) for offline voice. The model in `public/models/` has the large free-speech language model removed and its word list kept, because the game only listens for a few words.
+
+## Licence
+
+Rail Quest is free to use, change and share under the [MIT License](LICENSE). The parts made by others keep their own licences: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
