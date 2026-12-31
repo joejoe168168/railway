@@ -229,6 +229,12 @@ export default {
   'Could not open the game': '打不開這個遊戲', '▶ Play': '▶ 開始', '❓ How to play': '❓ 玩法說明', '🎉 Well done!': '🎉 做得好！', '💥 Game over': '💥 遊戲結束', 'Next ▶': '下一個 ▶',
   'Add to Home Screen 📲': '加到主畫面 📲', 'In Safari tap the Share button ⬆️, then “Add to Home Screen”': '在 Safari 按分享按鈕 ⬆️，再選「加入主畫面」',
 
+  // photos, and the card shown while the graphics are away
+  'Take a photo (P)': '拍照（P）', 'Take a photo': '拍照', '📸 Photos': '📸 拍照',
+  'Tap 📸 at the top (or press <kbd>P</kbd>) in a single-player level to keep a picture of your board.': '在單人關卡中，按上方的 📸（或按 <kbd>P</kbd>），就可以把你的路軌拍下來留念。',
+  '📸 Photo saved': '📸 照片已儲存', '📸 Photo shared': '📸 照片已分享', '📸 Not now!': '📸 現在不行！', 'The track is hidden: remember it!': '路軌藏起來了，靠記憶吧！', 'The photo did not work': '拍照失敗了', 'Try again': '再試一次',
+  '🔧 One moment…': '🔧 請等一等……', 'The pictures are being put back on the rails.': '畫面正在重新上軌。', '↻ Start again': '↻ 重新開始',
+
   // on the boards' station signs
   START: '起點', GOAL: '終點',
 };

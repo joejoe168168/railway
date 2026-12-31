@@ -140,6 +140,41 @@ function noise(dur, { vol = 0.3, at = 0, freq = 1200, q = 0.8, type = 'bandpass'
   src.stop(t + dur + 0.05);
 }
 
+// Soft rain for as long as a rainy board is on screen: rainSound(true / false), called a few times a second.
+let rainNodes = null;
+export function rainSound(on) {
+  if (!on || !enabled || sfxVol <= 0 || hidden()) {
+    if (!rainNodes) return;
+    const { out, srcs, lfo } = rainNodes;
+    rainNodes = null;
+    glide(out.gain, 0, 0.25);
+    for (const s of [...srcs, lfo]) s.stop(ctx.currentTime + 1.2);
+    srcs[0].onended = () => out.disconnect();
+    return;
+  }
+  if (rainNodes || !ac() || ctx.state !== 'running') return;
+  const out = ctx.createGain(), t = ctx.currentTime;
+  out.gain.value = 0;
+  out.gain.setTargetAtTime(1, t, 0.9);
+  out.connect(sfxBus);
+  // a low patter and a high hiss, at speeds that never line up, so the short noise is not heard repeating
+  const srcs = [[0.83, 'lowpass', 900, 0.05], [1.07, 'bandpass', 3400, 0.022]].map(([rate, type, freq, vol]) => {
+    const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    s.buffer = noiseBuffer(ctx); s.loop = true; s.playbackRate.value = rate;
+    f.type = type; f.frequency.value = freq; f.Q.value = 0.4;
+    g.gain.value = vol;
+    s.connect(f).connect(g).connect(out);
+    s.start(t);
+    return Object.assign(s, { vol: g.gain });
+  });
+  // it comes and goes a little
+  const lfo = ctx.createOscillator(), depth = ctx.createGain();
+  lfo.frequency.value = 0.13; depth.gain.value = 0.008;
+  lfo.connect(depth).connect(srcs[1].vol);
+  lfo.start(t);
+  rainNodes = { out, srcs, lfo };
+}
+
 const SFX = {
   click: () => tone(880, 0.06, { type: 'triangle', vol: 0.15 }),
   place: () => { tone(220, 0.12, { type: 'triangle', vol: 0.3, slide: -80 }); noise(0.08, { vol: 0.2, freq: 2500 }); tone(660, 0.1, { type: 'sine', vol: 0.12, at: 0.05 }); },

@@ -40,7 +40,8 @@ test('boards, ghosts and trains give their graphics memory back', { timeout: 150
         b.dispose();
         return now();
       };
-      const first = [10, 104, 66].map(play), then = [10, 104, 66, 10, 104, 66].map(play);
+      // (20 is a rainy night)
+      const first = [20, 104, 66].map(play), then = [20, 104, 66, 20, 104, 66].map(play);
       // the Garage makes a new train for every paint you try on
       const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(40, 1, 0.1, 50);
       cam.position.set(4, 4, 4); cam.lookAt(0, 0, 0);

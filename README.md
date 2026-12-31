@@ -107,7 +107,7 @@ Per Adventure level (more stars, then the fastest time), for each ranked mini-ga
 | Undo | ↓, S or Backspace | S | ↓ | K | D-pad down / B |
 | Go! | Enter or Space | Space | Enter | O | A / Start |
 
-Extra keys: `H` hint (solo), `C` clear, `M` microphone, `Esc` pause.
+Extra keys: `H` hint (solo), `C` clear, `M` microphone, `P` photo (single player), `Esc` pause.
 
 **Menus** work without a mouse too: arrow keys or Tab move between buttons, Enter presses, Esc goes back. On a gamepad: D-pad, A, B for back, and Select pauses a game. In local races the first connected gamepad is P1, the next P2. A single-player game pauses by itself when you switch to another tab or app.
 
@@ -143,6 +143,14 @@ The game is laid out for phones held either way: in portrait the board sits abov
 **Graphics** (Settings): *Auto* picks High, Medium or Low for the device and steps down by itself if the game runs slowly. Medium and Low use a lower resolution, smaller shadows and fewer clouds; on Low there are no cartoon outlines and no animated water. Each world has a little life in it, one draw call per kind: butterflies over Green Valley, Blossom Garden and Candy Land (tap one and it flies off), ducks paddling on the ponds (tap one: quack!), penguins waddling and belly-sliding round Snowy Peaks (they turn back before any track; tap one and it hops), hot-air balloons drifting in the far sky, wind-up biplanes circling over Toy Town (tap one: loop the loop!), a helicopter hovering over Junction City (tap it and it spins round), a flying saucer with a little green pilot over Star Station (tap it: tractor beam, then it zips off and back), a gingerbread man running round the edge of Candy Land, always facing you (tap him and he jumps), a sea turtle swimming slow loops beyond Coral Reef (tap it: a somersault), a mountain goat bounding round the edge of Misty Mountains and stopping to look about (tap it and it leaps), mist drifting low over Misty Mountains, a smoking volcano on its own floating island beyond Lava Ridge (tap it and it erupts; it glows at night too), a little dump truck working round the edge of Stone Quarry (it backs up, beacon flashing, before any track or scenery; tap it and it tips its rocks), birds circling beyond the board, a sleepy moon in the night sky (placed in whatever sky is free for the screen; tap it and it wakes up and sends shooting stars across the sky; hidden when there is no free sky), tumbleweeds rolling round Sunny Canyon (tap one for a big bounce), red lanterns in Blossom Garden that send up a glowing paper sky lantern when tapped (by day and at night), sand blowing over it and sprinkles falling on Candy Land (birds, sand and sprinkles not on Low; no animals at night). On Medium and Low, still scenery (and trees, kelp and aliens, which then stand still) is merged into a few meshes so phones have far fewer things to draw. On every setting the trains and the passengers are merged too: each car's still parts become a few meshes with their colours baked in (wheels, coupling rods, blinking eyes and waving arms still move), which took a train from ~140 draw calls to ~60 including outlines.
 
 **At night** the Dino Valley dinosaur and the Misty Mountains goat lie asleep near the front of the island with "Z"s floating up (tap one: a sleepy yawn), the engine shines a soft beam of light ahead of it onto the track (on every graphics setting), houses and station lamps glow and fireflies drift about.
+
+**Weather:** about one level in five has rain (with a soft patter), heavier snow or light fog. It follows from the level's seed, so everyone sees the same; the puzzle never changes. The first four levels of the first two worlds stay clear, and there is none under the sea, in space, in Toy Town, Candy Land, the desert, at the volcano or in Spooky Hollow, in mini-games and on home-made tracks. One draw call, fewer drops on Low, and none with *Less motion*.
+
+**Soft glow:** at night on High, lamps, windows and the headlight shine (`post.js`: one board on the whole screen only). If the game runs slowly this goes first, before anything else is lowered.
+
+**📸 Photo** (or <kbd>P</kbd>) in a single-player level keeps a picture of your board without the control panel: shared on a phone, saved as a PNG elsewhere. Not while Super mode hides the track.
+
+**Lost graphics:** when the browser takes the graphics away for a moment (a phone short of memory), a card says so, the game pauses, and everything is drawn again when they come back; after 5 seconds without them a button starts the page again.
 
 **Buzz:** on a phone, placing a piece gives a tiny buzz, a crash a bump and a win a happy pattern. Turn it off in Settings (the switch only shows on devices that can vibrate).
 
@@ -199,6 +207,9 @@ public/js/audio.js   synthesised sound effects (no audio files), the mixer and t
 public/js/music.js   background music made up note by note: a mood per world and time of day
 public/js/scenery3.js  Harbour City and Spooky Hollow: scenery and everything that moves
 public/js/ground.js  the painted island: grass, sand, snow, water's edge
+public/js/weather.js rain, snow and fog; which level has which
+public/js/post.js    the soft glow at night on High
+public/js/photo.js   the photo button's picture
 public/js/arcade.js  mini-games: the list, and the host that runs one (its first comment is the contract for a new game)
 public/js/arcade/    one file per mini-game, with its rules in a *-core.js that needs no browser
 public/js/i18n.js    translations: English text is the key; dictionaries in public/js/i18n/

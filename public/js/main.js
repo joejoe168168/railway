@@ -4,7 +4,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { generateLevel, campaignParams, randomParams, WORLDS, LEVELS_PER_WORLD, TOTAL_LEVELS, DIFFICULTY, CHOICE_ICONS, CHOICE_NAMES, opp, relTurn, turn, DX, DY } from './level.js';
 import { Board } from './world.js';
 import { quality, detectTier, fpsWatch } from './quality.js';
-import { horn, sfx, setSound, setSfxVolume, setMusicVolume, unlockAudio } from './audio.js';
+import { horn, sfx, setSound, setSfxVolume, setMusicVolume, unlockAudio, rainSound } from './audio.js';
+import { photoCrop, snapshot, deliver } from './photo.js';
 import { music } from './music.js';
 import { Voice, VOICE_LANGS } from './voice.js';
 import { OfflineVoice, prepareOfflineModel, preloadOfflineModel, connectionIsCheap, onModelProgress, getModelProgress, modelSaved } from './voice-offline.js';
@@ -123,6 +124,7 @@ quality.listeners.add((t) => { dprCap = Math.min(dprCap, t.dpr); applyDpr(); lay
 const watchFps = fpsWatch({
   active: () => !!game || !!arcade,
   onSlow: () => {
+    if (post && !askedPost) { dropPost(); postOff = true; return; } // the soft glow goes first, whatever tier was chosen
     if (save.settings.gfx !== 'auto') return;
     if (dprCap > 1) { dprCap = Math.max(1, dprCap - 0.5); applyDpr(); layout(); }
     else quality.lower();
@@ -137,6 +139,42 @@ renderer.toneMapping = THREE.NeutralToneMapping; // keeps paint colours rich (AC
 renderer.toneMappingExposure = 1.05;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.autoClear = false;
+
+// The soft glow (post.js) of the high tier, for one full-screen board at night. Loaded on demand (phones never fetch
+// it) and made only while such a board is up; where it cannot run, or is too slow (watchFps), the picture is drawn plainly.
+const askedPost = new URLSearchParams(location.search).has('post'); // testing aid: ?q=high&post keeps it on however slow the machine
+let post = null, postMod = null, postOff = navigator.webdriver && !askedPost;
+function dropPost() { post?.dispose(); post = null; }
+function loadPost() { if (!postMod && !postOff && quality.tier === 'high') postMod = import('./post.js').then((m) => { postMod = m; }, () => { postOff = true; }); }
+/** What draws this view with the glow, or null. */
+function glowFor(v) {
+  if (postOff || quality.tier !== 'high' || views.length > 1 || !v.player || v.board.theme.tod !== 'night') { if (post) dropPost(); return null; }
+  loadPost();
+  if (!post && postMod?.createPost) try { post = postMod.createPost(renderer); } catch { postOff = true; }
+  return post;
+}
+loadPost();
+
+// The browser can take the graphics away (a phone short of memory, a driver that restarts). three.js builds everything
+// again when they come back; until then nothing is drawn, the game is paused and a card says so.
+let contextLost = false, lostTimer = null;
+canvas.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault(); // without this they are never given back
+  contextLost = true;
+  if ((game && game.mode !== 'online' && !game.paused || arcade?.started) && !modalOpen()) pauseMenu();
+  $('#gfx-lost').hidden = false;
+  $('#gfx-reload').hidden = true;
+  clearTimeout(lostTimer);
+  lostTimer = setTimeout(() => { $('#gfx-reload').hidden = false; $('#gfx-reload').focus(); }, 5000); // it may never happen
+});
+canvas.addEventListener('webglcontextrestored', () => {
+  contextLost = false;
+  clearTimeout(lostTimer);
+  $('#gfx-lost').hidden = true;
+  dropPost();
+  layout();
+});
+$('#gfx-reload').addEventListener('click', () => { persist(); location.reload(); });
 
 const PLAYER_COLORS = ['#e8453c', '#2f7fe0', '#2fb36b', '#f2a516'];
 const KEYSETS = {
@@ -686,6 +724,7 @@ function beginMatch({ mode, level, players, title, roundLabel, campaign = null, 
     views.push(view);
   }
   $('#topbar').hidden = false;
+  $('#btn-photo').hidden = mode !== 'single';
   // "Level 3 · Green Valley 3": the part after the dot hides on narrow screens
   const [head, ...rest] = String(title).split(' · ');
   $('#tb-level').innerHTML = `<b>${esc(head)}</b>${rest.length ? `<span class="tb-sub"> · ${esc(rest.join(' · '))}</span>` : ''}`;
@@ -1977,6 +2016,27 @@ $('#set-reset').addEventListener('click', () => {
 function syncSoundBtn() { const b = $('#btn-sound'); b.textContent = save.settings.sound ? '🔊' : '🔇'; b.setAttribute('aria-pressed', String(save.settings.sound)); }
 $('#btn-sound').addEventListener('click', () => { save.settings.sound = !save.settings.sound; setSound(save.settings.sound); persist(); syncSoundBtn(); });
 $('#btn-menu').addEventListener('click', () => pauseMenu());
+// Photo (📸 or P) of a single-player board: taken by frame() right after drawing, while the canvas still holds the picture.
+let photoWanted = false, photoBusy = false;
+function askPhoto() {
+  if (game?.mode !== 'single' || photoBusy || modalOpen()) return;
+  if (game.players[0].dimEl?.classList.contains('on')) { toast('📸 Not now!', 'The track is hidden: remember it!', '', { life: 1.8 }); return; } // Super mode: no peeking
+  photoWanted = true;
+}
+async function takePhoto() {
+  photoWanted = false;
+  if (game?.mode !== 'single') return;
+  const panel = game.players[0].panel, side = !!panel?.classList.contains('side');
+  photoBusy = true;
+  try {
+    const c = snapshot(canvas, { cssWidth: window.innerWidth, crop: photoCrop(window.innerWidth, window.innerHeight, panel?.getBoundingClientRect(), side), title: '🚂 Rail Quest', sub: $('#tb-level').textContent });
+    sfx.ding();
+    const how = await deliver(c, `rail-quest-${today()}.png`, { share: touchPhone });
+    if (how) toast(how === 'saved' ? '📸 Photo saved' : '📸 Photo shared', '', 'good', { life: 1.8 });
+  } catch (err) { console.warn('photo', err); toast('The photo did not work', 'Try again', 'bad'); }
+  photoBusy = false;
+}
+$('#btn-photo').addEventListener('click', () => { $('#btn-photo').blur(); askPhoto(); });
 bindMicButton($('#btn-mic'));
 
 function pauseMenu() {
@@ -2237,6 +2297,7 @@ function goBack() {
 }
 window.addEventListener('keydown', (e) => {
   const at = document.activeElement, tag = at?.tagName;
+  if (contextLost) { if (PRESS.includes(e.code) && at?.id !== 'gfx-reload') e.preventDefault(); return; } // nothing behind the "One moment…" card is pressed
   if (e.code === 'Tab') { tabbed = true; document.body.classList.add('nav-keys'); if (modalOpen()) trapTab(e, $('#modal')); return; }
   if ((tag === 'INPUT' && at.type !== 'checkbox') || tag === 'SELECT' || tag === 'TEXTAREA') return;
   unlockAudio();
@@ -2272,6 +2333,7 @@ window.addEventListener('keydown', (e) => {
   if (!game) return;
   if (e.code === 'Escape') { pauseMenu(); return; }
   if (e.code === 'KeyM') { toggleMic(); return; }
+  if (e.code === 'KeyP' && game.mode === 'single') { if (!e.repeat) askPhoto(); return; }
   const slot = /^Digit([1-4])$/.exec(e.code);
   if (slot && game.mode === 'single') { const g = beltGadgets()[slot[1] - 1]; if (g) useGadget(game.players[0], g.id); return; }
   for (const p of game.players) {
@@ -2505,6 +2567,7 @@ function syncMusic(now, paused) {
   const level = game?.level || arcade?.view.board?.level;
   music.play(game?.rush ? 'rush' : level ? { theme: level.theme, tod: level.params?.tod } : 'title');
   music.pause(paused);
+  rainSound(!!level && !paused && !voice.active && views[0]?.board?.weatherMesh?.visible && views[0].board.weather === 'rain'); // (the microphone should not hear it either)
   music.hush(voice.active); // the microphone should hear the player, not the band
   music.lift(game?.rush && !game.locked && game.rush.left <= 10 ? 2 : game?.players.some((p) => p.state === 'running') ? 1 : 0);
 }
@@ -2520,7 +2583,7 @@ function frame(now) {
   frameNo++;
   // Behind the menus the background diorama runs at 30 fps: it is mostly covered, and phones
   // stay cooler. Skipping every GL call keeps the last picture on the canvas.
-  const menuSkip = !game && !arcade && frameNo % 2 === 1 && quality.tier !== 'high';
+  const menuSkip = contextLost || !game && !arcade && frameNo % 2 === 1 && quality.tier !== 'high';
   const shadowNow = quality.tier === 'high' || frameNo % 2 === 0;
   // Paused (pauseGame): the boards do not step and the clock reads the moment of the pause. A pause lasts
   // only while its window is open: closed any other way, the game carries on.
@@ -2537,7 +2600,7 @@ function frame(now) {
   }
   if (frozen !== prevFrozen) { prevFrozen = frozen; $('#tb-timer').classList.toggle('frozen', !!frozen); }
   syncMusic(now, paused);
-  pollGamepads();
+  if (!contextLost) pollGamepads();
   coachTick(now);
   const H = window.innerHeight;
   if (!menuSkip) {
@@ -2574,9 +2637,12 @@ function frame(now) {
     }
     if (sh > 0) cam.position.add(tmpCam.set((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh, 0));
     renderer.shadowMap.needsUpdate = shadowNow || v.board.time < 0.1; // each board has its own sun
-    renderer.render(v.board.scene, cam);
+    const glow = glowFor(v);
+    if (glow) glow.render(v.board.scene, cam, w, h);
+    else renderer.render(v.board.scene, cam);
     if (moved) { cam.position.copy(camSaved.p); cam.quaternion.copy(camSaved.q); }
   }
+  if (photoWanted && !contextLost) takePhoto();
   if (game?.rush && !game.locked) rushTick(game, game.players[0], frozen || paused ? 0 : Math.min(raw, 250) / 1000);
   else if (game && !game.locked && !game.roundOver && game.mode !== 'menu') {
     const p = game.players[0];
@@ -3071,6 +3137,7 @@ async function startArcade(id, opts = {}) {
   document.body.classList.add('arcade', 'solo');
   $('#topbar').hidden = false;
   $('#btn-mic').hidden = !mod.voice;
+  $('#btn-photo').hidden = true;
   try { arcade = new ArcadeRun(arcadeEnv(), info, mod, opts); } catch (err) {
     // a broken game (or a broken shared track) must not leave an empty page with no way out
     console.warn('mini-game', id, err);
@@ -3187,7 +3254,7 @@ $('#btn-install').addEventListener('click', async () => {
 window.addEventListener('appinstalled', () => { $('#btn-install').hidden = true; });
 
 window.__rq = {
-  startArcade, get arcade() { return arcade; }, music, goMenu, toast, showModal, hideModal, adoptSave, pollGamepads,
+  startArcade, get arcade() { return arcade; }, music, get post() { return post; }, get contextLost() { return contextLost; }, goMenu, toast, showModal, hideModal, adoptSave, pollGamepads,
   // test helper: screen position (CSS px) of the centre of grid cell x, y on player i's board
   cellScreen(x, y, i = 0) {
     const v = views.filter((w) => w.player)[i];

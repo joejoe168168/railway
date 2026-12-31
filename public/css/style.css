@@ -876,3 +876,12 @@ body.arcade #tb-timer, body.arcade #tb-diff, body.arcade #tb-round { display: no
 .how-list { text-align: left; padding-left: 22px; margin: 10px 0; font-size: 18px; line-height: 1.4; }
 .how-list li { margin: 6px 0; }
 .arcade-panel .btns { flex-wrap: wrap; }
+
+/* the graphics went away for a moment (main.js webglcontextlost): over everything, windows too */
+#gfx-lost { position: fixed; inset: 0; z-index: 95; display: grid; place-items: center; padding: 20px; background: linear-gradient(#a9dcff, #e6f6ff); }
+#gfx-lost .card { text-align: center; max-width: 420px; }
+#gfx-lost .big-btn { margin: 14px auto 0; min-height: 56px; padding: 10px 26px; }
+/* the photo button: a second row under the sound button on a narrow phone, where the title needs the room; on a
+   landscape phone it takes the place of the mic (the panel there has its own Talk button) */
+@media (max-width: 560px) { #btn-photo { position: absolute; top: 58px; right: 0; } }
+body.land-short.solo:not(.arcade) #btn-mic { display: none; }
