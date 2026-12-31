@@ -77,7 +77,7 @@ Gadgets never cost a star, and they don't work in races.
 
 ### 🎯 Daily missions
 
-Three small goals every day on the title screen, the same for everyone, picked from 31 (e.g. *Finish 3 levels without crashing*, *Finish 2 levels with tunnels*, *Place 10 pieces by voice*, *Toot your train's horn 3 times*, *Finish a puzzle under the stars*, *Finish a puzzle at sunset*, *Finish 3 Quick Play puzzles*, *Tap a butterfly in Green Valley*, *Tap 3 animals*, *Play with 3 toys in Toy Town*, *Wake up the Moon on a night puzzle*, *Finish 2 levels without a hint*). Each gives 🪙 20 and a random gadget; all three give a 🪙 50 bonus. One mission a day can be swapped with ↻.
+Three small goals every day on the title screen, the same for everyone, picked from 32 (e.g. *Finish 3 levels without crashing*, *Finish 2 levels with tunnels*, *Place 10 pieces by voice*, *Toot your train's horn 3 times*, *Finish a puzzle under the stars*, *Finish a puzzle at sunset*, *Finish 3 Quick Play puzzles*, *Tap a butterfly in Green Valley*, *Tap 3 animals*, *Play with 3 toys in Toy Town*, *Wake up the Moon on a night puzzle*, *Finish 2 levels without a hint*). Each gives 🪙 20 and a random gadget; all three give a 🪙 50 bonus. One mission a day can be swapped with ↻.
 
 Rush has a mission too: *Solve 5 puzzles in one Rush*.
 
