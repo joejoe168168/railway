@@ -106,8 +106,9 @@ export const MAX_PLAYERS = 4;
 // 4: roundId + per-launch attempt ids, runAck, server-only terminal statuses, request ids on create/join.
 // 5: seats that survive a dropped connection (resume), reactions, Adventure 141-160 and two new puzzle kinds
 //    (an older page would build other puzzles, so it must reload).
-export const PROTOCOL_VERSION = 5;
-export const MIN_CLIENT_VERSION = 5;
+// 6: Adventure 161-170 and the Funfair kind, for the same reason.
+export const PROTOCOL_VERSION = 6;
+export const MIN_CLIENT_VERSION = 6;
 export const UPDATE_MSG = 'Rail Quest has been updated. Please reload the page to play online.';
 export const MAX_GEN_TRIES = 5; // random picks: seeds tried before the round is refused
 // The client counts 3-2-1-GO (net.js runCountdown: NET_STEPS × NET_STEP_MS) and unlocks on GO at `startAt`
@@ -783,7 +784,7 @@ export function createRooms(opts = {}) {
         break;
       case 'settings':
         if (!isHost || room.state === 'playing') break;
-        if (['easy', 'moderate', 'hard', 'expert', 'tricky', 'master', 'junction', 'tunnel', 'reef', 'space', 'garden', 'toy', 'dino', 'harbour', 'spooky', 'ultimate'].includes(m.difficulty)) room.difficulty = m.difficulty;
+        if (['easy', 'moderate', 'hard', 'expert', 'tricky', 'master', 'junction', 'tunnel', 'reef', 'space', 'garden', 'toy', 'dino', 'harbour', 'spooky', 'fair', 'ultimate'].includes(m.difficulty)) room.difficulty = m.difficulty;
         if ([0, 3, 5].includes(m.superSec)) room.superSec = m.superSec;
         if ([3, 5, 7, 10].includes(m.rounds)) room.rounds = m.rounds;
         if (m.pick !== undefined) { const pick = cleanPick(m.pick); if (pick) room.pick = pick; }

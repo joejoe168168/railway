@@ -50,6 +50,7 @@ export const DIFFICULTY = {
   dino:     { label: 'Dino Valley', w: 9, h: 9, gaps: [5, 6], minLen: 20, maxLen: 46, decoy: 1.0,  consec: 0.6, rocks: 0.75, lure: 5, cross: 1, tunnels: 1, theme: 'dino' },
   harbour:  { label: 'Harbour City', w: 9, h: 9, gaps: [5, 6], minLen: 22, maxLen: 48, decoy: 1.0, consec: 0.6, rocks: 0.75, lure: 5, cross: 2, minCross: 2, tunnels: 1, theme: 'harbour' },
   spooky:   { label: 'Spooky Hollow', w: 9, h: 9, gaps: [6, 6], minLen: 22, maxLen: 48, decoy: 1.0, consec: 0.6, rocks: 0.8, lure: 5, cross: 1, tunnels: 2, minTunnels: 2, theme: 'spooky' },
+  fair:     { label: 'Funfair',  w: 9, h: 9, gaps: [5, 6], minLen: 22, maxLen: 48, decoy: 1.0,  consec: 0.7, rocks: 0.75, lure: 5, cross: 2, tunnels: 1, theme: 'fair' },
   ultimate: { label: 'Ultimate', w: 9, h: 9, gaps: [5, 6], minLen: 20, maxLen: 46, decoy: 1.0,  consec: 0.6, rocks: 0.7,  lure: 5, cross: 2, tunnels: 2, theme: 'candy' },
 };
 
@@ -76,11 +77,13 @@ export const WORLDS = [
     intro: ['🧸 Toy Town', 'A train set in the playroom! Teddies, building blocks and balloons. Up to six pieces to find!'] },
   { theme: 'dino', name: 'Dino Valley', difficulty: 'dino', icon: '🦕', blurb: '5–6 pieces · crossings · jungle hills',
     intro: ['🦕 Dino Valley', 'Long, long ago! Ferns, giant eggs and a friendly long-neck dinosaur. Watch out for boulders on the rails.'] },
-  // tods: the time of day of each level (d day, s sunset, n night); these two are at their best in the evening
+  // tods: the time of day of each level (d day, s sunset, n night); these are at their best in the evening
   { theme: 'harbour', name: 'Harbour City', difficulty: 'harbour', icon: '🌉', blurb: '5–6 pieces · busy crossings', tods: 'ddsdsnsdsn',
     intro: ['🌉 Harbour City', 'Ding ding! Trams, neon lights and boats with red sails. Watch the crossings, and tap the ferry to hear it toot!'] },
   { theme: 'spooky', name: 'Spooky Hollow', difficulty: 'spooky', icon: '👻', blurb: '6 pieces · two tunnels', tods: 'dsdnsdsnsn',
     intro: ['👻 Spooky Hollow', 'Grinning pumpkins, a wobbly old house and very friendly ghosts. Tap a ghost to hear it say boo!'] },
+  { theme: 'fair', name: 'Funfair', difficulty: 'fair', icon: '🎡', blurb: '5–6 pieces · crossings · big-top tents', tods: 'dsddsnsdsn',
+    intro: ['🎡 Funfair', 'Roll up, roll up! A big wheel, a merry-go-round and popcorn. The line goes through the striped circus tents!'] },
 ];
 export const LEVELS_PER_WORLD = 10;
 export const TOTAL_LEVELS = WORLDS.length * LEVELS_PER_WORLD;
@@ -169,6 +172,7 @@ const SCENERY = {
   dino:   [['fern', 26], ['cycad', 16], ['palm', 10], ['dinoEgg', 8], ['rock', 14], ['pond', 5], ['bush', 8]],
   harbour: [['hkTower', 24], ['hkFlats', 16], ['neonSign', 13], ['market', 13], ['containers', 9], ['crane', 7], ['banyan', 14], ['crates', 9]],
   spooky: [['crookedTree', 28], ['jackLantern', 20], ['mushrooms', 13], ['cauldron', 6], ['candles', 9], ['spookLamp', 9], ['webFence', 8], ['candyCorn', 7]],
+  fair:   [['tree', 18], ['bigTop', 12], ['popcorn', 8], ['floss', 8], ['balloon', 12], ['flowers', 14], ['lamp', 12], ['drum', 9], ['bush', 9]],
   candy:  [['lollipop', 22], ['candyCane', 16], ['cupcake', 12], ['gumdrop', 22], ['pond', 5], ['house', 6]],
 };
 
@@ -211,13 +215,29 @@ export function scatterScenery({ rng, w, h, theme, tiles, reserved = new Set(), 
       if (!inside && (kind === 'pond' || kind === 'house') && rng() < 0.5) kind = kinds[0][0];
       if (inside && (kind === 'tower' || kind === 'peak')) kind = kind === 'tower' ? 'house' : 'rock'; // tall things would hide the track
       if (inside && kind === 'balloon') kind = 'toyBlocks'; // a balloon on its string would hang over the rails
+      if (inside && theme === 'fair' && kind === 'toyBlocks') kind = 'drum';
       if (inside && LOW_INSTEAD[kind]) kind = LOW_INSTEAD[kind];
       const rot = rng() * (FACING.has(kind) ? 1 : Math.PI * 2);
       scenery.push({ x, y, kind, rot: FACING.has(kind) ? rot - 0.5 : rot, scale: 0.8 + rng() * 0.4, ox: (rng() - 0.5) * 0.5, oz: (rng() - 0.5) * 0.5, r: rng() });
     }
   }
   if (landmark) scenery.push({ x: corner + 0.5, y: -1.5, kind: landmark, rot: corner < 0 ? 0.3 : -0.3, scale: 1.6, ox: 0, oz: 0, r: rng() });
-  return scenery;
+  return theme === 'fair' ? fairRides(scenery, w, h, reserved) : scenery;
+}
+
+/** The Funfair's rides: the big wheel and the merry-go-round in the back corners, a cart on each front corner. */
+function fairRides(scenery, w, h, reserved) {
+  // the wheel wants the back corner that is further from a station
+  const room = (x) => Math.min(99, ...[...reserved].map((k) => { const [a, b] = k.split(',').map(Number); return Math.hypot(a - x, b + 1.5); }));
+  const left = room(-1.5) >= room(w + 0.5);
+  const FULL = 1 / 1.15; // the board draws scenery at 1.15 times its scale; the rides are modelled at full size
+  const ride = (kind, x, y, scale) => ({ x, y, kind, rot: 0, scale, ox: 0, oz: 0, r: 0.5 });
+  const corner = (s) => (s.x < 0 || s.x >= w) && (s.y < 0 || s.y >= h);
+  return [
+    ...scenery.filter((s) => !corner(s)),
+    ride('bigWheel', left ? -1.5 : w + 0.5, -1.5, FULL), ride('carousel', left ? w + 0.5 : -1.5, -1.5, FULL),
+    ride('popcorn', left ? -1.2 : w + 0.2, h + 0.1, 1.35), ride('floss', left ? w + 0.2 : -1.2, h + 0.1, 1.25),
+  ];
 }
 
 /** Build a level from parameters. Deterministic for a given seed. */

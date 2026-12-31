@@ -60,5 +60,5 @@ export default {
   // worlds
   'Green Valley': '青青山谷', 'Maple Hills': '楓葉山丘', 'Snowy Peaks': '白雪山峰', 'Sunny Canyon': '陽光峽谷', 'Stone Quarry': '石礦場', 'Lava Ridge': '熔岩山脊',
   'Junction City': '交匯城市', 'Misty Mountains': '迷霧群山', 'Candy Land': '糖果樂園', 'Coral Reef': '珊瑚礁', 'Star Station': '星際車站', 'Blossom Garden': '百花園',
-  'Toy Town': '玩具鎮', 'Dino Valley': '恐龍谷', 'Harbour City': '海港城市', 'Spooky Hollow': '鬼馬幽谷',
+  'Toy Town': '玩具鎮', 'Dino Valley': '恐龍谷', 'Harbour City': '海港城市', 'Spooky Hollow': '鬼馬幽谷', Funfair: '遊樂場',
 };

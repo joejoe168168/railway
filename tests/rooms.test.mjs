@@ -48,14 +48,14 @@ test('rounds carry a server startAt; wins need a real run, server time and the r
   b.say({ t: 'join', v: V, code, name: 'Bob', avatar: '🦊' });
   assert.deepEqual(a.last('room').players.map((p) => p.avatar), ['fox', '🦊']);
 
-  a.say({ t: 'settings', pick: { type: 'level', level: 160 } });
-  assert.deepEqual(a.last('room').pick, { type: 'level', level: 160 });
+  a.say({ t: 'settings', pick: { type: 'level', level: 170 } });
+  assert.deepEqual(a.last('room').pick, { type: 'level', level: 170 });
   a.say({ t: 'start' });
   const round = b.last('round');
-  assert.equal(round.level, 160);
+  assert.equal(round.level, 170);
   assert.equal(round.startAt, now() + COUNTDOWN_MS);
   assert.ok(Array.isArray(round.standings));
-  const level = generateLevel(campaignParams(160));
+  const level = generateLevel(campaignParams(170));
 
   // too early (with the server's eligible launch time), no run, wrong round, run that crashes
   const id = round.roundId;
@@ -100,7 +100,7 @@ test('rounds carry a server startAt; wins need a real run, server time and the r
   a.say({ t: 'run', roundId: id, attempt: 1, choices: ['S'] });
   assert.equal(a.last('rejected').reason, 'not-playing');
 
-  // next round plays level 1 (wraps after 160)
+  // next round plays level 1 (wraps after 170)
   a.say({ t: 'next' });
   assert.equal(b.last('round').level, 1);
 });
@@ -182,8 +182,8 @@ test('Node server: junk, binary and oversized frames do not crash it; score API 
     const room = a.inbox.find((m) => m.t === 'room');
     assert.equal(room.players[0].avatar, 'owl');
     const status = async (q) => (await fetch(`http://localhost:${PORT}/api/top?${q}`)).status;
-    assert.equal(await status('board=L160'), 200);
-    assert.equal(await status('board=L161'), 400);
+    assert.equal(await status('board=L170'), 200);
+    assert.equal(await status('board=L171'), 400);
     assert.equal(await status('board=game&player=x'), 400);
     // absent board → the whole-game board; an explicit empty board → 400 (it used to fall back to the default)
     assert.equal(await status(''), 200);
@@ -305,20 +305,20 @@ test('Worker adapter: binary, oversized and junk frames go through the same budg
   }
 });
 
-test('score API: Adventure levels up to 160, 4xx for bad boards and player ids', async () => {
+test('score API: Adventure levels up to 170, 4xx for bad boards and player ids', async () => {
   const data = {};
   const s = createScores({ get: async (k) => data[k], put: async (k, v) => { data[k] = v; } });
   const q = (o) => new URLSearchParams(o);
-  for (const board of ['L100', 'L131', 'L160']) {
+  for (const board of ['L100', 'L131', 'L170']) {
     const [st] = await s.handle('POST', '/api/score', null, { board, player: 'abcdefgh12', name: 'Jo', time: 12.3, stars: 3 });
     assert.equal(st, 200, board);
   }
-  for (const board of ['L0', 'L161', 'L999', 'Lx', 'D2026-02-30', 'nope']) {
+  for (const board of ['L0', 'L171', 'L999', 'Lx', 'D2026-02-30', 'nope']) {
     const [st, body] = await s.handle('GET', '/api/top', q({ board }), null);
     assert.equal(st, 400, board);
     assert.ok(body.error);
   }
-  assert.equal((await s.handle('GET', '/api/top', q({ board: 'L160', player: 'abcdefgh12' }), null))[1].me.rank, 1);
+  assert.equal((await s.handle('GET', '/api/top', q({ board: 'L170', player: 'abcdefgh12' }), null))[1].me.rank, 1);
   assert.equal((await s.handle('GET', '/api/top', q({ board: 'game', player: 'BAD!' }), null))[0], 400);
   assert.equal((await s.handle('POST', '/api/score', null, { board: 'L5', player: 'short', time: 5, stars: 1 }))[0], 400);
   assert.equal((await s.handle('POST', '/api/top', null, {}))[0], 405);

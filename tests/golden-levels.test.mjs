@@ -19,3 +19,7 @@ test('Harbour City and Spooky Hollow (levels 141-160 and their random puzzles) a
   assert.equal(hash(Array.from({ length: 20 }, (_, i) => campaignParams(i + 141))), '19198604495a42e2');
   assert.equal(hash(['harbour', 'spooky'].flatMap((d) => Array.from({ length: 20 }, (_, i) => randomParams(d, (i + 1) * 7919)))), 'e3be284635d9bec4');
 });
+test('the Funfair (levels 161-170 and its random puzzles) is fixed too', () => {
+  assert.equal(hash(Array.from({ length: 10 }, (_, i) => campaignParams(i + 161))), 'cc3d0f62c29206a5');
+  assert.equal(hash(Array.from({ length: 20 }, (_, i) => randomParams('fair', (i + 1) * 7919))), 'b34b35bd45002f1e');
+});

@@ -187,6 +187,16 @@ const SFX = {
   foghorn: () => { for (const [at, d] of [[0, 0.35], [0.5, 0.9]]) { tone(147, d, { type: 'sawtooth', vol: 0.1, at, attack: 0.06 }); tone(196, d, { type: 'triangle', vol: 0.16, at, attack: 0.06 }); tone(98, d, { type: 'sine', vol: 0.18, at, attack: 0.06 }); } },
   // a little ghost: "boo-OO-oo!", more giggle than fright
   boo: () => { tone(392, 0.28, { type: 'sine', vol: 0.16, slide: 260, attack: 0.03 }); tone(650, 0.6, { type: 'sine', vol: 0.18, slide: -330, at: 0.24, attack: 0.04 }); tone(655, 0.6, { type: 'triangle', vol: 0.05, slide: -320, at: 0.24, attack: 0.04 }); [988, 1175, 1319].forEach((f, i) => tone(f, 0.07, { type: 'sine', vol: 0.06, at: 0.85 + i * 0.07, slide: 80 })); },
+  // the Rocket's horn: a rising roar of the engines
+  launchRocket: () => { noise(1.1, { vol: 0.3, freq: 500, q: 0.5, type: 'lowpass' }); tone(110, 1.0, { type: 'sawtooth', vol: 0.08, slide: 420, attack: 0.1 }); tone(660, 0.5, { type: 'sine', vol: 0.06, slide: 900, at: 0.45, attack: 0.05 }); },
+  // the Dragon's horn: a friendly growl and a puff of flame
+  dragonRoar: () => { tone(150, 0.7, { type: 'sawtooth', vol: 0.12, slide: -60, attack: 0.06 }); tone(226, 0.65, { type: 'sawtooth', vol: 0.06, slide: -90, attack: 0.06 }); noise(0.5, { vol: 0.2, freq: 900, q: 0.5, at: 0.5 }); },
+  // the Funfair: a box of popcorn popping over
+  popcorn: () => { for (let i = 0; i < 9; i++) { const at = i * 0.06 + Math.random() * 0.05; tone(500 + Math.random() * 700, 0.04, { type: 'triangle', vol: 0.14, slide: 300, at }); noise(0.03, { vol: 0.1, freq: 2600, at }); } },
+  // a turn on the merry-go-round organ
+  fairground: () => [523, 659, 784, 659, 1047, 784, 988, 1047].forEach((f, i) => { tone(f, 0.17, { type: 'square', vol: 0.045, at: i * 0.13 }); if (i % 3 === 0) tone(f / 2, 0.2, { type: 'triangle', vol: 0.1, at: i * 0.13 }); }),
+  // the big wheel off for a whirl: a rising whoosh and a run of bells
+  bigWheel: () => { noise(1.2, { vol: 0.12, freq: 700, q: 0.7 }); [392, 494, 587, 784, 988, 1175].forEach((f, i) => tone(f, 0.24, { type: 'triangle', vol: 0.11, at: i * 0.11, slide: 40 })); },
   error: () => { tone(180, 0.2, { type: 'square', vol: 0.12 }); tone(140, 0.25, { type: 'square', vol: 0.1, at: 0.12 }); },
   chuff: () => noise(0.12, { vol: 0.14, freq: 700, q: 0.6 }),
   whistle: () => {
@@ -233,4 +243,4 @@ export const sfx = Object.fromEntries(Object.entries(SFX).map(([name, play]) => 
 }]));
 
 /** Toot the horn of an engine shape (steam whistle, tram bell, bullet-train chime, toy squeeze horn). */
-export const horn = (engine) => (engine === 'tram' ? sfx.bell() : engine === 'bullet' ? sfx.chime() : engine === 'toy' ? sfx.squeak() : engine === 'dino' ? sfx.roar() : sfx.whistle());
+export const horn = (engine) => (engine === 'tram' ? sfx.bell() : engine === 'bullet' ? sfx.chime() : engine === 'toy' ? sfx.squeak() : engine === 'dino' ? sfx.roar() : engine === 'rocket' ? sfx.launchRocket() : engine === 'dragon' ? sfx.dragonRoar() : sfx.whistle());

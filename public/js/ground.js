@@ -23,6 +23,7 @@ const LOOKS = {
   toy: { kind: 'felt', bits: ['#ff8fab', '#ffd166', '#7cc6ff', '#b99bff'], bed: '#e0b98a' },
   dino: { kind: 'grass', blade: ['#3f8a30', '#9ad45c'], pebble: ['#8d8064', '#b5a783'], bed: '#ad8a58' },
   harbour: { kind: 'grass', paved: true, blade: ['#5fa878', '#b4e0a8'], pebble: ['#cdb8a4', '#eadccb'], bed: '#c9ac90' },
+  fair: { kind: 'grass', blade: ['#3f9d58', '#b8f0a0'], pebble: ['#d9a860', '#fff0c8'], bits: ['#ff7ac2', '#ffd23f'], bed: '#d9b27a' },
   spooky: { kind: 'grass', blade: ['#6a55a0', '#c9b4ec'], pebble: ['#7a6a98', '#a99ac6'], bits: ['#ff9f4a', '#8ff0d0'], bed: '#8d7396' },
   candy: { kind: 'icing', bits: ['#ff5a8a', '#ffd23f', '#5ec8f2', '#7ee081', '#b388ff'], bed: '#e9b98f' },
 };

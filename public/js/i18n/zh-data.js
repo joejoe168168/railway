@@ -5,7 +5,7 @@ export default {
   'Green Valley': '青青山谷', 'Maple Hills': '楓葉山丘', 'Snowy Peaks': '白雪山峰', 'Sunny Canyon': '陽光峽谷',
   'Stone Quarry': '石礦場', 'Lava Ridge': '熔岩山脊', 'Junction City': '交匯城市', 'Misty Mountains': '迷霧群山',
   'Candy Land': '糖果樂園', 'Coral Reef': '珊瑚礁', 'Star Station': '星際車站', 'Blossom Garden': '百花園',
-  'Toy Town': '玩具鎮', 'Dino Valley': '恐龍谷', 'Harbour City': '海港城市', 'Spooky Hollow': '鬼馬幽谷',
+  'Toy Town': '玩具鎮', 'Dino Valley': '恐龍谷', 'Harbour City': '海港城市', 'Spooky Hollow': '鬼馬幽谷', Funfair: '遊樂場',
   '1 missing piece': '欠 1 塊路軌', '2 missing pieces': '欠 2 塊路軌', '3 missing pieces': '欠 3 塊路軌', '4–5 missing pieces': '欠 4–5 塊路軌',
   '3–4 pieces · stone traps': '欠 3–4 塊 · 石頭陷阱',
   '5–6 pieces · long lures': '欠 5–6 塊 · 長長側線',
@@ -39,6 +39,9 @@ export default {
   'Ding ding! Trams, neon lights and boats with red sails. Watch the crossings, and tap the ferry to hear it toot!': '叮叮！有電車、霓虹燈和紅帆船。小心十字路軌，再點一點渡輪，聽它響號！',
   '👻 Spooky Hollow': '👻 鬼馬幽谷',
   'Grinning pumpkins, a wobbly old house and very friendly ghosts. Tap a ghost to hear it say boo!': '有咧嘴笑的南瓜、搖搖晃晃的古屋和超友善的小鬼。點一點小鬼，聽它「嘩！」一聲！',
+  '5–6 pieces · crossings · big-top tents': '欠 5–6 塊 · 十字路軌 · 大帳篷',
+  '🎡 Funfair': '🎡 遊樂場',
+  'Roll up, roll up! A big wheel, a merry-go-round and popcorn. The line goes through the striped circus tents!': '快來快來！有摩天輪、旋轉木馬和爆谷。路軌還會穿過條紋馬戲帳篷！',
 
   // puzzle kinds
   Easy: '簡單', Moderate: '普通', Hard: '困難', Expert: '專家', Tricky: '陷阱', Master: '大師', Junction: '交匯處', Tunnels: '隧道',
@@ -48,8 +51,9 @@ export default {
   // the garage: patterns, engines, avatars
   Plain: '純色', Stripes: '條紋', Dots: '圓點', Checks: '格仔', Hearts: '紅心', Stars: '星星', Flames: '火焰', Rainbow: '彩虹', Galaxy: '銀河', Candy: '糖果', Gold: '黃金',
   '7-day check-in streak': '連續簽到 7 天', 'Collect 60 stars': '收集 60 顆星', 'Collect 150 stars': '收集 150 顆星', 'Finish 90 levels': '完成 90 關',
-  Steam: '蒸汽火車', Tram: '電車', Bullet: '子彈火車', 'Toy Train': '玩具火車', 'Dino Train': '恐龍火車',
+  Steam: '蒸汽火車', Tram: '電車', Bullet: '子彈火車', 'Toy Train': '玩具火車', 'Dino Train': '恐龍火車', Rocket: '火箭', Dragon: '神龍',
   'Collect 100 stars': '收集 100 顆星', 'Finish 5 Toy Town levels': '完成 5 關玩具鎮', 'Finish 5 Dino Valley levels': '完成 5 關恐龍谷',
+  'Finish 5 Star Station levels': '完成 5 關星際車站', 'Finish 5 Funfair levels': '完成 5 關遊樂場',
   Fox: '狐狸', Panda: '熊貓', Cat: '貓咪', Puppy: '小狗', Bunny: '小兔', Frog: '青蛙', Owl: '貓頭鷹', Penguin: '企鵝', Tiger: '老虎', Koala: '樹熊', Unicorn: '獨角獸', Octopus: '八爪魚',
   Avatar: '頭像', 'Buy it in the Garage': '可以在車房購買',
 
@@ -120,6 +124,9 @@ export default {
   'Roar!': '吼！', 'Tap the long-neck dinosaur in Dino Valley': '點一點恐龍谷的長頸恐龍',
   'All aboard!': '開車啦！', 'Tap the star ferry in Harbour City to hear it toot': '點一點海港城市的渡輪，聽它響號',
   'Boo!': '嘩！', 'Tap a friendly ghost in Spooky Hollow': '點一點鬼馬幽谷的友善小鬼',
+  'Pop pop pop!': '卜卜卜！', 'Tap a box of popcorn at the Funfair': '點一點遊樂場的爆谷盒',
+  'Round we go!': '轉呀轉！', 'Tap the big wheel at the Funfair and watch it whirl': '點一點遊樂場的摩天輪，看它飛快轉動',
+  'Giddy up!': '策馬奔騰！', 'Tap the merry-go-round at the Funfair': '點一點遊樂場的旋轉木馬',
   'Sky lantern': '天燈', 'Tap a red lantern in Blossom Garden and watch a lantern float away': '點一點百花園的紅燈籠，看天燈升空',
   'Tumble!': '滾滾滾！', 'Tap a tumbleweed in Sunny Canyon': '點一點陽光峽谷的風滾草',
   'Turtle twirl': '海龜轉圈', 'Tap the sea turtle in Coral Reef': '點一點珊瑚礁的海龜',
@@ -147,6 +154,8 @@ export default {
   'Engine shed': '火車大集合', 'Have the Steam, Tram and Bullet engines': '擁有蒸汽火車、電車和子彈火車',
   'Dino express': '恐龍特快', 'Earn the Dino Train (finish 5 Dino Valley levels)': '贏得恐龍火車（完成 5 關恐龍谷）',
   'Wind it up!': '上發條！', 'Earn the wooden Toy Train (finish 5 Toy Town levels)': '贏得木製玩具火車（完成 5 關玩具鎮）',
+  'Lift off!': '升空！', 'Earn the Rocket (finish 5 Star Station levels)': '贏得火箭（完成 5 關星際車站）',
+  'Dragon driver': '神龍車長', 'Earn the Dragon (finish 5 Funfair levels)': '贏得神龍（完成 5 關遊樂場）',
   Gadgeteer: '法寶新手', 'Use a gadget': '使用一次法寶',
   'Full toolbox': '法寶大師', 'Use every kind of gadget': '每種法寶都用過',
   'Talking train': '會聽話的火車', 'Place 50 pieces by voice': '用說話放 50 塊路軌',
