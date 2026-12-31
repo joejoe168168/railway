@@ -37,6 +37,7 @@
       <span class="tb-chip" id="tb-par" hidden title="Finish within this time for 3 stars"></span>
       <span class="tb-chip" id="tb-cond" hidden title="Train condition: each crash damages it"></span>
       <span class="tb-timer" id="tb-timer">⏱ 0.0</span>
+      <button class="icon-btn" id="btn-photo" title="Take a photo (P)" aria-label="Take a photo" hidden>📸</button>
       <button class="icon-btn mic" id="btn-mic" title="Voice control (M)" aria-label="Voice control">🎤</button>
       <button class="icon-btn" id="btn-sound" title="Sound" aria-label="Sound">🔊</button>
     </div>
@@ -50,6 +51,7 @@
   </div>
 
   <div id="toast" role="status" aria-live="polite"></div>
+  <div id="gfx-lost" role="alert" hidden><div class="card"><h2>🔧 One moment…</h2><p>The pictures are being put back on the rails.</p><button class="big-btn c-orange" id="gfx-reload" hidden>↻ Start again</button></div></div>
 
   <!-- picture-only coach for children who can't read yet: a hand that shows what to do -->
   <div id="coach" hidden aria-hidden="true">
@@ -419,6 +421,7 @@
         <div><h3>⌨️ Keys</h3><p><kbd>↑</kbd>/<kbd>W</kbd> straight · <kbd>←</kbd>/<kbd>A</kbd> left · <kbd>→</kbd>/<kbd>D</kbd> right<br><kbd>↓</kbd>/<kbd>S</kbd> undo · <kbd>Enter</kbd>/<kbd>Space</kbd> go<br><kbd>H</kbd> hint · <kbd>C</kbd> clear · <kbd>M</kbd> mic · <kbd>Esc</kbd> menu<br>In the menus: arrow keys, <kbd>Enter</kbd>, and <kbd>Esc</kbd> to go back. A gamepad works too: Ⓐ go, Ⓑ undo or back, Select for the menu.</p></div>
         <div><h3>👆 Tap or swipe</h3><p>Use the big ↰ ⬆ ↱ buttons, or tap a placed piece on the board to change it. Or <b>swipe</b>: press on the glowing gap and drag towards the tile the track should go to. Drag to look around, pinch or scroll to zoom.</p></div>
         <div><h3>📯 Toot toot!</h3><p>Tap your train to sound its horn: the steam engine whistles and puffs, the 🚋 Tram rings its bell, the 🚄 Bullet train chimes, the 🧸 Toy Train squeaks, the 🦕 Dino Train roars, the 🚀 Rocket blasts off and the 🐉 Dragon growls.</p></div>
+        <div><h3>📸 Photos</h3><p>Tap 📸 at the top (or press <kbd>P</kbd>) in a single-player level to keep a picture of your board.</p></div>
         <div><h3>👀 Tap everything!</h3><p>Lots of things on the boards do something when you tap them. 🧸 Toy Town: teddies, spinning tops and balloons hop, block towers fall over, a 🎁 jack-in-the-box pops open, ✈️ toy planes loop the loop and the 🎶 xylophone plays a tune, one note per tap. 🦋 Butterflies fly off, 🦆 ducks quack, 🐧 penguins hop. 🚁 The Junction City helicopter spins, 🛸 the Star Station flying saucer beams, 🍪 the Candy Land gingerbread man jumps, 🐢 the Coral Reef turtle somersaults, 🐐 the Misty Mountains goat leaps, 🏮 Blossom Garden's lanterns send up sky lanterns, 🦕 the Dino Valley dinosaur roars and 🐣 its eggs hatch, 🌵 tumbleweeds bounce, 🌋 the Lava Ridge volcano erupts, 🚚 the quarry truck tips its rocks, 🎡 the Funfair wheel whirls, its 🎠 merry-go-round gallops and its 🍿 popcorn pops, and at night you can wake up the 🌝 sleepy Moon, or a 😴 sleeping dinosaur or goat. Most of them have a sticker!</p></div>
         <div><h3>🧭 Today's Trip</h3><p>Three new puzzles every day, picked for how well you play, in three different worlds: by day, at sunset and at night. Finish all three for a 🪙 40 bonus.</p></div>
         <div><h3>👥 Together</h3><p><b>Same computer:</b> P1 uses <kbd>W A S D</kbd> + <kbd>Space</kbd>, P2 uses arrows + <kbd>Enter</kbd>, P3 uses <kbd>I J K L</kbd> + <kbd>O</kbd>. Gamepads work too. <b>Online:</b> create a room and share the 4‑letter code.</p></div>

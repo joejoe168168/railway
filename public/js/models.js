@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { t } from './i18n.js';
 import { bean, mergeParts, disposeTree, shared, shiny, pebbly } from './fx.js';
 import { EXTRA_SCENERY as SCENERY2 } from './scenery2.js';
 import { EXTRA_SCENERY3 } from './scenery3.js';
@@ -759,7 +760,7 @@ export function station(kind, color) {
       g.add(hand);
     }
   }
-  const sign = textSprite(kind === 'start' ? '🚉 START' : '🏁 GOAL', { bg: kind === 'start' ? '#2f9e5b' : '#d9483b', fg: '#fff', size: 1.15, keep: true });
+  const sign = textSprite(kind === 'start' ? `🚉 ${t('START')}` : `🏁 ${t('GOAL')}`, { bg: kind === 'start' ? '#2f9e5b' : '#d9483b', fg: '#fff', size: 1.15, keep: true });
   sign.position.set(bx, 2.35, 0);
   g.add(sign);
   return g;

@@ -384,7 +384,7 @@ kbd { display: inline-block; min-width: 24px; padding: 0 6px; border-radius: 6px
 #sticker-count { font-weight: 800; }
 @media (max-width: 640px) { .sticker-grid { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; } .stk { width: 48px; height: 48px; font-size: 26px; } }
 
-/* =====================================================================
+/* ==============================================================
    Mobile: safe areas, no zoom/scroll, side-docked panel in landscape
    ===================================================================== */
 html, body { overscroll-behavior: none; touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-text-size-adjust: 100%; }
@@ -912,3 +912,12 @@ body.arcade #tb-timer, body.arcade #tb-diff, body.arcade #tb-round { display: no
 .ee-floats .on { animation: ee-float 0.95s ease-out; }
 .ee-floats .coin { color: #ffd23f; } .ee-floats .good { color: #ffe27a; font-size: 26px; } .ee-floats .note { font-size: 19px; }
 @keyframes ee-float { 0% { opacity: 0; transform: translate(-50%, -30%) scale(0.5); } 18% { opacity: 1; transform: translate(-50%, -60%) scale(1.15); } 70% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -190%); } }
+
+/* the graphics went away for a moment (main.js webglcontextlost): over everything, windows too */
+#gfx-lost { position: fixed; inset: 0; z-index: 95; display: grid; place-items: center; padding: 20px; background: linear-gradient(#a9dcff, #e6f6ff); }
+#gfx-lost .card { text-align: center; max-width: 420px; }
+#gfx-lost .big-btn { margin: 14px auto 10px; min-height: 56px; padding: 10px 26px; }
+/* the photo button: a second row under the sound button on a narrow phone, where the title needs the room; on a
+   landscape phone it takes the place of the mic (the panel there has its own Talk button) */
+@media (max-width: 560px) { #btn-photo { position: absolute; top: 58px; right: 0; } }
+body.land-short.solo:not(.arcade) #btn-mic { display: none; }

@@ -440,12 +440,12 @@ test('the wooden Toy Train drives a level to a win, its wind-up key turning; the
 
 test('Junction City: the helicopter spins round when tapped; Misty Mountains has mist; ?safe= keeps the bars out of a notch', { timeout: 180000 }, async () => {
   const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
-  for (const n of [63, 73]) {
+  for (const n of [63, 74]) { // (73 has fog instead)
     await page.goto(BASE + '/?q=medium', { waitUntil: 'load' });
     await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
     await page.evaluate((n) => { window.__rq.timeScale = 4; window.__rq.save.settings.autoGo = false; window.__rq.save.settings.coach = false; window.__rq.save.settings.unlock = true; window.__rq.startSingle({ campaign: n }); }, n);
     await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 60000 });
-    if (n === 73) {
+    if (n === 74) {
       const mist = await page.evaluate(() => { let k = 0; window.__rq.game.players[0].board.root.traverse((o) => { if (o.isInstancedMesh && o.material.map && o.renderOrder === 3) k++; }); return k; });
       assert.equal(mist, 1, 'one mist mesh over the mountains');
       continue;

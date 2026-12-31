@@ -16,7 +16,7 @@ const CORE = [
   'js/music.js', 'js/scenery3.js', 'js/scenery4.js', 'js/engines2.js', 'js/arcade/snake-core.js', 'js/arcade/signal-core.js', 'js/arcade/builder-board.js', 'js/arcade/builder-core.js',
   'vendor/three/build/three.module.js', 'vendor/three/build/three.core.js',
   'vendor/three/addons/controls/OrbitControls.js', 'vendor/three/addons/geometries/RoundedBoxGeometry.js', 'vendor/three/addons/utils/BufferGeometryUtils.js',
-  'js/ground.js',
+  'js/ground.js', 'js/weather.js', 'js/post.js', 'js/photo.js',
   'icons/icon-192.png',
   'js/arcade/twist-core.js', 'js/arcade/endless.js', 'js/arcade/endless-core.js', 'js/i18n/zh-endless.js',
   'js/i18n/zh-ui.js', 'js/i18n/zh-data.js',

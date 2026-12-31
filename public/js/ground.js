@@ -282,8 +282,8 @@ function sprinkle(look, hx, hz, free, rnd, density) {
 
 // one material each for the turf edge, the earth and the tufts: every board uses them, whatever its colours
 const mats = {};
-/** The meshes of the island: painted top, turf edge, earth, tufts. Options as for paint(), plus Q (the quality tier). */
-export function buildIsland(L, T, { rim, tint, props, ponds, glows = [], rnd, Q }) {
+/** The meshes of the island: painted top, turf edge, earth, tufts. Options as for paint(), plus Q (the quality tier) and wet (rain: darker). */
+export function buildIsland(L, T, { rim, tint, props, ponds, glows = [], rnd, Q, wet = false }) {
   const hx = (L.w / 2 + rim) * CELL, hz = (L.h / 2 + rim) * CELL, look = lookOf(L.theme, T);
   const out = [];
   // ---- the painted top
@@ -298,6 +298,7 @@ export function buildIsland(L, T, { rim, tint, props, ponds, glows = [], rnd, Q 
   topG.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   topG.setIndex(idx);
   const top = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95 });
+  if (wet) top.color.set('#dfe5ec');
   if (glows.length) Object.assign(top, { emissive: new THREE.Color('#ffffff'), emissiveMap: paintGlow(hx, hz, glows), emissiveIntensity: 0.55 });
   const ground = new THREE.Mesh(topG, top);
   ground.userData.noNight = true;

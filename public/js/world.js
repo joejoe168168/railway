@@ -11,6 +11,7 @@ import { quality } from './quality.js';
 import { worldExtras, extraAnimator, drift } from './scenery2.js';
 import { critters } from './critters.js';
 import { nightSky } from './nightsky.js';
+import { weather, weatherFor, weatherTheme } from './weather.js';
 
 export const RIM = 2;
 // Clock-driven (online) trains: how fast the picture may catch up with the logical train after a stall
@@ -97,7 +98,8 @@ export class Board {
     this.color = color;
     this.skin = skin;
     this.pieceColor = pieceColor || color;
-    this.theme = timeOfDay(THEMES[level.theme] || THEMES.meadow, level.params?.tod);
+    this.weather = quality.calm ? null : weatherFor(level); // 'rain' | 'snow' | 'fog' | null: never with Less motion
+    this.theme = weatherTheme(timeOfDay(THEMES[level.theme] || THEMES.meadow, level.params?.tod), this.weather);
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(38, 1, 0.1, 500);
     this.root = new THREE.Group();
@@ -318,7 +320,7 @@ export class Board {
     mergeStill(still, this.root);
 
     // ---- the island ----
-    for (const m of buildIsland(L, T, { rim: RIM, tint, props: shade, ponds, glows, rnd: mulberry(L.seed * 17 + 3), Q })) this.root.add(m);
+    for (const m of buildIsland(L, T, { rim: RIM, tint, props: shade, ponds, glows, rnd: mulberry(L.seed * 17 + 3), Q, wet: this.weather === 'rain' })) this.root.add(m);
 
     // ---- sky scenery: clouds and little islands, kept off the board ----
     // High clouds only on the far side, low ones well below the island, so none ever covers the track.
@@ -326,7 +328,7 @@ export class Board {
     const nClouds = T.noClouds ? 0 : Q.clouds;
     if (T.extras) this.animators.push(...worldExtras(T.extras, this.scene, this.root, rnd, R0, Q));
     // falling leaves, snow or rising embers in some worlds (not on the low tier)
-    if (T.drift && Q.name !== 'low') this.animators.push(...drift(T.drift, this.root, rnd, R0, Q));
+    if (T.drift && Q.name !== 'low' && !(this.weather && (T.drift === 'snow' || T.drift === 'mist'))) this.animators.push(...drift(T.drift, this.root, rnd, R0, Q));
     // butterflies, ducks, penguins, birds and balloons (daytime; no birds on the low tier)
     // at night the animals are asleep, but the volcano still smokes and the quarry truck still works
     // at night most animals are gone, but the dinosaur and the goat sleep where you can see them
@@ -422,6 +424,7 @@ export class Board {
     }
 
     this.trackExtent = { x: sx / 2, z: sz / 2 };
+    this.weatherMesh = weather(this.weather, this.root, this.trackExtent, Q, { night });
     if (T.tod === 'night') this.nightLights(rnd, R0);
   }
 
@@ -1271,6 +1274,7 @@ export class Board {
     this.time += dt;
     const t = this.time;
     fxTime.value = t;
+    if (this.weatherMesh) this.weatherMesh.visible = !quality.calm; // Less motion can be switched on in the middle of a level
     fxLight.value = this.theme.tod === 'night' ? 0.45 : 1; // (each split-screen board updates just before it is drawn)
     this.updateFxPools(dt);
     // the little hop after a toot (not while the train lies crashed)
