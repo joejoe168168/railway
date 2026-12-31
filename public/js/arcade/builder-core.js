@@ -14,7 +14,7 @@ import { DX, DY, N, E, S, W, WORLDS, opp, turn, relTurn, scatterScenery, generat
 export const MIN_SIZE = 6, MAX_SIZE = 10, MAX_GAPS = 6, MAX_LOOSE = 3, MAX_SIDINGS = 12, MAX_SIDING_LEN = 5, MAX_STAMPS = 40, MIN_LINE = 4, NAME_LEN = 24;
 export const TODS = ['day', 'sunset', 'night'];
 // The share code stores a theme's place in this list: only ever add to the end.
-const THEME_IDS = ['meadow', 'autumn', 'snow', 'desert', 'quarry', 'volcano', 'city', 'mountain', 'candy', 'reef', 'space', 'garden', 'toy', 'dino', 'harbour', 'spooky'];
+const THEME_IDS = ['meadow', 'autumn', 'snow', 'desert', 'quarry', 'volcano', 'city', 'mountain', 'candy', 'reef', 'space', 'garden', 'toy', 'dino', 'harbour', 'spooky', 'fair'];
 /** The worlds that can be picked: those this version of the game has, in the order of the adventure. */
 export const THEMES = WORLDS.filter((w) => THEME_IDS.includes(w.theme));
 // The code stores a stamp's place in its list: do not reorder these either (up to 8 per world).
@@ -35,6 +35,7 @@ export const STAMPS = {
   dino: [['fern', '🌿'], ['cycad', '🌴'], ['dinoEgg', '🥚'], ['rock', '🪨'], ['palm', '🥥'], ['pond', '💧']],
   harbour: [['market', '🏮'], ['banyan', '🌳'], ['containers', '📦'], ['crates', '🧺'], ['flowers', '🌼'], ['pond', '💧']],
   spooky: [['jackLantern', '🎃'], ['crookedTree', '🌳'], ['mushrooms', '🍄'], ['cauldron', '🫕'], ['candles', '🕯️'], ['candyCorn', '🍬']],
+  fair: [['bigTop', '🎪'], ['popcorn', '🍿'], ['floss', '🍡'], ['drum', '🥁'], ['tree', '🌳'], ['flowers', '🌼']],
 };
 
 // ---------------- the drawing ----------------

@@ -89,7 +89,8 @@ button { cursor: pointer; border: 0; }
 .d-dino { background: linear-gradient(135deg, #8fd16a, #3f8f3a); }
 .d-harbour { background: linear-gradient(135deg, #ff8a5c, #1f7fa8); }
 .d-spooky { background: linear-gradient(135deg, #9a6fd0, #4b2f78); }
-.badge.harbour { background: #1f7fa8; } .badge.spooky { background: #6a45a8; }
+.d-fair { background: linear-gradient(135deg, #ff5a6a, #8a5cf0); }
+.badge.harbour { background: #1f7fa8; } .badge.spooky { background: #6a45a8; } .badge.fair { background: #d8405a; }
 .badge.reef { background: #0f8fb8; } .badge.space { background: #5b4aa8; } .badge.garden { background: #e0567f; } .badge.toy { background: #7b5cf0; } .badge.dino { background: #4f9a2f; }
 
 /* forms */
@@ -582,7 +583,7 @@ body:not(.solo) .dimmer .peek { display: none; }
 .panel.tight .pbtn:not(.go) small { display: none; }
 .panel.tight .pbtn:not(.go) { font-size: 26px; padding: 8px 2px; justify-content: center; }
 /* five engines: the odd one out takes the whole last row, so the grid stays even (2 columns on a phone, 4 in landscape) */
-#g-engines .pat:last-child:nth-child(odd) { grid-column: 1 / -1; }
+@media (max-width: 480px) { #g-engines .pat:last-child:nth-child(odd) { grid-column: 1 / -1; } } /* two to a row on a phone: no hole after the last one */
 
 /* ---------- title screen ----------
    Phone portrait: one column in reading order. Landscape phones and computers: two columns, with Play and today's

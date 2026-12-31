@@ -40,6 +40,8 @@ export const ENGINES = [
   { id: 'bullet', icon: '🚄', name: 'Bullet', earn: 'Collect 100 stars', check: (s) => totalStars(s) >= 100 },
   { id: 'toy', icon: '🧸', name: 'Toy Train', earn: 'Finish 5 Toy Town levels', check: (s) => toyTownDone(s) >= 5 },
   { id: 'dino', icon: '🦕', name: 'Dino Train', earn: 'Finish 5 Dino Valley levels', check: (s) => levelsDone(s, 131) >= 5 },
+  { id: 'rocket', icon: '🚀', name: 'Rocket', earn: 'Finish 5 Star Station levels', check: (s) => levelsDone(s, 101) >= 5 },
+  { id: 'dragon', icon: '🐉', name: 'Dragon', earn: 'Finish 5 Funfair levels', check: (s) => levelsDone(s, 161) >= 5 },
 ];
 const levelsDone = (s, first) => { let n = 0; for (let l = first; l < first + 10; l++) if (s.stars[l]) n++; return n; }; // levels finished in the world starting at `first`
 const toyTownDone = (s) => levelsDone(s, 121);
@@ -500,6 +502,9 @@ export const STICKER_GROUPS = [
     { id: 'roar', icon: '🦖', name: 'Roar!', how: 'Tap the long-neck dinosaur in Dino Valley', ev: 'poke', test: (e) => e.kind === 'dino' },
     { id: 'ferry', icon: '⛴️', name: 'All aboard!', how: 'Tap the star ferry in Harbour City to hear it toot', ev: 'poke', test: (e) => e.kind === 'ferry' },
     { id: 'boo', icon: '👻', name: 'Boo!', how: 'Tap a friendly ghost in Spooky Hollow', ev: 'poke', test: (e) => e.kind === 'ghost' },
+    { id: 'popcorn', icon: '🍿', name: 'Pop pop pop!', how: 'Tap a box of popcorn at the Funfair', ev: 'poke', test: (e) => e.kind === 'popcorn' },
+    { id: 'bigwheel', icon: '🎡', name: 'Round we go!', how: 'Tap the big wheel at the Funfair and watch it whirl', ev: 'poke', test: (e) => e.kind === 'wheel' },
+    { id: 'horses', icon: '🎠', name: 'Giddy up!', how: 'Tap the merry-go-round at the Funfair', ev: 'poke', test: (e) => e.kind === 'carousel' },
     { id: 'skylantern', icon: '🏮', name: 'Sky lantern', how: 'Tap a red lantern in Blossom Garden and watch a lantern float away', ev: 'poke', test: (e) => e.kind === 'lantern' },
     { id: 'tumble', icon: '🌵', name: 'Tumble!', how: 'Tap a tumbleweed in Sunny Canyon', ev: 'poke', test: (e) => e.kind === 'tumbleweed' },
     { id: 'turtle', icon: '🐢', name: 'Turtle twirl', how: 'Tap the sea turtle in Coral Reef', ev: 'poke', test: (e) => e.kind === 'turtle' },
@@ -533,6 +538,8 @@ export const STICKER_GROUPS = [
     { id: 'engines', icon: '🚉', name: 'Engine shed', how: 'Have the Steam, Tram and Bullet engines', check: (s) => ['steam', 'tram', 'bullet'].every((id) => hasEngine(s, id)) },
     { id: 'dinotrain', icon: '🦕', name: 'Dino express', how: 'Earn the Dino Train (finish 5 Dino Valley levels)', check: (s) => hasEngine(s, 'dino') },
     { id: 'toytrain', icon: '🪀', name: 'Wind it up!', how: 'Earn the wooden Toy Train (finish 5 Toy Town levels)', check: (s) => hasEngine(s, 'toy') },
+    { id: 'rockettrain', icon: '🚀', name: 'Lift off!', how: 'Earn the Rocket (finish 5 Star Station levels)', check: (s) => hasEngine(s, 'rocket') },
+    { id: 'dragontrain', icon: '🐲', name: 'Dragon driver', how: 'Earn the Dragon (finish 5 Funfair levels)', check: (s) => hasEngine(s, 'dragon') },
   ]],
   ['🧰 Gadgets & voice', [
     { id: 'gadget', icon: '🧰', name: 'Gadgeteer', how: 'Use a gadget', ev: 'gadget' },
@@ -588,8 +595,8 @@ export function stickerEvent(s, ev, d = {}) {
 
 // ---------------------------------------------------------------- adaptive difficulty & Today's Trip
 /** Puzzle kinds from gentle to hard. A player's skill (0-10) is a position on this ladder. */
-export const SKILL_LADDER = ['easy', 'moderate', 'hard', 'reef', 'junction', 'expert', 'tricky', 'tunnel', 'space', 'garden', 'master', 'toy', 'dino', 'harbour', 'spooky', 'ultimate'];
-export const TRIP_THEMES = ['meadow', 'autumn', 'snow', 'desert', 'quarry', 'volcano', 'city', 'mountain', 'candy', 'reef', 'space', 'garden', 'toy', 'dino', 'harbour', 'spooky'];
+export const SKILL_LADDER = ['easy', 'moderate', 'hard', 'reef', 'junction', 'expert', 'tricky', 'tunnel', 'space', 'garden', 'master', 'toy', 'dino', 'harbour', 'spooky', 'fair', 'ultimate'];
+export const TRIP_THEMES = ['meadow', 'autumn', 'snow', 'desert', 'quarry', 'volcano', 'city', 'mountain', 'candy', 'reef', 'space', 'garden', 'toy', 'dino', 'harbour', 'spooky', 'fair'];
 export const TRIP_BONUS = 40;
 
 /** Starting skill for a save that has none yet: from how far they got in Adventure. */

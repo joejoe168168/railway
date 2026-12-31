@@ -150,6 +150,7 @@
         <button class="diff-btn d-dino" data-diff="dino"><b>Dino Valley</b><span>5–6 pieces · jungle</span><i>🦕</i></button>
         <button class="diff-btn d-harbour" data-diff="harbour"><b>Harbour City</b><span>5–6 pieces · crossings</span><i>🌉</i></button>
         <button class="diff-btn d-spooky" data-diff="spooky"><b>Spooky Hollow</b><span>6 pieces · friendly ghosts</span><i>👻</i></button>
+        <button class="diff-btn d-fair" data-diff="fair"><b>Funfair</b><span>5–6 pieces · big-top tents</span><i>🎡</i></button>
         <button class="diff-btn d-ultimate" data-diff="ultimate"><b>Ultimate</b><span>5–6 pieces · everything</span><i>🍭</i></button>
       </div>
       <div class="super-row"><span>🌙 <b>Super mode</b> <small>the map goes dark — remember the track!</small></span><div class="seg super-seg"><button data-sec="0">Off</button><button data-sec="5">5 s</button><button data-sec="3">3 s</button></div></div>
@@ -192,6 +193,7 @@
             <option value="dino">Dino Valley · jungle</option>
             <option value="harbour">Harbour City · busy crossings</option>
             <option value="spooky">Spooky Hollow · friendly ghosts</option>
+            <option value="fair">Funfair · crossings and big tops</option>
             <option value="ultimate">Ultimate · everything</option>
           </select>
         </label>
@@ -246,8 +248,8 @@
             <option value="level">🗺️ Adventure level</option>
           </select>
         </label>
-        <label id="lobby-level-wrap" hidden>Level (1–160)
-          <input id="lobby-level" type="number" min="1" max="160" step="1" inputmode="numeric" value="1">
+        <label id="lobby-level-wrap" hidden>Level (1–170)
+          <input id="lobby-level" type="number" min="1" max="170" step="1" inputmode="numeric" value="1">
         </label>
       </div>
       <p class="muted small lobby-pick-note" id="lobby-pick-note"></p>
@@ -269,6 +271,7 @@
             <option value="dino">Dino Valley · jungle</option>
             <option value="harbour">Harbour City · busy crossings</option>
             <option value="spooky">Spooky Hollow · friendly ghosts</option>
+            <option value="fair">Funfair · crossings and big tops</option>
             <option value="ultimate">Ultimate · everything</option>
           </select>
         </label>
@@ -410,13 +413,13 @@
         <div><h3>⏱️ Rush</h3><p>In Quick Play: two minutes to solve as many puzzles as you can, and they get harder as you go. The clock stops while your train drives. A crash costs 5 seconds and a hint 10. Beat your friends on the Rush ranking!</p></div>
         <div><h3>🏅 Stickers</h3><p><b id="help-sticker-n">Lots of</b> stickers to collect in the Sticker book, for things like a perfect run, finishing a world, or even your first crash. Each one gives 🪙 coins, and a few are secret.</p></div>
         <div><h3>🌙 Super mode</h3><p>The map goes dark after 5 or 3 seconds. Remember the track and place the pieces from memory. After a crash, you get another look.</p></div>
-        <div><h3>🔧 Garage &amp; repairs</h3><p>Spend coins on a new engine (🚋 Tram, or earn the 🚄 Bullet train, the wooden 🧸 Toy Train and the 🦕 Dino Train), paint, patterns and add-ons like the ⚡ Turbo engine. Every crash damages your train; when it's broken, fix it with a quick repair job or 🪙.</p></div>
+        <div><h3>🔧 Garage &amp; repairs</h3><p>Spend coins on a new engine (🚋 Tram, or earn the 🚄 Bullet train, the wooden 🧸 Toy Train, the 🦕 Dino Train, the 🚀 Rocket and the 🐉 Dragon), paint, patterns and add-ons like the ⚡ Turbo engine. Every crash damages your train; when it's broken, fix it with a quick repair job or 🪙.</p></div>
         <div><h3>📅 Every day</h3><p>Check in daily for coins (7 days in a row earns the 🌈 Rainbow pattern), and race everyone on the same <b>Daily Challenge</b> puzzle.</p></div>
         <div><h3>📲 On a phone</h3><p>Tap <b>Add to Home Screen</b> on the title screen (iPhone: Share ⬆️ → “Add to Home Screen”). Rail Quest then opens full screen like an app and works without internet.</p></div>
         <div><h3>⌨️ Keys</h3><p><kbd>↑</kbd>/<kbd>W</kbd> straight · <kbd>←</kbd>/<kbd>A</kbd> left · <kbd>→</kbd>/<kbd>D</kbd> right<br><kbd>↓</kbd>/<kbd>S</kbd> undo · <kbd>Enter</kbd>/<kbd>Space</kbd> go<br><kbd>H</kbd> hint · <kbd>C</kbd> clear · <kbd>M</kbd> mic · <kbd>Esc</kbd> menu<br>In the menus: arrow keys, <kbd>Enter</kbd>, and <kbd>Esc</kbd> to go back. A gamepad works too: Ⓐ go, Ⓑ undo or back, Select for the menu.</p></div>
         <div><h3>👆 Tap or swipe</h3><p>Use the big ↰ ⬆ ↱ buttons, or tap a placed piece on the board to change it. Or <b>swipe</b>: press on the glowing gap and drag towards the tile the track should go to. Drag to look around, pinch or scroll to zoom.</p></div>
-        <div><h3>📯 Toot toot!</h3><p>Tap your train to sound its horn: the steam engine whistles and puffs, the 🚋 Tram rings its bell, the 🚄 Bullet train chimes, the 🧸 Toy Train squeaks and the 🦕 Dino Train roars.</p></div>
-        <div><h3>👀 Tap everything!</h3><p>Lots of things on the boards do something when you tap them. 🧸 Toy Town: teddies, spinning tops and balloons hop, block towers fall over, a 🎁 jack-in-the-box pops open, ✈️ toy planes loop the loop and the 🎶 xylophone plays a tune, one note per tap. 🦋 Butterflies fly off, 🦆 ducks quack, 🐧 penguins hop. 🚁 The Junction City helicopter spins, 🛸 the Star Station flying saucer beams, 🍪 the Candy Land gingerbread man jumps, 🐢 the Coral Reef turtle somersaults, 🐐 the Misty Mountains goat leaps, 🏮 Blossom Garden's lanterns send up sky lanterns, 🦕 the Dino Valley dinosaur roars and 🐣 its eggs hatch, 🌵 tumbleweeds bounce, 🌋 the Lava Ridge volcano erupts, 🚚 the quarry truck tips its rocks, and at night you can wake up the 🌝 sleepy Moon, or a 😴 sleeping dinosaur or goat. Most of them have a sticker!</p></div>
+        <div><h3>📯 Toot toot!</h3><p>Tap your train to sound its horn: the steam engine whistles and puffs, the 🚋 Tram rings its bell, the 🚄 Bullet train chimes, the 🧸 Toy Train squeaks, the 🦕 Dino Train roars, the 🚀 Rocket blasts off and the 🐉 Dragon growls.</p></div>
+        <div><h3>👀 Tap everything!</h3><p>Lots of things on the boards do something when you tap them. 🧸 Toy Town: teddies, spinning tops and balloons hop, block towers fall over, a 🎁 jack-in-the-box pops open, ✈️ toy planes loop the loop and the 🎶 xylophone plays a tune, one note per tap. 🦋 Butterflies fly off, 🦆 ducks quack, 🐧 penguins hop. 🚁 The Junction City helicopter spins, 🛸 the Star Station flying saucer beams, 🍪 the Candy Land gingerbread man jumps, 🐢 the Coral Reef turtle somersaults, 🐐 the Misty Mountains goat leaps, 🏮 Blossom Garden's lanterns send up sky lanterns, 🦕 the Dino Valley dinosaur roars and 🐣 its eggs hatch, 🌵 tumbleweeds bounce, 🌋 the Lava Ridge volcano erupts, 🚚 the quarry truck tips its rocks, 🎡 the Funfair wheel whirls, its 🎠 merry-go-round gallops and its 🍿 popcorn pops, and at night you can wake up the 🌝 sleepy Moon, or a 😴 sleeping dinosaur or goat. Most of them have a sticker!</p></div>
         <div><h3>🧭 Today's Trip</h3><p>Three new puzzles every day, picked for how well you play, in three different worlds: by day, at sunset and at night. Finish all three for a 🪙 40 bonus.</p></div>
         <div><h3>👥 Together</h3><p><b>Same computer:</b> P1 uses <kbd>W A S D</kbd> + <kbd>Space</kbd>, P2 uses arrows + <kbd>Enter</kbd>, P3 uses <kbd>I J K L</kbd> + <kbd>O</kbd>. Gamepads work too. <b>Online:</b> create a room and share the 4‑letter code.</p></div>
       </div>

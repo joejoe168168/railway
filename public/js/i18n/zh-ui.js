@@ -20,19 +20,19 @@ export default {
   Rush: '極速挑戰', '2 minutes · how many can you solve?': '2 分鐘 · 你可以解開多少題？', 'Or pick how many pieces are missing.': '或者選擇欠多少塊路軌。',
   '4 pieces · hidden track': '欠 4 塊 · 藏起的路軌', '3–4 pieces · under the sea': '欠 3–4 塊 · 海底世界', '4–5 pieces · on the moon': '欠 4–5 塊 · 月球上',
   '4–5 pieces · blossoms': '欠 4–5 塊 · 百花盛開', '5–6 pieces · playroom': '欠 5–6 塊 · 遊戲室', '5–6 pieces · jungle': '欠 5–6 塊 · 叢林',
-  '5–6 pieces · crossings': '欠 5–6 塊 · 十字路軌', '6 pieces · friendly ghosts': '欠 6 塊 · 友善小鬼',
+  '5–6 pieces · crossings': '欠 5–6 塊 · 十字路軌', '6 pieces · friendly ghosts': '欠 6 塊 · 友善小鬼', '5–6 pieces · big-top tents': '欠 5–6 塊 · 大帳篷',
   'Everyone gets the same puzzle on their own screen. First train to reach the goal wins the round!': '每人在自己的畫面玩同一題，火車最先到達終點就贏出這個回合！',
   '2 players': '2 人', '3 players': '3 人', Difficulty: '難度', Rounds: '回合', 'Voice control for': '聲控給誰用', '🚂 Start race': '🚂 開始比賽',
   'Easy · 1 missing': '簡單 · 欠 1 塊', 'Moderate · 2 missing': '普通 · 欠 2 塊', 'Hard · 3 missing': '困難 · 欠 3 塊', 'Expert · 4–5 missing': '專家 · 欠 4–5 塊',
   'Tricky · stone traps': '陷阱 · 石頭陷阱', 'Master · 5–6 missing': '大師 · 欠 5–6 塊', 'Junction · crossings': '交匯處 · 十字路軌', 'Tunnels · hidden track': '隧道 · 藏起的路軌',
   'Reef · under the sea': '海底 · 海底世界', 'Space · on the moon': '太空 · 月球上', 'Garden · blossoms': '花園 · 百花盛開', 'Toy Town · playroom': '玩具鎮 · 遊戲室',
-  'Dino Valley · jungle': '恐龍谷 · 叢林', 'Harbour City · busy crossings': '海港城市 · 繁忙路口', 'Spooky Hollow · friendly ghosts': '鬼馬幽谷 · 友善小鬼', 'Ultimate · everything': '終極 · 機關齊全',
+  'Dino Valley · jungle': '恐龍谷 · 叢林', 'Harbour City · busy crossings': '海港城市 · 繁忙路口', 'Spooky Hollow · friendly ghosts': '鬼馬幽谷 · 友善小鬼', 'Funfair · crossings and big tops': '遊樂場 · 十字路軌和大帳篷', 'Ultimate · everything': '終極 · 機關齊全',
 
   // online and lobby
   'Your name': '你的名字', 'Your avatar': '你的頭像', '✨ Create a room': '✨ 開新房間', 'or join a friend': '或者加入朋友的房間', Join: '加入', Room: '房間',
   'Friends join with the code': '朋友輸入房間號碼', 'or this link:': '或打開這條連結，就可以加入：', '📋 Copy link': '📋 複製連結', '📤 Share': '📤 分享',
   Players: '玩家', '🎭 Change avatar': '🎭 更換頭像', Track: '路軌', '🎲 Random puzzle': '🎲 隨機謎題', '🗺️ Adventure level': '🗺️ 冒險關卡',
-  'Level (1–160)': '關卡（1–160）', '🌙 Super mode': '🌙 超級模式', '🚂 Start game': '🚂 開始遊戲', 'Waiting for the host to start…': '等待房主開始……',
+  'Level (1–170)': '關卡（1–170）', '🌙 Super mode': '🌙 超級模式', '🚂 Start game': '🚂 開始遊戲', 'Waiting for the host to start…': '等待房主開始……',
 
   // settings
   '🚂 Playing': '🚂 玩法', 'Start the train automatically when the track is finished': '路軌鋪好後，火車自動開出',
@@ -79,8 +79,8 @@ export default {
     '張貼紙等你收集，都放在貼紙簿裏。完美旅程、完成一個世界，甚至第一次撞車都有貼紙！每張送你 🪙 金幣，有幾張還是秘密貼紙。',
   'The map goes dark after 5 or 3 seconds. Remember the track and place the pieces from memory. After a crash, you get another look.':
     '地圖會在 5 秒或 3 秒後變黑。記住路軌，憑記憶放好每一塊。撞車後可以再看一次。',
-  'Spend coins on a new engine (🚋 Tram, or earn the 🚄 Bullet train, the wooden 🧸 Toy Train and the 🦕 Dino Train), paint, patterns and add-ons like the ⚡ Turbo engine. Every crash damages your train; when it\'s broken, fix it with a quick repair job or 🪙.':
-    '用金幣買新火車頭（🚋 電車，或贏取 🚄 子彈火車、木製 🧸 玩具火車和 🦕 恐龍火車）、顏色、圖案，還有 ⚡ 渦輪引擎等配件。每次撞車火車都會受損；壞了的話，可以做一次簡單的維修任務，或用 🪙 修理。',
+  'Spend coins on a new engine (🚋 Tram, or earn the 🚄 Bullet train, the wooden 🧸 Toy Train, the 🦕 Dino Train, the 🚀 Rocket and the 🐉 Dragon), paint, patterns and add-ons like the ⚡ Turbo engine. Every crash damages your train; when it\'s broken, fix it with a quick repair job or 🪙.':
+    '用金幣買新火車頭（🚋 電車，或贏取 🚄 子彈火車、木製 🧸 玩具火車、🦕 恐龍火車、🚀 火箭和 🐉 神龍）、顏色、圖案，還有 ⚡ 渦輪引擎等配件。每次撞車火車都會受損；壞了的話，可以做一次簡單的維修任務，或用 🪙 修理。',
   'Check in daily for coins (7 days in a row earns the 🌈 Rainbow pattern), and race everyone on the same <b>Daily Challenge</b> puzzle.':
     '每天簽到都有金幣（連續 7 天可以贏得 🌈 彩虹圖案），還可以和大家一起比試同一題<b>每日挑戰</b>。',
   'Tap <b>Add to Home Screen</b> on the title screen (iPhone: Share ⬆️ → “Add to Home Screen”). Rail Quest then opens full screen like an app and works without internet.':
@@ -89,10 +89,10 @@ export default {
     '<kbd>↑</kbd>/<kbd>W</kbd> 直行 · <kbd>←</kbd>/<kbd>A</kbd> 左轉 · <kbd>→</kbd>/<kbd>D</kbd> 右轉<br><kbd>↓</kbd>/<kbd>S</kbd> 還原 · <kbd>Enter</kbd>/<kbd>Space</kbd> 開車<br><kbd>H</kbd> 提示 · <kbd>C</kbd> 清除 · <kbd>M</kbd> 咪高峰 · <kbd>Esc</kbd> 選單<br>在選單裏：用方向鍵和 <kbd>Enter</kbd>，按 <kbd>Esc</kbd> 返回。也可以用遊戲手掣：Ⓐ 開車，Ⓑ 還原或返回，Select 打開選單。',
   'Use the big ↰ ⬆ ↱ buttons, or tap a placed piece on the board to change it. Or <b>swipe</b>: press on the glowing gap and drag towards the tile the track should go to. Drag to look around, pinch or scroll to zoom.':
     '用大大的 ↰ ⬆ ↱ 按鈕，或點一點已放好的路軌來更換。也可以<b>掃一掃</b>：按住發光的空位，向路軌要去的方向拖。拖動畫面可以看看四周，兩指縮放或滾動滑鼠可以放大縮小。',
-  'Tap your train to sound its horn: the steam engine whistles and puffs, the 🚋 Tram rings its bell, the 🚄 Bullet train chimes, the 🧸 Toy Train squeaks and the 🦕 Dino Train roars.':
-    '點一點火車，它就會響號：蒸汽火車會鳴笛噴煙，🚋 電車會響鈴，🚄 子彈火車會叮咚響，🧸 玩具火車會吱吱叫，🦕 恐龍火車會大吼。',
-  'Lots of things on the boards do something when you tap them. 🧸 Toy Town: teddies, spinning tops and balloons hop, block towers fall over, a 🎁 jack-in-the-box pops open, ✈️ toy planes loop the loop and the 🎶 xylophone plays a tune, one note per tap. 🦋 Butterflies fly off, 🦆 ducks quack, 🐧 penguins hop. 🚁 The Junction City helicopter spins, 🛸 the Star Station flying saucer beams, 🍪 the Candy Land gingerbread man jumps, 🐢 the Coral Reef turtle somersaults, 🐐 the Misty Mountains goat leaps, 🏮 Blossom Garden\'s lanterns send up sky lanterns, 🦕 the Dino Valley dinosaur roars and 🐣 its eggs hatch, 🌵 tumbleweeds bounce, 🌋 the Lava Ridge volcano erupts, 🚚 the quarry truck tips its rocks, and at night you can wake up the 🌝 sleepy Moon, or a 😴 sleeping dinosaur or goat. Most of them have a sticker!':
-    '很多東西點一點就會動！🧸 玩具鎮：小熊、陀螺和氣球會跳，積木塔會倒下，🎁 驚喜盒會彈開，✈️ 玩具飛機會翻筋斗，🎶 木琴每點一下就奏出一個音。🦋 蝴蝶會飛走，🦆 鴨子呱呱叫，🐧 企鵝會跳。🚁 交匯城市的直升機會轉圈，🛸 星際車站的飛碟會發光，🍪 糖果樂園的薑餅人會跳，🐢 珊瑚礁的海龜會翻筋斗，🐐 迷霧群山的山羊會跳起來，🏮 百花園的燈籠會放天燈，🦕 恐龍谷的恐龍會大吼，🐣 恐龍蛋會孵化，🌵 風滾草會彈跳，🌋 熔岩山脊的火山會爆發，🚚 石礦場的泥頭車會倒石頭。到了晚上，還可以叫醒 🌝 瞌睡的月亮，或 😴 睡着的恐龍和山羊。大部分都有貼紙！',
+  'Tap your train to sound its horn: the steam engine whistles and puffs, the 🚋 Tram rings its bell, the 🚄 Bullet train chimes, the 🧸 Toy Train squeaks, the 🦕 Dino Train roars, the 🚀 Rocket blasts off and the 🐉 Dragon growls.':
+    '點一點火車，它就會響號：蒸汽火車會鳴笛噴煙，🚋 電車會響鈴，🚄 子彈火車會叮咚響，🧸 玩具火車會吱吱叫，🦕 恐龍火車會大吼，🚀 火箭會轟隆升空，🐉 神龍會低吼。',
+  'Lots of things on the boards do something when you tap them. 🧸 Toy Town: teddies, spinning tops and balloons hop, block towers fall over, a 🎁 jack-in-the-box pops open, ✈️ toy planes loop the loop and the 🎶 xylophone plays a tune, one note per tap. 🦋 Butterflies fly off, 🦆 ducks quack, 🐧 penguins hop. 🚁 The Junction City helicopter spins, 🛸 the Star Station flying saucer beams, 🍪 the Candy Land gingerbread man jumps, 🐢 the Coral Reef turtle somersaults, 🐐 the Misty Mountains goat leaps, 🏮 Blossom Garden\'s lanterns send up sky lanterns, 🦕 the Dino Valley dinosaur roars and 🐣 its eggs hatch, 🌵 tumbleweeds bounce, 🌋 the Lava Ridge volcano erupts, 🚚 the quarry truck tips its rocks, 🎡 the Funfair wheel whirls, its 🎠 merry-go-round gallops and its 🍿 popcorn pops, and at night you can wake up the 🌝 sleepy Moon, or a 😴 sleeping dinosaur or goat. Most of them have a sticker!':
+    '很多東西點一點就會動！🧸 玩具鎮：小熊、陀螺和氣球會跳，積木塔會倒下，🎁 驚喜盒會彈開，✈️ 玩具飛機會翻筋斗，🎶 木琴每點一下就奏出一個音。🦋 蝴蝶會飛走，🦆 鴨子呱呱叫，🐧 企鵝會跳。🚁 交匯城市的直升機會轉圈，🛸 星際車站的飛碟會發光，🍪 糖果樂園的薑餅人會跳，🐢 珊瑚礁的海龜會翻筋斗，🐐 迷霧群山的山羊會跳起來，🏮 百花園的燈籠會放天燈，🦕 恐龍谷的恐龍會大吼，🐣 恐龍蛋會孵化，🌵 風滾草會彈跳，🌋 熔岩山脊的火山會爆發，🚚 石礦場的泥頭車會倒石頭，🎡 遊樂場的摩天輪會飛快轉動，🎠 旋轉木馬會奔跑，🍿 爆谷會卜卜跳。到了晚上，還可以叫醒 🌝 瞌睡的月亮，或 😴 睡着的恐龍和山羊。大部分都有貼紙！',
   'Three new puzzles every day, picked for how well you play, in three different worlds: by day, at sunset and at night. Finish all three for a 🪙 40 bonus.':
     '每天三題新謎題，按你的程度挑選，帶你到三個不同的世界：白天、黃昏和晚上。三題都完成，就有 🪙 40 獎勵。',
   '<b>Same computer:</b> P1 uses <kbd>W A S D</kbd> + <kbd>Space</kbd>, P2 uses arrows + <kbd>Enter</kbd>, P3 uses <kbd>I J K L</kbd> + <kbd>O</kbd>. Gamepads work too. <b>Online:</b> create a room and share the 4‑letter code.':

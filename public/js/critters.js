@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { critters3 } from './scenery3.js';
+import { fairground } from './scenery4.js';
 import { shared } from './fx.js';
 
 const WINGS = ['#ff8a3d', '#ffd23f', '#5ec8f2', '#ff6fa8', '#b388ff', '#ffffff'];
@@ -1294,5 +1295,6 @@ export function critters(kinds, root, rnd, extent, Q, { birdColor = '#3d3a4a', p
     };
   }
   critters3(kinds, { root, rnd, extent, Q, blocked, props, tod, anims, hitters, out, edgeRing }); // Harbour City, Spooky Hollow
+  if (kinds.includes('fairground')) out.fair = fairground({ root, rnd, extent, Q, blocked, tod, anims, hitters });
   return out;
 }

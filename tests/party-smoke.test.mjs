@@ -221,12 +221,12 @@ test('two WebSocket clients: create, join, pick, play live, leaderboard, host ha
     guest.send({ t: 'ping', c: 7 });
     assert.equal((await guest.wait('pong')).c, 7);
 
-    // the score API over HTTP: L120 accepted, L161 / bad player refused with 400
+    // the score API over HTTP: L120 accepted, L171 / bad player refused with 400
     const post = (body) => fetch(base + '/api/score', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const ok = await post({ board: 'L120', player: 'smoketest01', name: 'Gus', time: 42.5, stars: 3 });
     assert.equal(ok.status, 200);
     assert.equal((await ok.json()).me.rank, 1);
-    assert.equal((await post({ board: 'L161', player: 'smoketest01', name: 'Gus', time: 42.5, stars: 3 })).status, 400);
+    assert.equal((await post({ board: 'L171', player: 'smoketest01', name: 'Gus', time: 42.5, stars: 3 })).status, 400);
     assert.equal((await post({ board: 'L120', player: 'NOPE', name: 'Gus', time: 42.5, stars: 3 })).status, 400);
     assert.equal((await fetch(base + '/api/top?board=L120')).status, 200);
     assert.equal((await fetch(base + '/api/top?board=L999')).status, 400);

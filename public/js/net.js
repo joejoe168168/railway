@@ -2,7 +2,7 @@
 const CONNECT_TIMEOUT_MS = 8000;
 // Protocol this page speaks (rooms.js PROTOCOL_VERSION). Sent on create/join; a server that says hello
 // with a lower `v` (or none) is too old to race with, and a server whose `minV` is higher wants a reload.
-export const CLIENT_PROTOCOL = 5;
+export const CLIENT_PROTOCOL = 6;
 
 /** null when this page and the server can play together, else 'reload' (page too old) or 'server' (server too old). */
 export function protocolMismatch(serverV, serverMinV) {

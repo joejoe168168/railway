@@ -41,6 +41,7 @@ export const THEMES = {
   dino:   { critters: ['dino', 'birds', 'hatch'], birdColor: '#7a5a6a', birdScale: 1.8, sky: ['#86cfae', '#fbf3cf'], ground: ['#a2d26c', '#95c75f'], rim: ['#86b655', '#7cab4c'], dirt: '#7a5a3a', rock: '#8a7a5e', fog: '#e6f0c8', sun: '#fff1c8', sunI: 2.5, hemi: ['#f4ffe0', '#4a6a3a'], hemiI: 1.1, cloud: '#fffbea', hill: ['#5f8f3f', '#7aa84f'] },
   harbour: { critters: ['birds', 'harbour'], birdColor: '#ffffff', birdScale: 1.2, sky: ['#5fc0f0', '#e2f7ff'], skyLow: '#8fd8ec', ground: ['#c6e8bb', '#badfb0'], rim: ['#f3d0ad', '#eac49e'], dirt: '#b08a78', rock: '#7d7a86', fog: '#d8f1f8', sun: '#fff2d8', sunI: 2.6, hemi: ['#e6f6ff', '#8a7a68'], hemiI: 1.1, cloud: '#ffffff', hill: ['#5fae72', '#7cc988'], noClouds: true, noIslands: true, sea: true },
   spooky: { drift: 'mist', critters: ['spooky'], sky: ['#6a4aa8', '#f0a8c0'], skyLow: '#4a3488', ground: ['#b3a0d6', '#a894ce'], rim: ['#8a75b4', '#8069aa'], dirt: '#5a4470', rock: '#4d3d6a', fog: '#c49ad0', sun: '#ffd9c0', sunI: 2.2, hemi: ['#e4ccff', '#4a3868'], hemiI: 1.15, cloud: '#e0c4f0', hill: ['#6a5690', '#8a74b4'], islandTree: '#ff9a4a', water: 'goo' },
+  fair:   { critters: ['fairground', 'birds', 'balloons'], birdColor: '#4a3a6a', sky: ['#6a62d6', '#ffcfb0'], skyLow: '#8a6fd0', ground: ['#8ad47e', '#7bc873'], rim: ['#f5dcb2', '#eecf9f'], dirt: '#a8552f', rock: '#6d5a86', fog: '#ffdcc8', sun: '#fff0d2', sunI: 2.5, hemi: ['#ece4ff', '#7a6a7a'], hemiI: 1.15, cloud: '#fff1ea', hill: ['#f0434f', '#fff3df'], islandTree: '#3fae86' },
   candy:  { drift: 'sprinkles', critters: ['butterflies', 'gingerbread'], sky: ['#ff9fd0', '#fff2fa'], ground: ['#ffe4f1', '#ffd9ec'], rim: ['#ffc2df', '#ffb9da'], dirt: '#8a4b33', rock: '#6b3a28', fog: '#ffe6f3', sun: '#fff0f6', sunI: 2.5, hemi: ['#fff0fa', '#b0688a'], hemiI: 1.15, cloud: '#ffffff', hill: ['#a8653f', '#fff7fb'] },
 };
 
@@ -1653,8 +1654,8 @@ function mulberry(a) {
 
 // Toy Town toys you can tap (their model is a wrapper with one inner part, see scenery2.js `bigger`)
 const SLEEPERS = new Set(['dino', 'goat']); // at night they lie asleep instead of walking about
-const NIGHT_CRITTERS = new Set(['volcano', 'truck', 'jackBox', 'xylophone', 'ufo', 'skyLanterns', 'harbour', 'spooky']); // toys don't sleep, nor do flying saucers
-const GLOWS = { house: 2.3, tower: 2.6, lamp: 3, lantern: 2.8, igloo: 2, pavilion: 2.6, rocket: 1.8, crystal: 1.6 }; // reach of the light round things that shine at night
+const NIGHT_CRITTERS = new Set(['volcano', 'truck', 'jackBox', 'xylophone', 'ufo', 'skyLanterns', 'harbour', 'spooky', 'fairground']); // toys don't sleep, nor do flying saucers
+const GLOWS = { house: 2.3, tower: 2.6, lamp: 3, lantern: 2.8, igloo: 2, pavilion: 2.6, rocket: 1.8, crystal: 1.6, bigWheel: 5.5, carousel: 5, popcorn: 1.7 }; // reach of the light round things that shine at night
 const POKEABLE = new Set(['teddy', 'spinTop', 'balloon', 'toyBlocks']);
 
 /**
@@ -1672,10 +1673,10 @@ function mergeStill(objects, parent, skip = null) {
   for (const obj of objects) {
     obj.traverse((o) => {
       const m = o.material;
-      if (!o.isMesh || o.isInstancedMesh || !o.visible || Array.isArray(m) || m.map || m.transparent || m.isShaderMaterial || m.vertexColors) return;
+      if (!o.isMesh || o.isInstancedMesh || !o.visible || Array.isArray(m) || m.map || m.transparent || m.isShaderMaterial || (m.vertexColors && !m.userData.still)) return; // (the Funfair's scenery is painted)
       if ((skip && skipped(o)) || o.userData.painted || !o.layers.isEnabled(0)) return;
       const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
-      for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
+      for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && !(k === 'color' && m.vertexColors)) g.deleteAttribute(k);
       if (!g.attributes.normal) g.computeVertexNormals();
       g.applyMatrix4(local.multiplyMatrices(inv, o.matrixWorld));
       const key = m.uuid + (o.castShadow ? 'c' : '') + (o.receiveShadow ? 'r' : '');

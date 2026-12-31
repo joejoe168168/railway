@@ -2417,8 +2417,8 @@ function endDrag(e) {
   return drag;
 }
 canvas.addEventListener('pointercancel', (e) => { if (arcade) arcadePointer('cancel', e); else endDrag(e); });
-const POKE_WAIT = { moon: 2400, plane: 1600, heli: 1400, volcano: 2200, ufo: 3300, turtle: 1500, lantern: 1800 };
-const POKE_SFX = { duck: sfx.quack, toyBlocks: sfx.clatter, moon: sfx.twinkle, plane: sfx.zoom, heli: sfx.wokka, volcano: sfx.rumble, truck: sfx.dump, jack: sfx.jack, gingerbread: sfx.giggle, ufo: sfx.beam, goat: sfx.bleat, turtle: sfx.blub, lantern: sfx.float, dino: sfx.roar, hatch: sfx.hatch, sleeper: sfx.yawn, ferry: sfx.foghorn, dingding: sfx.bell, ghost: sfx.boo };
+const POKE_WAIT = { moon: 2400, plane: 1600, heli: 1400, volcano: 2200, ufo: 3300, turtle: 1500, lantern: 1800, wheel: 2400, carousel: 1800, popcorn: 1500 };
+const POKE_SFX = { duck: sfx.quack, toyBlocks: sfx.clatter, moon: sfx.twinkle, plane: sfx.zoom, heli: sfx.wokka, volcano: sfx.rumble, truck: sfx.dump, jack: sfx.jack, gingerbread: sfx.giggle, ufo: sfx.beam, goat: sfx.bleat, turtle: sfx.blub, lantern: sfx.float, dino: sfx.roar, hatch: sfx.hatch, sleeper: sfx.yawn, ferry: sfx.foghorn, dingding: sfx.bell, ghost: sfx.boo, wheel: sfx.bigWheel, carousel: sfx.fairground, popcorn: sfx.popcorn };
 // the Toy Town xylophone: each tap plays the next note of a tune ("xylo4", "xylo0!" after its last note)
 function xylophone(hit) {
   sfx.note(parseInt(hit.slice(4), 10));
