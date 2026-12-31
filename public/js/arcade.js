@@ -41,6 +41,7 @@ export const ARCADE = [
   { id: 'signal', name: 'Signal Box', icon: '🚦', color: '#e8453c', blurb: 'Flip the switches: send every train to its own colour', unit: 'trains home', ranked: true, load: () => import('./arcade/signal.js') },
   { id: 'snake', name: 'Long Train', icon: '🐍', color: '#2fb36b', blurb: 'Steer, pick up wagons, and never hit your own tail', unit: 'wagons', ranked: true, load: () => import('./arcade/snake.js') },
   { id: 'twist', name: 'Track Twist', icon: '🔄', color: '#8a5cf0', blurb: 'Turn the tiles until the line joins up', unit: 'points', ranked: true, load: () => import('./arcade/twist.js') },
+  { id: 'endless', name: 'Endless Express', icon: '🛤️', color: '#2f9bff', blurb: 'The train never stops: lay the track in front of it', unit: 'points', ranked: true, load: () => import('./arcade/endless.js') },
   { id: 'builder', name: 'Track Builder', icon: '🛠️', color: '#ff8a2a', blurb: 'Build your own puzzle and send it to a friend', unit: '', ranked: false, load: () => import('./arcade/builder.js') },
 ];
 export const arcadeInfo = (id) => ARCADE.find((g) => g.id === id) || null;

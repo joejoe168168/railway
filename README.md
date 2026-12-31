@@ -25,7 +25,7 @@ The Node server (`npm start`) needs Node 18 or newer. The Cloudflare tools (`npm
 | **⏱️ Rush** | In Quick Play: 2 minutes to solve as many puzzles as you can. They get harder as you go (Easy → Ultimate). The clock stops while the train drives; a crash costs 5 seconds and a hint 10. Your train takes no damage. Has its own ranking. |
 | **Daily Challenge** | The same puzzle for everyone today, with its own ranking. It gets harder towards the weekend. |
 | **Same Computer** | 2–3 players race on split screen. Everyone gets the same puzzle, and the first train home wins the round. |
-| **🎮 Mini-games** | Three quick games with their own rankings, and a puzzle maker (below). |
+| **🎮 Mini-games** | Four quick games with their own rankings, and a puzzle maker (below). |
 | **Online** | Create a room, share the 4-letter code or link, and race with up to 4 players. Other players' trains appear as see-through “ghost trains” on your board. |
 
 ### 🎮 Mini-games
@@ -35,6 +35,7 @@ The Node server (`npm start`) needs Node 18 or newer. The Cloudflare tools (`npm
 | 🚦 **Signal Box** | Trains roll out of the depot by themselves. Tap the switches so that each one reaches the station of its own colour and shape. Three hearts; every stage adds stations and speed. |
 | 🐍 **Long Train** | Steer a train that never stops, pick up wagons and keep clear of your own tail, the rocks and the edge. Drive through a station to drop the wagons off for a bonus. Works by voice (*left*, *right*). |
 | 🔄 **Track Twist** | Turn the tiles until the line runs from START to GOAL. Eight stages, a short daily puzzle, and Endless after the last stage. ★★★ is always possible: the fewest turns are worked out for every puzzle. |
+| 🛤️ **Endless Express** | The train never stops: lay the next piece in front of it (left, straight or right, as the driver sees it) round stones, trees and ponds. Buttons, keys, gamepad, voice, or draw the track with a finger. Track laid far ahead multiplies the points up to ×5; stations, crossings over your own track and 🚀 give more. A new world every 36 rows, and there is always a way out. |
 | 🛠️ **Track Builder** | Draw a railway with your finger, hide some pieces and play it, or send it to a friend. The whole track is in the link (`?track=…`), so it needs no server storage. |
 
 Harder levels add bigger maps, missing pieces next to each other, dead-end sidings that catch wrong turns, and **lures**: sidings that look like the real line for a few tiles and then end at a stone on the rails.
@@ -82,7 +83,7 @@ Rush has a mission too: *Solve 5 puzzles in one Rush*.
 
 ### 🏅 Sticker book
 
-94 stickers to collect, in seven groups: Driving (a perfect run, under 15 seconds, Super mode…), Oops (your first crash, hitting a stone…), one for finishing each world, Collecting (stars, streaks, coins, the garage and its engines), Gadgets & voice, Races & Rush, and Mini-games. Each sticker gives 🪙 10. Seven are secret and show as ❓ until you find them. Stickers you already earned before the book existed (finished worlds, streaks, a full Turbo) are handed out the first time you open the new version.
+96 stickers to collect, in seven groups: Driving (a perfect run, under 15 seconds, Super mode…), Oops (your first crash, hitting a stone…), one for finishing each world, Collecting (stars, streaks, coins, the garage and its engines), Gadgets & voice, Races & Rush, and Mini-games. Each sticker gives 🪙 10. Seven are secret and show as ❓ until you find them. Stickers you already earned before the book existed (finished worlds, streaks, a full Turbo) are handed out the first time you open the new version.
 
 ### 🏆 Rankings
 

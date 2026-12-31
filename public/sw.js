@@ -18,7 +18,7 @@ const CORE = [
   'vendor/three/addons/controls/OrbitControls.js', 'vendor/three/addons/geometries/RoundedBoxGeometry.js', 'vendor/three/addons/utils/BufferGeometryUtils.js',
   'js/ground.js',
   'icons/icon-192.png',
-  'js/arcade/twist-core.js',
+  'js/arcade/twist-core.js', 'js/arcade/endless.js', 'js/arcade/endless-core.js', 'js/i18n/zh-endless.js',
   'js/i18n/zh-ui.js', 'js/i18n/zh-data.js',
 ];
 const PAGE = './'; // every page address (/, /index.html, /?room=ABCD, /?track=...) is this one document
