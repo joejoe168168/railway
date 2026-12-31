@@ -227,7 +227,7 @@ export function scatterScenery({ rng, w, h, theme, tiles, reserved = new Set(), 
 
 /** The Funfair's rides: the big wheel and the merry-go-round in the back corners, a cart on each front corner. */
 function fairRides(scenery, w, h, reserved) {
-  // the wheel wants the back corner that is further from a station
+  // the wheel wants the back corner that is further from a station (at three quarters of full size, or its top would be behind the top bar)
   const room = (x) => Math.min(99, ...[...reserved].map((k) => { const [a, b] = k.split(',').map(Number); return Math.hypot(a - x, b + 1.5); }));
   const left = room(-1.5) >= room(w + 0.5);
   const FULL = 1 / 1.15; // the board draws scenery at 1.15 times its scale; the rides are modelled at full size
@@ -235,7 +235,7 @@ function fairRides(scenery, w, h, reserved) {
   const corner = (s) => (s.x < 0 || s.x >= w) && (s.y < 0 || s.y >= h);
   return [
     ...scenery.filter((s) => !corner(s)),
-    ride('bigWheel', left ? -1.5 : w + 0.5, -1.5, FULL), ride('carousel', left ? w + 0.5 : -1.5, -1.5, FULL),
+    ride('bigWheel', left ? -1.5 : w + 0.5, -1.5, FULL * 0.76), ride('carousel', left ? w + 0.5 : -1.5, -1.5, FULL),
     ride('popcorn', left ? -1.2 : w + 0.2, h + 0.1, 1.35), ride('floss', left ? w + 0.2 : -1.2, h + 0.1, 1.25),
   ];
 }

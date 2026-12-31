@@ -583,7 +583,7 @@ body:not(.solo) .dimmer .peek { display: none; }
 .panel.tight .pbtn:not(.go) small { display: none; }
 .panel.tight .pbtn:not(.go) { font-size: 26px; padding: 8px 2px; justify-content: center; }
 /* five engines: the odd one out takes the whole last row, so the grid stays even (2 columns on a phone, 4 in landscape) */
-#g-engines .pat:last-child:nth-child(odd) { grid-column: 1 / -1; }
+@media (max-width: 480px) { #g-engines .pat:last-child:nth-child(odd) { grid-column: 1 / -1; } } /* two to a row on a phone: no hole after the last one */
 
 /* ---------- title screen ----------
    Phone portrait: one column in reading order. Landscape phones and computers: two columns, with Play and today's

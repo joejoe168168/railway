@@ -370,9 +370,10 @@ export function fairground({ root, rnd, extent, Q, blocked = [], tod = 'day', an
 
   const [wheelBase] = find('bigWheel');
   if (wheelBase) {
-    const w = out.wheel = { at: -99, angle: rnd() * 6.3, pos: wheelBase.position.clone().setY(HUB) };
+    const w = out.wheel = { at: -99, angle: rnd() * 6.3, k: wheelBase.scale.x, pos: wheelBase.position.clone().setY(HUB * wheelBase.scale.x) };
     const grp = new THREE.Group();
     grp.position.copy(w.pos);
+    grp.scale.setScalar(w.k);
     root.add(grp);
     add(new THREE.Mesh(wheelGeometry(), solid), grp);
     const rim = [];
@@ -389,9 +390,9 @@ export function fairground({ root, rnd, extent, Q, blocked = [], tod = 'day', an
       l.userData.boost.value = calm ? 0 : k;
       for (let i = 0; i < SEATS; i++) {
         const a = w.angle + (i / SEATS) * Math.PI * 2 + Math.PI / 2;
-        dummy.position.set(w.pos.x + Math.cos(a) * WHEEL_R, w.pos.y + Math.sin(a) * WHEEL_R, w.pos.z);
+        dummy.position.set(w.pos.x + Math.cos(a) * WHEEL_R * w.k, w.pos.y + Math.sin(a) * WHEEL_R * w.k, w.pos.z);
         dummy.rotation.set(0, 0, calm ? 0 : Math.sin(t * 1.6 + i) * 0.05 + k * Math.sin(t * 5 + i) * 0.28); // they swing when it whirls
-        dummy.scale.setScalar(1);
+        dummy.scale.setScalar(w.k);
         dummy.updateMatrix();
         cars.setMatrixAt(i, dummy.matrix);
       }
@@ -476,7 +477,7 @@ export function fairground({ root, rnd, extent, Q, blocked = [], tod = 'day', an
   out.hit = (ray) => {
     for (const b of boxes) if (ray.ray.distanceSqToPoint(p.copy(b.pos).setY(b.pos.y * 0.8)) < (0.62 * b.k) ** 2 && now - b.at > 2.2) { out.popcorn.burst(b); return 'popcorn'; }
     const w = out.wheel, c = out.carousel;
-    if (w && now - w.at > 3.4) { const q = onPlane(ray, w.pos); if (q && q.y > -0.2 && Math.hypot(q.x - w.pos.x, q.y - w.pos.y) < WHEEL_R + 0.5) { w.at = now; return 'wheel'; } }
+    if (w && now - w.at > 3.4) { const q = onPlane(ray, w.pos); if (q && q.y > -0.2 && Math.hypot(q.x - w.pos.x, q.y - w.pos.y) < WHEEL_R * w.k + 0.5) { w.at = now; return 'wheel'; } }
     if (c && now - c.at > 3 && ray.ray.distanceSqToPoint(c.pos) < 1.75 ** 2) { c.at = now; return 'carousel'; }
     return null;
   };
