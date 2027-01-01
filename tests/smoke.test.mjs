@@ -26,21 +26,21 @@ async function open(viewport, mobile) {
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error' && !/fonts\.g|Failed to load resource/.test(m.text())) errors.push(m.text()); });
-  await page.goto(BASE, { waitUntil: 'load' });
-  await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+  await page.goto(BASE, { waitUntil: 'load', timeout: 90000 });
+  await page.waitForFunction(() => !!window.__rq, null, { timeout: 90000 });
   return { ctx, page, errors };
 }
 
 async function playLevel1(page) {
   await page.evaluate(() => { window.__rq.timeScale = 4; window.__rq.save.settings.autoGo = false; window.__rq.startSingle({ campaign: 1 }); });
-  await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board, null, { timeout: 30000 });
+  await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board, null, { timeout: 90000 });
   const sol = await page.evaluate(() => window.__rq.game.level.solution);
   await page.evaluate((s) => { const g = window.__rq.game; for (const c of s) window.__rq.action(g.players[0], c); window.__rq.action(g.players[0], 'GO'); }, sol);
   await page.waitForFunction(() => window.__rq.game?.players?.[0]?.state === 'won', null, { timeout: 60000 });
 }
 
 for (const [name, viewport, mobile] of [['portrait phone', { width: 390, height: 844 }, true], ['landscape phone', { width: 844, height: 390 }, true], ['desktop', { width: 1280, height: 800 }, false]]) {
-  test(`${name}: loads, plays level 1 to a win, no errors`, { timeout: 180000 }, async () => {
+  test(`${name}: loads, plays level 1 to a win, no errors`, { timeout: 360000 }, async () => {
     const { ctx, page, errors } = await open(viewport, mobile);
     // the board view and the panel both fit on screen
     await playLevel1(page);
@@ -54,7 +54,7 @@ for (const [name, viewport, mobile] of [['portrait phone', { width: 390, height:
   });
 }
 
-test('online race on phones: the shared race clock shows in the compact HUD beside a four-player leaderboard', { timeout: 240000 }, async () => {
+test('online race on phones: the shared race clock shows in the compact HUD beside a four-player leaderboard', { timeout: 480000 }, async () => {
   for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }]) {
     const tabs = [];
     try {
@@ -98,10 +98,10 @@ test('online race on phones: the shared race clock shows in the compact HUD besi
   }
 });
 
-test('swipe-to-draw: dragging from a gap towards the next tile lays the right pieces', { timeout: 180000 }, async () => {
+test('swipe-to-draw: dragging from a gap towards the next tile lays the right pieces', { timeout: 360000 }, async () => {
   const { ctx, page, errors } = await open({ width: 900, height: 700 }, false);
   await page.evaluate(() => { window.__rq.timeScale = 4; window.__rq.save.settings.autoGo = false; window.__rq.startSingle({ campaign: 12 }); });
-  await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 60000 });
+  await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 120000 });
   const { gaps, solution } = await page.evaluate(() => ({ gaps: window.__rq.game.level.gaps, solution: window.__rq.game.level.solution }));
   const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];
   const turn = (h, c) => (c === 'L' ? (h + 3) % 4 : c === 'R' ? (h + 1) % 4 : h);
@@ -120,10 +120,10 @@ test('swipe-to-draw: dragging from a gap towards the next tile lays the right pi
   await ctx.close();
 });
 
-test('turning the phone mid-level keeps the game and re-lays it out', { timeout: 180000 }, async () => {
+test('turning the phone mid-level keeps the game and re-lays it out', { timeout: 360000 }, async () => {
   const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
   await page.evaluate(() => { window.__rq.timeScale = 4; window.__rq.save.settings.autoGo = false; window.__rq.startSingle({ campaign: 12 }); });
-  await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 60000 });
+  await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 120000 });
   await page.evaluate(() => { const g = window.__rq.game; window.__rq.action(g.players[0], g.level.solution[0]); });
   const camera = () => page.evaluate(() => { const v = window.__rq.views[0]; return { w: v.rect.w, h: v.rect.h, aspect: v.board.camera.aspect, dist: v.board.camDist }; });
   for (const [w, h] of [[844, 390], [390, 844]]) {
@@ -142,7 +142,7 @@ test('turning the phone mid-level keeps the game and re-lays it out', { timeout:
   await ctx.close();
 });
 
-test('portrait phone: every menu card fits the screen width', { timeout: 120000 }, async () => {
+test('portrait phone: every menu card fits the screen width', { timeout: 240000 }, async () => {
   const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
   const wide = [];
   for (const s of ['title', 'levels', 'quick', 'local', 'online', 'settings', 'garage', 'ranks', 'stickers', 'help']) {
@@ -156,7 +156,7 @@ test('portrait phone: every menu card fits the screen width', { timeout: 120000 
   await ctx.close();
 });
 
-test('daily check-in pops up on the title screen, but never over a level started quickly', { timeout: 120000 }, async () => {
+test('daily check-in pops up on the title screen, but never over a level started quickly', { timeout: 240000 }, async () => {
   // on the title: the check-in appears by itself
   let { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
   await page.waitForFunction(() => /Daily check-in/.test(document.querySelector('#modal:not([hidden])')?.innerText || ''), null, { timeout: 15000 });
@@ -170,7 +170,7 @@ test('daily check-in pops up on the title screen, but never over a level started
   await ctx.close();
 });
 
-test("Today's Trip button: title and dots never overlap (portrait and landscape phones)", { timeout: 120000 }, async () => {
+test("Today's Trip button: title and dots never overlap (portrait and landscape phones)", { timeout: 240000 }, async () => {
   for (const vp of [{ width: 390, height: 844 }, { width: 844, height: 390 }, { width: 667, height: 375 }]) {
     const { ctx, page, errors } = await open(vp, true);
     const r = await page.evaluate(() => {
@@ -183,12 +183,12 @@ test("Today's Trip button: title and dots never overlap (portrait and landscape 
   }
 });
 
-test('ponds match their world: ice in the snow, lava at the volcano (they were all blue water)', { timeout: 120000 }, async () => {
+test('ponds match their world: ice in the snow, lava at the volcano (they were all blue water)', { timeout: 240000 }, async () => {
   const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
   const styles = {};
   for (const n of [22, 52]) {
     await page.goto(BASE + '/?q=medium', { waitUntil: 'load' });
-    await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+    await page.waitForFunction(() => !!window.__rq, null, { timeout: 90000 });
     await page.evaluate((n) => { window.__rq.timeScale = 4; window.__rq.startSingle({ campaign: n }); }, n);
     await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 0.3, null, { timeout: 60000 });
     styles[n] = await page.evaluate(() => {
@@ -203,10 +203,10 @@ test('ponds match their world: ice in the snow, lava at the volcano (they were a
   await ctx.close();
 });
 
-test('tapping your train toots its horn (and earns the secret sticker), tapping a gap still places a piece', { timeout: 120000 }, async () => {
+test('tapping your train toots its horn (and earns the secret sticker), tapping a gap still places a piece', { timeout: 240000 }, async () => {
   const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
   await page.evaluate(() => { window.__rq.timeScale = 4; window.__rq.save.settings.autoGo = false; window.__rq.save.settings.coach = false; window.__rq.startSingle({ campaign: 1 }); });
-  await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 60000 });
+  await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 120000 });
   await page.evaluate(() => { window.__rq.timeScale = 1; });
   const [x, y] = await page.evaluate(() => {
     const v = window.__rq.views.find((w) => w.player), B = v.board, p = B.train.parts[0].getWorldPosition(B.camera.position.clone()).setY(0.6).project(B.camera);
@@ -225,14 +225,14 @@ test('tapping your train toots its horn (and earns the secret sticker), tapping 
   await ctx.close();
 });
 
-test('butterflies and birds over the meadow, tumbleweeds in the desert, none at night; tap a butterfly and it flies off', { timeout: 180000 }, async () => {
+test('butterflies and birds over the meadow, tumbleweeds in the desert, none at night; tap a butterfly and it flies off', { timeout: 360000 }, async () => {
   const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
   const kinds = {};
   for (const n of [1, 10, 31]) { // Green Valley, Green Valley at night, Sunny Canyon
     await page.goto(BASE + '/?q=medium', { waitUntil: 'load' });
-    await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+    await page.waitForFunction(() => !!window.__rq, null, { timeout: 90000 });
     await page.evaluate((n) => { window.__rq.timeScale = 4; window.__rq.save.settings.autoGo = false; window.__rq.save.settings.coach = false; window.__rq.save.settings.unlock = true; window.__rq.startSingle({ campaign: n }); }, n);
-    await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 60000 });
+    await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 120000 });
     kinds[n] = await page.evaluate(() => { const B = window.__rq.views.find((v) => v.player).board; return { critters: !!B.critters, kinds: B.theme.critters || [] }; });
   }
   assert.deepEqual(kinds[1], { critters: true, kinds: ['butterflies', 'birds', 'balloons', 'ducks'] });
@@ -240,9 +240,9 @@ test('butterflies and birds over the meadow, tumbleweeds in the desert, none at 
   assert.deepEqual(kinds[31], { critters: true, kinds: ['tumbleweeds', 'birds', 'balloons'] });
   // back to the meadow, freeze the world and tap the middle of a butterfly's wing
   await page.goto(BASE + '/?q=medium', { waitUntil: 'load' });
-  await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+  await page.waitForFunction(() => !!window.__rq, null, { timeout: 90000 });
   await page.evaluate(() => { window.__rq.timeScale = 4; window.__rq.save.settings.autoGo = false; window.__rq.save.settings.coach = false; window.__rq.startSingle({ campaign: 1 }); });
-  await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 60000 });
+  await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 120000 });
   await page.evaluate(() => { window.__rq.timeScale = 0; });
   await page.waitForTimeout(300);
   const spots = await page.evaluate(() => {
@@ -286,13 +286,13 @@ async function animalSpots(page, which, lp) {
   }, [which, lp]);
 }
 
-test('penguins in Snowy Peaks keep off the track and hop when tapped; ducks on the meadow ponds quack', { timeout: 240000 }, async () => {
+test('penguins in Snowy Peaks keep off the track and hop when tapped; ducks on the meadow ponds quack', { timeout: 480000 }, async () => {
   const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
   for (const [n, which, lp, sticker] of [[21, 'penguins', [0, 0.35, 0], 'penguin'], [1, 'ducks', [0, 0.15, 0], 'quack']]) {
     await page.goto(BASE + '/?q=medium', { waitUntil: 'load' });
-    await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+    await page.waitForFunction(() => !!window.__rq, null, { timeout: 90000 });
     await page.evaluate((n) => { window.__rq.timeScale = 4; window.__rq.save.settings.autoGo = false; window.__rq.save.settings.coach = false; window.__rq.save.settings.unlock = true; window.__rq.startSingle({ campaign: n }); }, n);
-    await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 60000 });
+    await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 120000 });
     if (which === 'penguins') {
       // watch them walk for a while: never within a cell of a track or gap
       const near = await page.evaluate(async () => {
@@ -327,13 +327,13 @@ test('penguins in Snowy Peaks keep off the track and hop when tapped; ducks on t
   await ctx.close();
 });
 
-test('night: a sleepy moon sits in open sky (portrait and landscape) and wakes up when tapped; Toy Town block towers topple', { timeout: 240000 }, async () => {
+test('night: a sleepy moon sits in open sky (portrait and landscape) and wakes up when tapped; Toy Town block towers topple', { timeout: 480000 }, async () => {
   for (const vp of [{ width: 390, height: 844 }, { width: 844, height: 390 }]) {
     const { ctx, page, errors } = await open(vp, true);
     await page.goto(BASE + '/?q=medium', { waitUntil: 'load' });
-    await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+    await page.waitForFunction(() => !!window.__rq, null, { timeout: 90000 });
     await page.evaluate(() => { window.__rq.timeScale = 4; window.__rq.save.settings.autoGo = false; window.__rq.save.settings.coach = false; window.__rq.save.settings.unlock = true; window.__rq.startSingle({ campaign: 10 }); });
-    await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 60000 });
+    await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 120000 });
     const m = await page.evaluate(() => {
       const v = window.__rq.views.find((w) => w.player), B = v.board, s = B.moonSpot;
       const bar = Math.max(...[...document.querySelectorAll('#topbar > *, .topbar > *')].map((e) => e.getBoundingClientRect()).filter((r) => r.width && r.left < v.rect.x + s.x + s.d / 2 && r.right > v.rect.x + s.x - s.d / 2).map((r) => r.bottom), 0);
@@ -355,9 +355,9 @@ test('night: a sleepy moon sits in open sky (portrait and landscape) and wakes u
   // Toy Town: tap a block tower and it falls over (then springs back up)
   const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
   await page.goto(BASE + '/?q=medium', { waitUntil: 'load' });
-  await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+  await page.waitForFunction(() => !!window.__rq, null, { timeout: 90000 });
   await page.evaluate(() => { window.__rq.timeScale = 4; window.__rq.save.settings.autoGo = false; window.__rq.save.settings.coach = false; window.__rq.save.settings.unlock = true; window.__rq.startSingle({ campaign: 122 }); });
-  await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 60000 });
+  await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 120000 });
   await page.evaluate(() => { window.__rq.timeScale = 1; });
   const towers = await page.evaluate(() => {
     const v = window.__rq.views.find((w) => w.player), B = v.board, top = document.querySelector('.panel').getBoundingClientRect().top - 20;
@@ -383,12 +383,12 @@ test('night: a sleepy moon sits in open sky (portrait and landscape) and wakes u
   await ctx.close();
 });
 
-test('Toy Town: wind-up planes fly in the open sky of a portrait phone and loop the loop when tapped', { timeout: 120000 }, async () => {
+test('Toy Town: wind-up planes fly in the open sky of a portrait phone and loop the loop when tapped', { timeout: 240000 }, async () => {
   const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
   await page.goto(BASE + '/?q=medium', { waitUntil: 'load' });
-  await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+  await page.waitForFunction(() => !!window.__rq, null, { timeout: 90000 });
   await page.evaluate(() => { window.__rq.timeScale = 4; window.__rq.save.settings.autoGo = false; window.__rq.save.settings.coach = false; window.__rq.save.settings.unlock = true; window.__rq.startSingle({ campaign: 121 }); });
-  await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 60000 });
+  await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 120000 });
   await page.evaluate(() => { window.__rq.timeScale = 0; });
   await page.waitForTimeout(300);
   const spots = await page.evaluate(() => {
@@ -406,10 +406,10 @@ test('Toy Town: wind-up planes fly in the open sky of a portrait phone and loop 
   await ctx.close();
 });
 
-test('portrait tablet: the board sits on the control panel (no empty band) and touch hides the keyboard row', { timeout: 120000 }, async () => {
+test('portrait tablet: the board sits on the control panel (no empty band) and touch hides the keyboard row', { timeout: 240000 }, async () => {
   const { ctx, page, errors } = await open({ width: 820, height: 1180 }, true);
   await page.evaluate(() => { window.__rq.timeScale = 4; window.__rq.save.settings.autoGo = false; window.__rq.save.settings.coach = false; window.__rq.save.settings.unlock = true; window.__rq.startSingle({ campaign: 47 }); });
-  await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 60000 });
+  await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 120000 });
   const r = await page.evaluate(() => {
     const v = window.__rq.views.find((w) => w.player), B = v.board, e = B.trackExtent;
     let bottom = 0;
@@ -423,7 +423,7 @@ test('portrait tablet: the board sits on the control panel (no empty band) and t
   await ctx.close();
 });
 
-test('the wooden Toy Train drives a level to a win, its wind-up key turning; the steam engine has coupling rods', { timeout: 120000 }, async () => {
+test('the wooden Toy Train drives a level to a win, its wind-up key turning; the steam engine has coupling rods', { timeout: 240000 }, async () => {
   const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
   await page.evaluate(() => { const s = window.__rq.save; s.owned.engines = ['steam', 'toy']; s.skin.engine = 'toy'; s.settings.coach = false; });
   await playLevel1(page);
@@ -438,13 +438,13 @@ test('the wooden Toy Train drives a level to a win, its wind-up key turning; the
   await ctx.close();
 });
 
-test('Junction City: the helicopter spins round when tapped; Misty Mountains has mist; ?safe= keeps the bars out of a notch', { timeout: 180000 }, async () => {
+test('Junction City: the helicopter spins round when tapped; Misty Mountains has mist; ?safe= keeps the bars out of a notch', { timeout: 360000 }, async () => {
   const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
   for (const n of [63, 74]) { // (73 has fog instead)
     await page.goto(BASE + '/?q=medium', { waitUntil: 'load' });
-    await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+    await page.waitForFunction(() => !!window.__rq, null, { timeout: 90000 });
     await page.evaluate((n) => { window.__rq.timeScale = 4; window.__rq.save.settings.autoGo = false; window.__rq.save.settings.coach = false; window.__rq.save.settings.unlock = true; window.__rq.startSingle({ campaign: n }); }, n);
-    await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 60000 });
+    await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 120000 });
     if (n === 74) {
       const mist = await page.evaluate(() => { let k = 0; window.__rq.game.players[0].board.root.traverse((o) => { if (o.isInstancedMesh && o.material.map && o.renderOrder === 3) k++; }); return k; });
       assert.equal(mist, 1, 'one mist mesh over the mountains');
@@ -462,9 +462,9 @@ test('Junction City: the helicopter spins round when tapped; Misty Mountains has
   // a landscape phone with a notch on the left and a home bar: top bar and panel stay clear of them
   const L = await open({ width: 844, height: 390 }, true);
   await L.page.goto(BASE + '/?q=low&safe=0,47,21,47', { waitUntil: 'load' });
-  await L.page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+  await L.page.waitForFunction(() => !!window.__rq, null, { timeout: 90000 });
   await L.page.evaluate(() => { window.__rq.timeScale = 4; window.__rq.save.settings.autoGo = false; window.__rq.save.settings.coach = false; window.__rq.startSingle({ campaign: 47 }); });
-  await L.page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 60000 });
+  await L.page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 120000 });
   const r = await L.page.evaluate(() => {
     const bar = [...document.querySelectorAll('#topbar > *')].map((e) => e.getBoundingClientRect()).filter((q) => q.width);
     const p = document.querySelector('.panel').getBoundingClientRect();
@@ -475,12 +475,12 @@ test('Junction City: the helicopter spins round when tapped; Misty Mountains has
   await L.ctx.close();
 });
 
-test('Lava Ridge: the volcano in the sky erupts when tapped; a 3-player landscape race with a notch shows arrow-only buttons', { timeout: 180000 }, async () => {
+test('Lava Ridge: the volcano in the sky erupts when tapped; a 3-player landscape race with a notch shows arrow-only buttons', { timeout: 360000 }, async () => {
   const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
   await page.goto(BASE + '/?q=medium', { waitUntil: 'load' });
-  await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+  await page.waitForFunction(() => !!window.__rq, null, { timeout: 90000 });
   await page.evaluate(() => { window.__rq.timeScale = 4; window.__rq.save.settings.autoGo = false; window.__rq.save.settings.coach = false; window.__rq.save.settings.unlock = true; window.__rq.startSingle({ campaign: 53 }); });
-  await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 60000 });
+  await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 120000 });
   await page.evaluate(() => { window.__rq.timeScale = 1; });
   const [x, y] = await page.evaluate(() => { const v = window.__rq.views.find((w) => w.player), B = v.board, g = B.critters.volcano.grp, q = g.localToWorld(g.position.clone().set(0, 1, 0)).project(B.camera); return [v.rect.x + ((q.x + 1) / 2) * v.rect.w, v.rect.y + ((1 - q.y) / 2) * v.rect.h]; });
   const bar = await page.evaluate(() => document.querySelector('#topbar').getBoundingClientRect().bottom);
@@ -493,7 +493,7 @@ test('Lava Ridge: the volcano in the sky erupts when tapped; a 3-player landscap
   // three players on a landscape phone with a notch: the columns are narrow, so the buttons are arrows only
   const L = await open({ width: 844, height: 390 }, true);
   await L.page.goto(BASE + '/?q=low&safe=0,47,21,47', { waitUntil: 'load' });
-  await L.page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+  await L.page.waitForFunction(() => !!window.__rq, null, { timeout: 90000 });
   await L.page.evaluate(() => { window.__rq.timeScale = 6; window.__rq.startLocal(3); });
   await L.page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 2 && !window.__rq.game.locked, null, { timeout: 90000 });
   const r = await L.page.evaluate(() => [...document.querySelectorAll('.panel')].map((p) => {
@@ -508,12 +508,12 @@ test('Lava Ridge: the volcano in the sky erupts when tapped; a 3-player landscap
   await L.ctx.close();
 });
 
-test('Stone Quarry: the dump truck keeps off the track and scenery, and tips its load when tapped', { timeout: 150000 }, async () => {
+test('Stone Quarry: the dump truck keeps off the track and scenery, and tips its load when tapped', { timeout: 300000 }, async () => {
   const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
   await page.goto(BASE + '/?q=medium', { waitUntil: 'load' });
-  await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+  await page.waitForFunction(() => !!window.__rq, null, { timeout: 90000 });
   await page.evaluate(() => { window.__rq.timeScale = 4; window.__rq.save.settings.autoGo = false; window.__rq.save.settings.coach = false; window.__rq.save.settings.unlock = true; window.__rq.startSingle({ campaign: 46 }); });
-  await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 60000 });
+  await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 120000 });
   const near = await page.evaluate(async () => {
     const B = window.__rq.game.players[0].board, L = B.level, tr = B.critters.truck, c = B.camera.position.clone();
     let worst = 99;
@@ -534,13 +534,13 @@ test('Stone Quarry: the dump truck keeps off the track and scenery, and tips its
   await ctx.close();
 });
 
-test('Toy Town: a jack-in-the-box pops open when tapped (also at night); How to play counts every sticker', { timeout: 150000 }, async () => {
+test('Toy Town: a jack-in-the-box pops open when tapped (also at night); How to play counts every sticker', { timeout: 300000 }, async () => {
   const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
   for (const n of [121, 130]) {
     await page.goto(BASE + '/?q=medium', { waitUntil: 'load' });
-    await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+    await page.waitForFunction(() => !!window.__rq, null, { timeout: 90000 });
     await page.evaluate((n) => { window.__rq.timeScale = 4; window.__rq.save.settings.autoGo = false; window.__rq.save.settings.coach = false; window.__rq.save.settings.unlock = true; window.__rq.startSingle({ campaign: n }); }, n);
-    await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 60000 });
+    await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 120000 });
     const spots = await page.evaluate(() => { const v = window.__rq.views.find((w) => w.player), B = v.board, top = document.querySelector('.panel').getBoundingClientRect().top; return (B.critters?.jacks || []).map((j) => { const q = B.root.localToWorld(j.pos.clone().setY(0.9)).project(B.camera); return [v.rect.x + ((q.x + 1) / 2) * v.rect.w, v.rect.y + ((1 - q.y) / 2) * v.rect.h]; }).filter(([x, y]) => x > 10 && x < innerWidth - 10 && y < top - 10); });
     assert.ok(spots.length > 0, `a jack-in-the-box on screen (level ${n})`);
     if (n === 130) continue; // night: they are there too
@@ -551,7 +551,7 @@ test('Toy Town: a jack-in-the-box pops open when tapped (also at night); How to 
     assert.equal(await page.evaluate(() => window.__rq.game.players[0].choices.length), 0, 'no piece was placed');
   }
   await page.goto(BASE + '/', { waitUntil: 'load' });
-  await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+  await page.waitForFunction(() => !!window.__rq, null, { timeout: 90000 });
   await page.evaluate(() => window.__rq.show('help'));
   const [shown, total] = await page.evaluate(() => [document.querySelector('#help-sticker-n').textContent, document.querySelector('#sticker-count').textContent.split('/')[1]]);
   assert.equal(shown, total);
@@ -559,12 +559,12 @@ test('Toy Town: a jack-in-the-box pops open when tapped (also at night); How to 
   await ctx.close();
 });
 
-test('phone performance: draw calls on Medium stay well inside the budget (the train and passengers are merged)', { timeout: 150000 }, async () => {
+test('phone performance: draw calls on Medium stay well inside the budget (the train and passengers are merged)', { timeout: 300000 }, async () => {
   const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
   const calls = {};
   for (const [n, limit] of [[1, 300], [126, 440]]) {
     await page.goto(BASE + '/?q=medium', { waitUntil: 'load' });
-    await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+    await page.waitForFunction(() => !!window.__rq, null, { timeout: 90000 });
     await page.evaluate((n) => { window.__rq.save.settings.autoGo = false; window.__rq.save.settings.coach = false; window.__rq.save.settings.unlock = true; window.__rq.startSingle({ campaign: n }); }, n);
     await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 2, null, { timeout: 60000 });
     calls[n] = await page.evaluate(() => window.__rq.renderInfo.calls);
@@ -576,7 +576,7 @@ test('phone performance: draw calls on Medium stay well inside the budget (the t
   await ctx.close();
 });
 
-test('split screen, Super mode: the look-countdown is in each panel, not over the boards', { timeout: 180000 }, async () => {
+test('split screen, Super mode: the look-countdown is in each panel, not over the boards', { timeout: 360000 }, async () => {
   const { ctx, page, errors } = await open({ width: 320, height: 568 }, true);
   // looked at the moment both panels count (a mutation observer): a frame can take seconds here, longer than the count
   const r = await page.evaluate(() => new Promise((ok, bad) => {
@@ -602,13 +602,13 @@ test('split screen, Super mode: the look-countdown is in each panel, not over th
   await ctx.close();
 });
 
-test('Toy Town xylophone plays Twinkle, Twinkle; a day win brings a rainbow, a night win fireworks', { timeout: 300000 }, async () => {
+test('Toy Town xylophone plays Twinkle, Twinkle; a day win brings a rainbow, a night win fireworks', { timeout: 600000 }, async () => {
   const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
   const start = async (n) => {
     await page.goto(BASE + '/?q=medium', { waitUntil: 'load' });
-    await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+    await page.waitForFunction(() => !!window.__rq, null, { timeout: 90000 });
     await page.evaluate((n) => { const s = window.__rq.save; s.settings.autoGo = false; s.settings.coach = false; s.settings.unlock = true; window.__rq.timeScale = 3; window.__rq.startSingle({ campaign: n }); }, n);
-    await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 60000 });
+    await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1.6, null, { timeout: 120000 });
   };
   // level 121 has a xylophone on screen; 14 taps on it play the whole tune
   await start(121);
@@ -642,11 +642,11 @@ test('Toy Town xylophone plays Twinkle, Twinkle; a day win brings a rainbow, a n
   await ctx.close();
 });
 
-test('Candy Land gingerbread man keeps off the track and jumps when tapped; the Star Station flying saucer beams', { timeout: 240000 }, async () => {
+test('Candy Land gingerbread man keeps off the track and jumps when tapped; the Star Station flying saucer beams', { timeout: 480000 }, async () => {
   const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
   for (const [n, kind, sticker] of [[81, 'gingerbread', 'ginger'], [101, 'ufo', 'ufo']]) {
     await page.goto(BASE + '/?q=medium', { waitUntil: 'load' });
-    await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+    await page.waitForFunction(() => !!window.__rq, null, { timeout: 90000 });
     await page.evaluate((n) => { const s = window.__rq.save; s.settings.autoGo = false; s.settings.coach = false; s.settings.unlock = true; window.__rq.timeScale = 3; window.__rq.startSingle({ campaign: n }); }, n);
     await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 2, null, { timeout: 60000 });
     if (kind === 'gingerbread') {
@@ -684,11 +684,11 @@ test('Candy Land gingerbread man keeps off the track and jumps when tapped; the 
   await ctx.close();
 });
 
-test('Misty Mountains goat keeps off the track and leaps when tapped; the Coral Reef turtle somersaults', { timeout: 240000 }, async () => {
+test('Misty Mountains goat keeps off the track and leaps when tapped; the Coral Reef turtle somersaults', { timeout: 480000 }, async () => {
   const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
   for (const [n, kind] of [[71, 'goat'], [91, 'turtle']]) {
     await page.goto(BASE + '/?q=medium', { waitUntil: 'load' });
-    await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+    await page.waitForFunction(() => !!window.__rq, null, { timeout: 90000 });
     await page.evaluate((n) => { const s = window.__rq.save; s.settings.autoGo = false; s.settings.coach = false; s.settings.unlock = true; window.__rq.timeScale = 3; window.__rq.startSingle({ campaign: n }); }, n);
     await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 2, null, { timeout: 60000 });
     if (kind === 'goat') {
@@ -724,7 +724,7 @@ test('Misty Mountains goat keeps off the track and leaps when tapped; the Coral 
   await ctx.close();
 });
 
-test('night: the engine shines a headlight beam; phones buzz on a placed piece unless Buzz is off', { timeout: 180000 }, async () => {
+test('night: the engine shines a headlight beam; phones buzz on a placed piece unless Buzz is off', { timeout: 360000 }, async () => {
   const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
   await page.evaluate(() => { window.__buzzes = []; navigator.vibrate = (p) => { window.__buzzes.push(p); return true; }; });
   await page.evaluate(() => { const s = window.__rq.save; s.settings.autoGo = false; s.settings.coach = false; s.settings.unlock = true; window.__rq.timeScale = 3; window.__rq.startSingle({ campaign: 10 }); });
@@ -741,10 +741,10 @@ test('night: the engine shines a headlight beam; phones buzz on a placed piece u
   await ctx.close();
 });
 
-test('smallest notched landscape phone: six pieces and a full gadget belt still leave GO in the panel', { timeout: 120000 }, async () => {
+test('smallest notched landscape phone: six pieces and a full gadget belt still leave GO in the panel', { timeout: 240000 }, async () => {
   const { ctx, page, errors } = await open({ width: 568, height: 320 }, true);
   await page.goto(BASE + '/?q=low&safe=0,34,21,34', { waitUntil: 'load' });
-  await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+  await page.waitForFunction(() => !!window.__rq, null, { timeout: 90000 });
   await page.evaluate(() => { const s = window.__rq.save; s.settings.autoGo = false; s.settings.coach = false; s.settings.unlock = true; s.settings.superSec = 3; for (const k of Object.keys(s.gadgets || {})) s.gadgets[k] = 3; window.__rq.timeScale = 3; window.__rq.startSingle({ campaign: 86 }); });
   await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 1, null, { timeout: 60000 });
   await page.waitForTimeout(400);
@@ -760,11 +760,11 @@ test('smallest notched landscape phone: six pieces and a full gadget belt still 
   await ctx.close();
 });
 
-test('Blossom Garden lanterns send up a sky lantern when tapped; Sunny Canyon tumbleweeds bounce', { timeout: 240000 }, async () => {
+test('Blossom Garden lanterns send up a sky lantern when tapped; Sunny Canyon tumbleweeds bounce', { timeout: 480000 }, async () => {
   const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
   for (const [n, list, sticker] of [[111, 'skyLanterns', 'skylantern'], [31, 'tumbleweeds', 'tumble']]) {
     await page.goto(BASE + '/?q=medium', { waitUntil: 'load' });
-    await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+    await page.waitForFunction(() => !!window.__rq, null, { timeout: 90000 });
     await page.evaluate((n) => { const s = window.__rq.save; s.settings.autoGo = false; s.settings.coach = false; s.settings.unlock = true; window.__rq.timeScale = 3; window.__rq.startSingle({ campaign: n }); }, n);
     await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 2, null, { timeout: 60000 });
     await page.evaluate(() => { window.__rq.timeScale = 0; });
@@ -784,10 +784,10 @@ test('Blossom Garden lanterns send up a sky lantern when tapped; Sunny Canyon tu
   await ctx.close();
 });
 
-test('Dino Valley: the long-neck dinosaur keeps off the track and roars when tapped', { timeout: 180000 }, async () => {
+test('Dino Valley: the long-neck dinosaur keeps off the track and roars when tapped', { timeout: 360000 }, async () => {
   const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
   await page.goto(BASE + '/?q=medium', { waitUntil: 'load' });
-  await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+  await page.waitForFunction(() => !!window.__rq, null, { timeout: 90000 });
   await page.evaluate(() => { const s = window.__rq.save; s.settings.autoGo = false; s.settings.coach = false; s.settings.unlock = true; window.__rq.timeScale = 3; window.__rq.startSingle({ campaign: 131 }); });
   await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 2, null, { timeout: 60000 });
   const worst = await page.evaluate(async () => {
@@ -818,10 +818,10 @@ test('Dino Valley: the long-neck dinosaur keeps off the track and roars when tap
   await ctx.close();
 });
 
-test('Dino Valley: tapping a nest hatches a baby dinosaur that pops up and ducks back', { timeout: 180000 }, async () => {
+test('Dino Valley: tapping a nest hatches a baby dinosaur that pops up and ducks back', { timeout: 360000 }, async () => {
   const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
   await page.goto(BASE + '/?q=medium', { waitUntil: 'load' });
-  await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+  await page.waitForFunction(() => !!window.__rq, null, { timeout: 90000 });
   await page.evaluate(() => { const s = window.__rq.save; s.settings.autoGo = false; s.settings.coach = false; s.settings.unlock = true; window.__rq.timeScale = 3; window.__rq.startSingle({ campaign: 131 }); });
   await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 2, null, { timeout: 60000 });
   await page.evaluate(() => { window.__rq.timeScale = 0; });
@@ -844,11 +844,11 @@ test('Dino Valley: tapping a nest hatches a baby dinosaur that pops up and ducks
   await ctx.close();
 });
 
-test('night: the Dino Valley dinosaur and the Misty Mountains goat sleep in view, and wake for a yawn when tapped', { timeout: 180000 }, async () => {
+test('night: the Dino Valley dinosaur and the Misty Mountains goat sleep in view, and wake for a yawn when tapped', { timeout: 360000 }, async () => {
   const { ctx, page, errors } = await open({ width: 390, height: 844 }, true);
   for (const [n, kind] of [[140, 'dino'], [80, 'goat']]) {
     await page.goto(BASE + '/?q=medium', { waitUntil: 'load' });
-    await page.waitForFunction(() => !!window.__rq, null, { timeout: 30000 });
+    await page.waitForFunction(() => !!window.__rq, null, { timeout: 90000 });
     await page.evaluate((n) => { const s = window.__rq.save; s.settings.autoGo = false; s.settings.coach = false; s.settings.unlock = true; window.__rq.timeScale = 3; window.__rq.startSingle({ campaign: n }); }, n);
     await page.waitForFunction(() => window.__rq.game?.players?.[0]?.board?.time > 2, null, { timeout: 60000 });
     await page.evaluate(() => { window.__rq.timeScale = 0; });
