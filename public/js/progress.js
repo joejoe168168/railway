@@ -40,6 +40,8 @@ export const ENGINES = [
   { id: 'bullet', icon: '🚄', name: 'Bullet', earn: 'Collect 100 stars', check: (s) => totalStars(s) >= 100 },
   { id: 'toy', icon: '🧸', name: 'Toy Train', earn: 'Finish 5 Toy Town levels', check: (s) => toyTownDone(s) >= 5 },
   { id: 'dino', icon: '🦕', name: 'Dino Train', earn: 'Finish 5 Dino Valley levels', check: (s) => levelsDone(s, 131) >= 5 },
+  { id: 'rocket', icon: '🚀', name: 'Rocket', earn: 'Finish 5 Star Station levels', check: (s) => levelsDone(s, 101) >= 5 },
+  { id: 'dragon', icon: '🐉', name: 'Dragon', earn: 'Finish 5 Funfair levels', check: (s) => levelsDone(s, 161) >= 5 },
 ];
 const levelsDone = (s, first) => { let n = 0; for (let l = first; l < first + 10; l++) if (s.stars[l]) n++; return n; }; // levels finished in the world starting at `first`
 const toyTownDone = (s) => levelsDone(s, 121);
@@ -134,6 +136,7 @@ export const MISSIONS = [
   { id: 'rush8', text: 'Solve 8 puzzles in one Rush ⏱️', goal: 1, ev: 'rush', test: (e) => e.solved >= 8 },
   { id: 'mini1', text: 'Play a mini-game 🎮', goal: 1, ev: 'arcade' },
   { id: 'mini3', text: 'Play 3 mini-games 🎮', goal: 3, ev: 'arcade' },
+  { id: 'endless300', text: 'Score 300 points in Endless Express 🛤️', goal: 1, ev: 'arcade', test: (e) => e.id === 'endless' && e.score >= 300 },
   { id: 'tap5', text: 'Tap 5 things that move on the boards 👆', goal: 5, ev: 'poke' },
 ];
 export const MISSION_COINS = 20;
@@ -499,6 +502,9 @@ export const STICKER_GROUPS = [
     { id: 'roar', icon: '🦖', name: 'Roar!', how: 'Tap the long-neck dinosaur in Dino Valley', ev: 'poke', test: (e) => e.kind === 'dino' },
     { id: 'ferry', icon: '⛴️', name: 'All aboard!', how: 'Tap the star ferry in Harbour City to hear it toot', ev: 'poke', test: (e) => e.kind === 'ferry' },
     { id: 'boo', icon: '👻', name: 'Boo!', how: 'Tap a friendly ghost in Spooky Hollow', ev: 'poke', test: (e) => e.kind === 'ghost' },
+    { id: 'popcorn', icon: '🍿', name: 'Pop pop pop!', how: 'Tap a box of popcorn at the Funfair', ev: 'poke', test: (e) => e.kind === 'popcorn' },
+    { id: 'bigwheel', icon: '🎡', name: 'Round we go!', how: 'Tap the big wheel at the Funfair and watch it whirl', ev: 'poke', test: (e) => e.kind === 'wheel' },
+    { id: 'horses', icon: '🎠', name: 'Giddy up!', how: 'Tap the merry-go-round at the Funfair', ev: 'poke', test: (e) => e.kind === 'carousel' },
     { id: 'skylantern', icon: '🏮', name: 'Sky lantern', how: 'Tap a red lantern in Blossom Garden and watch a lantern float away', ev: 'poke', test: (e) => e.kind === 'lantern' },
     { id: 'tumble', icon: '🌵', name: 'Tumble!', how: 'Tap a tumbleweed in Sunny Canyon', ev: 'poke', test: (e) => e.kind === 'tumbleweed' },
     { id: 'turtle', icon: '🐢', name: 'Turtle twirl', how: 'Tap the sea turtle in Coral Reef', ev: 'poke', test: (e) => e.kind === 'turtle' },
@@ -532,6 +538,8 @@ export const STICKER_GROUPS = [
     { id: 'engines', icon: '🚉', name: 'Engine shed', how: 'Have the Steam, Tram and Bullet engines', check: (s) => ['steam', 'tram', 'bullet'].every((id) => hasEngine(s, id)) },
     { id: 'dinotrain', icon: '🦕', name: 'Dino express', how: 'Earn the Dino Train (finish 5 Dino Valley levels)', check: (s) => hasEngine(s, 'dino') },
     { id: 'toytrain', icon: '🪀', name: 'Wind it up!', how: 'Earn the wooden Toy Train (finish 5 Toy Town levels)', check: (s) => hasEngine(s, 'toy') },
+    { id: 'rockettrain', icon: '🚀', name: 'Lift off!', how: 'Earn the Rocket (finish 5 Star Station levels)', check: (s) => hasEngine(s, 'rocket') },
+    { id: 'dragontrain', icon: '🐲', name: 'Dragon driver', how: 'Earn the Dragon (finish 5 Funfair levels)', check: (s) => hasEngine(s, 'dragon') },
   ]],
   ['🧰 Gadgets & voice', [
     { id: 'gadget', icon: '🧰', name: 'Gadgeteer', how: 'Use a gadget', ev: 'gadget' },
@@ -548,12 +556,14 @@ export const STICKER_GROUPS = [
   // mini-games: the 'arcade' event is { id, score, win, stars, time }
   ['🎮 Mini-games', [
     { id: 'mini', icon: '🎮', name: 'Game on!', how: 'Play any mini-game', ev: 'arcade' },
-    { id: 'miniall', icon: '🕹️', name: 'All-rounder', how: 'Play all four mini-games', check: (s) => ['signal', 'snake', 'twist', 'builder'].every((g) => (s.tally.arcade || []).includes(g)) },
+    { id: 'miniall', icon: '🕹️', name: 'All-rounder', how: 'Play all five mini-games', check: (s) => ['signal', 'snake', 'twist', 'endless', 'builder'].every((g) => (s.tally.arcade || []).includes(g)) },
     { id: 'signal15', icon: '🚥', name: 'Signal master', how: 'Send 15 trains home in one Signal Box game', ev: 'arcade', test: (e) => e.id === 'signal' && e.score >= 15 },
     { id: 'signal40', icon: '🎛️', name: 'Station controller', how: 'Send 40 trains home in one Signal Box game', ev: 'arcade', test: (e) => e.id === 'signal' && e.score >= 40 },
     { id: 'snake10', icon: '🐍', name: 'Longer and longer', how: 'Pull 10 wagons in Long Train', ev: 'arcade', test: (e) => e.id === 'snake' && e.score >= 10 },
     { id: 'snake25', icon: '🐉', name: 'Dragon train', how: 'Pull 25 wagons in Long Train', ev: 'arcade', test: (e) => e.id === 'snake' && e.score >= 25 },
     { id: 'twist3', icon: '🔄', name: 'Twist and shout', how: 'Solve a Track Twist puzzle with ★★★', ev: 'arcade', test: (e) => e.id === 'twist' && e.stars === 3 },
+    { id: 'endless1000', icon: '🛤️', name: 'Rolling along', how: 'Score 1000 points in Endless Express', ev: 'arcade', test: (e) => e.id === 'endless' && e.score >= 1000 },
+    { id: 'endless4000', icon: '♾️', name: 'Never-ending journey', how: 'Score 4000 points in Endless Express', ev: 'arcade', test: (e) => e.id === 'endless' && e.score >= 4000 },
     { id: 'built', icon: '🛠️', name: 'Track architect', how: 'Build your own track and drive it to the goal', ev: 'arcade', test: (e) => e.id === 'builder' && e.win && !!e.own },
   ]],
 ];
@@ -585,8 +595,8 @@ export function stickerEvent(s, ev, d = {}) {
 
 // ---------------------------------------------------------------- adaptive difficulty & Today's Trip
 /** Puzzle kinds from gentle to hard. A player's skill (0-10) is a position on this ladder. */
-export const SKILL_LADDER = ['easy', 'moderate', 'hard', 'reef', 'junction', 'expert', 'tricky', 'tunnel', 'space', 'garden', 'master', 'toy', 'dino', 'harbour', 'spooky', 'ultimate'];
-export const TRIP_THEMES = ['meadow', 'autumn', 'snow', 'desert', 'quarry', 'volcano', 'city', 'mountain', 'candy', 'reef', 'space', 'garden', 'toy', 'dino', 'harbour', 'spooky'];
+export const SKILL_LADDER = ['easy', 'moderate', 'hard', 'reef', 'junction', 'expert', 'tricky', 'tunnel', 'space', 'garden', 'master', 'toy', 'dino', 'harbour', 'spooky', 'fair', 'ultimate'];
+export const TRIP_THEMES = ['meadow', 'autumn', 'snow', 'desert', 'quarry', 'volcano', 'city', 'mountain', 'candy', 'reef', 'space', 'garden', 'toy', 'dino', 'harbour', 'spooky', 'fair'];
 export const TRIP_BONUS = 40;
 
 /** Starting skill for a save that has none yet: from how far they got in Adventure. */

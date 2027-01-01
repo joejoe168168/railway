@@ -106,8 +106,9 @@ export const MAX_PLAYERS = 4;
 // 4: roundId + per-launch attempt ids, runAck, server-only terminal statuses, request ids on create/join.
 // 5: seats that survive a dropped connection (resume), reactions, Adventure 141-160 and two new puzzle kinds
 //    (an older page would build other puzzles, so it must reload).
-export const PROTOCOL_VERSION = 5;
-export const MIN_CLIENT_VERSION = 5;
+// 6: Adventure 161-170 and the Funfair kind, for the same reason.
+export const PROTOCOL_VERSION = 6;
+export const MIN_CLIENT_VERSION = 6;
 export const UPDATE_MSG = 'Rail Quest has been updated. Please reload the page to play online.';
 export const MAX_GEN_TRIES = 5; // random picks: seeds tried before the round is refused
 // The client counts 3-2-1-GO (net.js runCountdown: NET_STEPS × NET_STEP_MS) and unlocks on GO at `startAt`
@@ -120,6 +121,7 @@ export const MAX_RELAYED_RUNS = 20; // per player per round
 export const MAX_ATTEMPT = 1_000_000; // launches per round per player (attempt ids are 1..MAX_ATTEMPT)
 export const MAX_SEND_NO = 1_000_000; // an echoed send number `n` (arrived { n }) is 1..MAX_SEND_NO
 export const RATE = { perSec: 15, burst: 40 }; // token bucket for every frame: sustained per second, burst
+export const MISS_COST = 5; // extra tokens for a join with a wrong code (guessing codes: 15 a second becomes under 3)
 export const PROGRESS_RESERVE = 12; // tokens cosmetic progress may not use (kept for run / arrived / ...)
 export const MAX_DROPS = 200; // a client that keeps flooding after this many dropped messages is disconnected
 export const GRACE_MS = 30_000; // a dropped player's seat is kept this long
@@ -138,6 +140,8 @@ export const PROGRESS_STATUS = new Set(['build', 'running', 'crashed']);
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const int = (v, lo, hi) => (Number.isInteger(v) && v >= lo && v <= hi ? v : null);
+/** Names nobody chose: the server's fallback, and what the page sends for an empty name box (main.js onlineConnect). */
+const UNNAMED = new Set(['Player', 'Engineer']);
 const ROUND_ID = /^[a-z0-9-]{1,40}$/;
 
 /** A seat's secret: 128 random bits in hex. (server.js passes its own source: Node 18 has no global crypto.) */
@@ -515,9 +519,10 @@ export function createRooms(opts = {}) {
   }
   /**
    * The seat of somebody whose page died (no token left to resume with) and who now joins again as a new player:
-   * away, with the same chosen name and avatar. Not one who has finished this round: that result stands.
+   * away, with the same chosen name and avatar (two friends who typed no name are not the same player). Not one who
+   * has finished this round: that result stands.
    */
-  const ghostOf = (room, name, avatar) => (name === 'Player' ? null : room.players.find((p) => p.away !== null && p.name === name && p.avatar === avatar
+  const ghostOf = (room, name, avatar) => (UNNAMED.has(name) ? null : room.players.find((p) => p.away !== null && p.name === name && p.avatar === avatar
     && !(room.state === 'playing' && p.rs?.roundId === room.roundId && p.rs.finishMs !== null)) || null);
   /** `client` gets `ghost`'s place: score, colour, join order and host role. The round starts afresh on the new page. */
   function takeOver(room, ghost, client) {
@@ -725,7 +730,11 @@ export function createRooms(opts = {}) {
         if (!upToDate(m)) { needUpdate(client, m); break; }
         const code = typeof m.code === 'string' ? m.code.toUpperCase().trim() : '';
         const r = /^[A-Z]{4}$/.test(code) ? rooms.get(code) : null;
-        if (!r) { fail(client, m, 'Room not found. Check the code.'); break; }
+        if (!r) {
+          client.tokens -= MISS_COST; // may go below 0: paid off before the next message counts
+          fail(client, m, 'Room not found. Check the code.');
+          break;
+        }
         if (r === room) { send(client, withReq(withSeat(client, roomState(r)), m)); break; }
         const name = cleanName(m.name), avatar = cleanAvatar(m.avatar);
         const ghost = ghostOf(r, name, avatar);
@@ -783,7 +792,7 @@ export function createRooms(opts = {}) {
         break;
       case 'settings':
         if (!isHost || room.state === 'playing') break;
-        if (['easy', 'moderate', 'hard', 'expert', 'tricky', 'master', 'junction', 'tunnel', 'reef', 'space', 'garden', 'toy', 'dino', 'harbour', 'spooky', 'ultimate'].includes(m.difficulty)) room.difficulty = m.difficulty;
+        if (['easy', 'moderate', 'hard', 'expert', 'tricky', 'master', 'junction', 'tunnel', 'reef', 'space', 'garden', 'toy', 'dino', 'harbour', 'spooky', 'fair', 'ultimate'].includes(m.difficulty)) room.difficulty = m.difficulty;
         if ([0, 3, 5].includes(m.superSec)) room.superSec = m.superSec;
         if ([3, 5, 7, 10].includes(m.rounds)) room.rounds = m.rounds;
         if (m.pick !== undefined) { const pick = cleanPick(m.pick); if (pick) room.pick = pick; }

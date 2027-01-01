@@ -140,6 +140,41 @@ function noise(dur, { vol = 0.3, at = 0, freq = 1200, q = 0.8, type = 'bandpass'
   src.stop(t + dur + 0.05);
 }
 
+// Soft rain for as long as a rainy board is on screen: rainSound(true / false), called a few times a second.
+let rainNodes = null;
+export function rainSound(on) {
+  if (!on || !enabled || sfxVol <= 0 || hidden()) {
+    if (!rainNodes) return;
+    const { out, srcs, lfo } = rainNodes;
+    rainNodes = null;
+    glide(out.gain, 0, 0.25);
+    for (const s of [...srcs, lfo]) s.stop(ctx.currentTime + 1.2);
+    srcs[0].onended = () => out.disconnect();
+    return;
+  }
+  if (rainNodes || !ac() || ctx.state !== 'running') return;
+  const out = ctx.createGain(), t = ctx.currentTime;
+  out.gain.value = 0;
+  out.gain.setTargetAtTime(1, t, 0.9);
+  out.connect(sfxBus);
+  // a low patter and a high hiss, at speeds that never line up, so the short noise is not heard repeating
+  const srcs = [[0.83, 'lowpass', 900, 0.05], [1.07, 'bandpass', 3400, 0.022]].map(([rate, type, freq, vol]) => {
+    const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    s.buffer = noiseBuffer(ctx); s.loop = true; s.playbackRate.value = rate;
+    f.type = type; f.frequency.value = freq; f.Q.value = 0.4;
+    g.gain.value = vol;
+    s.connect(f).connect(g).connect(out);
+    s.start(t);
+    return Object.assign(s, { vol: g.gain });
+  });
+  // it comes and goes a little
+  const lfo = ctx.createOscillator(), depth = ctx.createGain();
+  lfo.frequency.value = 0.13; depth.gain.value = 0.008;
+  lfo.connect(depth).connect(srcs[1].vol);
+  lfo.start(t);
+  rainNodes = { out, srcs, lfo };
+}
+
 const SFX = {
   click: () => tone(880, 0.06, { type: 'triangle', vol: 0.15 }),
   place: () => { tone(220, 0.12, { type: 'triangle', vol: 0.3, slide: -80 }); noise(0.08, { vol: 0.2, freq: 2500 }); tone(660, 0.1, { type: 'sine', vol: 0.12, at: 0.05 }); },
@@ -187,6 +222,16 @@ const SFX = {
   foghorn: () => { for (const [at, d] of [[0, 0.35], [0.5, 0.9]]) { tone(147, d, { type: 'sawtooth', vol: 0.1, at, attack: 0.06 }); tone(196, d, { type: 'triangle', vol: 0.16, at, attack: 0.06 }); tone(98, d, { type: 'sine', vol: 0.18, at, attack: 0.06 }); } },
   // a little ghost: "boo-OO-oo!", more giggle than fright
   boo: () => { tone(392, 0.28, { type: 'sine', vol: 0.16, slide: 260, attack: 0.03 }); tone(650, 0.6, { type: 'sine', vol: 0.18, slide: -330, at: 0.24, attack: 0.04 }); tone(655, 0.6, { type: 'triangle', vol: 0.05, slide: -320, at: 0.24, attack: 0.04 }); [988, 1175, 1319].forEach((f, i) => tone(f, 0.07, { type: 'sine', vol: 0.06, at: 0.85 + i * 0.07, slide: 80 })); },
+  // the Rocket's horn: a rising roar of the engines
+  launchRocket: () => { noise(1.1, { vol: 0.3, freq: 500, q: 0.5, type: 'lowpass' }); tone(110, 1.0, { type: 'sawtooth', vol: 0.08, slide: 420, attack: 0.1 }); tone(660, 0.5, { type: 'sine', vol: 0.06, slide: 900, at: 0.45, attack: 0.05 }); },
+  // the Dragon's horn: a friendly growl and a puff of flame
+  dragonRoar: () => { tone(150, 0.7, { type: 'sawtooth', vol: 0.12, slide: -60, attack: 0.06 }); tone(226, 0.65, { type: 'sawtooth', vol: 0.06, slide: -90, attack: 0.06 }); noise(0.5, { vol: 0.2, freq: 900, q: 0.5, at: 0.5 }); },
+  // the Funfair: a box of popcorn popping over
+  popcorn: () => { for (let i = 0; i < 9; i++) { const at = i * 0.06 + Math.random() * 0.05; tone(500 + Math.random() * 700, 0.04, { type: 'triangle', vol: 0.14, slide: 300, at }); noise(0.03, { vol: 0.1, freq: 2600, at }); } },
+  // a turn on the merry-go-round organ
+  fairground: () => [523, 659, 784, 659, 1047, 784, 988, 1047].forEach((f, i) => { tone(f, 0.17, { type: 'square', vol: 0.045, at: i * 0.13 }); if (i % 3 === 0) tone(f / 2, 0.2, { type: 'triangle', vol: 0.1, at: i * 0.13 }); }),
+  // the big wheel off for a whirl: a rising whoosh and a run of bells
+  bigWheel: () => { noise(1.2, { vol: 0.12, freq: 700, q: 0.7 }); [392, 494, 587, 784, 988, 1175].forEach((f, i) => tone(f, 0.24, { type: 'triangle', vol: 0.11, at: i * 0.11, slide: 40 })); },
   error: () => { tone(180, 0.2, { type: 'square', vol: 0.12 }); tone(140, 0.25, { type: 'square', vol: 0.1, at: 0.12 }); },
   chuff: () => noise(0.12, { vol: 0.14, freq: 700, q: 0.6 }),
   whistle: () => {
@@ -233,4 +278,4 @@ export const sfx = Object.fromEntries(Object.entries(SFX).map(([name, play]) => 
 }]));
 
 /** Toot the horn of an engine shape (steam whistle, tram bell, bullet-train chime, toy squeeze horn). */
-export const horn = (engine) => (engine === 'tram' ? sfx.bell() : engine === 'bullet' ? sfx.chime() : engine === 'toy' ? sfx.squeak() : engine === 'dino' ? sfx.roar() : sfx.whistle());
+export const horn = (engine) => (engine === 'tram' ? sfx.bell() : engine === 'bullet' ? sfx.chime() : engine === 'toy' ? sfx.squeak() : engine === 'dino' ? sfx.roar() : engine === 'rocket' ? sfx.launchRocket() : engine === 'dragon' ? sfx.dragonRoar() : sfx.whistle());

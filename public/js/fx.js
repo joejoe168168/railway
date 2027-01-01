@@ -9,6 +9,8 @@ import { quality } from './quality.js';
 export const fxTime = { value: 0 };
 /** How bright shiny paint and unlit smoke look: 1 by day, lower at night. Updated by the board. */
 export const fxLight = { value: 1 };
+/** What the sky writes as alpha: 1, or 0 while post.js draws (it must know the sky, which is not tone mapped). */
+export const skyAlpha = { value: 1 };
 
 // ---------------------------------------------------------------- freeing GPU memory
 /**
@@ -111,6 +113,7 @@ export function skyDome({ top, horizon, bottom, sun, sunDir, stars = 0, wisps = 
       cWisp: { value: new THREE.Color(wisp) },
       uWisp: { value: wispI },
       uTime: fxTime,
+      uAlpha: skyAlpha,
     },
     defines: wisps ? { WISPS: 1 } : {},
     vertexShader: /* glsl */`
@@ -122,7 +125,7 @@ export function skyDome({ top, horizon, bottom, sun, sunDir, stars = 0, wisps = 
       }`,
     fragmentShader: /* glsl */`
       uniform vec3 cTop, cHorizon, cBottom, cSun, cWisp, sunDir;
-      uniform float uStars, uTime, uWisp;
+      uniform float uStars, uTime, uWisp, uAlpha;
       varying vec3 vDir;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float noise(vec2 p) {
@@ -152,7 +155,7 @@ export function skyDome({ top, horizon, bottom, sun, sunDir, stars = 0, wisps = 
           float st = step(0.985, h) * smoothstep(0.16 + big * 0.22, 0.0, length(fract(g) - 0.5)) * tw * (0.75 + big * 0.5);
           col += vec3(st) * uStars;
         }
-        gl_FragColor = vec4(col, 1.0);
+        gl_FragColor = vec4(col, uAlpha);
         #include <colorspace_fragment>
       }`,
   });

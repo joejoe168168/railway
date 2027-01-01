@@ -1,4 +1,4 @@
-// Mini-game rankings (boards A-signal, A-snake, A-twist): most points first, then the quicker game.
+// Mini-game rankings (boards A-signal, A-snake, A-twist, A-endless): most points first, then the quicker game.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createScores, validBoard, ARCADE_BOARDS } from '../scores.js';

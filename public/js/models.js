@@ -2,11 +2,14 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { t } from './i18n.js';
 import { bean, mergeParts, disposeTree, shared, shiny, pebbly } from './fx.js';
 import { EXTRA_SCENERY as SCENERY2 } from './scenery2.js';
 import { EXTRA_SCENERY3 } from './scenery3.js';
+import { EXTRA_SCENERY4, bigTopHill } from './scenery4.js';
+import { rocketEngine, rocketCar, dragonEngine, dragonCar } from './engines2.js';
 
-const EXTRA_SCENERY = { ...SCENERY2, ...EXTRA_SCENERY3 };
+const EXTRA_SCENERY = { ...SCENERY2, ...EXTRA_SCENERY3, ...EXTRA_SCENERY4 };
 
 export const CELL = 2;
 const HALF = CELL / 2;
@@ -254,7 +257,7 @@ function house(theme, rnd) {
 
 function rock(theme, rnd) {
   const g = new THREE.Group();
-  const col = { desert: '#c98a5a', snow: '#9aa6b2', quarry: '#a8a196', volcano: '#4a3f3c', mountain: '#8b9096', candy: '#7b4a35', reef: '#7d8e99', space: '#8f86ab', garden: '#9a9086', toy: '#b9a3e3', harbour: '#aab4c0', spooky: '#8b83a8', dino: '#8a7a5e' }[theme] || '#9a9a9a';
+  const col = { desert: '#c98a5a', snow: '#9aa6b2', quarry: '#a8a196', volcano: '#4a3f3c', mountain: '#8b9096', candy: '#7b4a35', reef: '#7d8e99', space: '#8f86ab', garden: '#9a9086', toy: '#b9a3e3', fair: '#8d86a8', harbour: '#aab4c0', spooky: '#8b83a8', dino: '#8a7a5e' }[theme] || '#9a9a9a';
   const a = mesh(new THREE.DodecahedronGeometry(0.32, 0), mat(col), 0, 0.2, 0);
   a.scale.set(1.2, 0.8, 1);
   a.rotation.set(rnd, rnd * 3, 0);
@@ -502,6 +505,7 @@ function gumdrop(rnd) {
 
 /** A hill over one hidden tile. Neighbouring hills touch, so a tunnel looks like one ridge. */
 export function tunnelHill(theme, [side, top], snowcap, rnd) {
+  if (theme === 'fair') return bigTopHill([side, top], rnd);
   const g = new THREE.Group();
   // hills are a low base with a round dome on top (city hills stay square, like blocks of houses)
   const round = theme !== 'city';
@@ -620,6 +624,7 @@ const FOLIAGE = {
   garden: [['#ffb7d5', '#ffc9df', '#ff9cc4']],
   toy: [['#5cd17a', '#86e39a', '#3fbf63'], ['#ff8fab', '#ffb3c6', '#ff6f91'], ['#7cc6ff', '#a6dbff', '#56b4f5']],
   harbour: [['#4faa62', '#79c97a', '#3f9a58']],
+  fair: [['#2f9d6c', '#4cbb84', '#23805a'], ['#3a9a58', '#5cb974', '#2b7d48']],
   spooky: [['#ff8a3c', '#ffb347', '#e0662a'], ['#c65bd0', '#dd84e4', '#a043b0']],
   dino: [['#3f9a3a', '#5fb84a', '#2f7f30'], ['#5a9a2a', '#78b83a', '#467f22']],
 };
@@ -645,7 +650,7 @@ export function makeScenery(kind, theme, rnd) {
     case 'palm': return palm(rnd);
     case 'tent': return tent(rnd);
     case 'tower': return tower(rnd);
-    case 'lamp': return lamp();
+    case 'lamp': return theme === 'fair' ? EXTRA_SCENERY.fairLamp() : lamp();
     case 'peak': return peak(rnd);
     case 'lollipop': return lollipop(rnd);
     case 'candyCane': return candyCane(rnd);
@@ -755,7 +760,7 @@ export function station(kind, color) {
       g.add(hand);
     }
   }
-  const sign = textSprite(kind === 'start' ? '🚉 START' : '🏁 GOAL', { bg: kind === 'start' ? '#2f9e5b' : '#d9483b', fg: '#fff', size: 1.15, keep: true });
+  const sign = textSprite(kind === 'start' ? `🚉 ${t('START')}` : `🏁 ${t('GOAL')}`, { bg: kind === 'start' ? '#2f9e5b' : '#d9483b', fg: '#fff', size: 1.15, keep: true });
   sign.position.set(bx, 2.35, 0);
   g.add(sign);
   return g;
@@ -903,7 +908,10 @@ export function makeTrain(color, { ghost = false, skin = null, driver = false, m
   const loco = new THREE.Group();
   const lb = new THREE.Group(); // body that can tilt on crash
   loco.add(lb);
-  if (engine === 'tram') {
+  const kit = { part, m, addWheels, addFace, body, dark, gold, cab, glass, rollers }; // for the engines in engines2.js
+  if (engine === 'rocket') rocketEngine(kit, lb, loco);
+  else if (engine === 'dragon') dragonEngine(kit, lb, loco);
+  else if (engine === 'tram') {
     // a city tram: a tall box with a window band, a pantograph on the roof and a cosy face
     part(new THREE.BoxGeometry(1.5, 0.14, 0.62), dark, 0, 0.3, 0, lb);
     part(new RoundedBoxGeometry(1.5, 0.66, 0.7, 2, 0.1), body, 0, 0.7, 0, lb);
@@ -1053,14 +1061,15 @@ export function makeTrain(color, { ghost = false, skin = null, driver = false, m
     // a friendly face on the smokebox: big shiny eyes (they blink), rosy cheeks and a smile
     loco.userData.eyes = addFace(lb, 0.735, 0.64, 0);
   }
-  loco.userData.chimney = engine === 'steam' ? new THREE.Vector3(0.52, 1.25, 0) : engine === 'dino' ? new THREE.Vector3(1.12, 1.24, 0) : null; // electric engines make no steam; the dinosaur puffs it from its nose
+  loco.userData.chimney = engine === 'steam' ? new THREE.Vector3(0.52, 1.25, 0) : engine === 'dino' ? new THREE.Vector3(1.12, 1.24, 0) : loco.userData.chimney || null; // electric engines make no steam; the dinosaur puffs it from its nose
   loco.userData.body = lb;
   // the driver leans out of the cab window
   let drv = null;
-  if (driver && !ghost && engine === 'steam') {
+  if (driver && !ghost && (engine === 'steam' || engine === 'rocket')) {
     drv = bean(0.37, { color: '#ffd8b0', hat: 'driver', scale: 0.78, merge });
     drv.position.set(-0.42, 0.5, 0.27);
     drv.rotation.y = 0.55;
+    if (engine === 'rocket') { drv.scale.setScalar(0.66); drv.position.set(-0.03, 0.96, 0); drv.rotation.y = 1.2; } // in the open cockpit
     lb.add(drv);
   }
 
@@ -1145,8 +1154,8 @@ export function makeTrain(color, { ghost = false, skin = null, driver = false, m
   };
 
   // passenger coach
-  const ownCars = engine === 'bullet' || engine === 'tram' || engine === 'toy' || engine === 'dino'; // these engines bring their own matching cars
-  const car1 = engine === 'bullet' ? sleekCar() : engine === 'tram' ? tramCar() : engine === 'toy' ? toyCar(true) : engine === 'dino' ? dinoCar(true) : new THREE.Group();
+  const ownCars = ['bullet', 'tram', 'toy', 'dino', 'rocket', 'dragon'].includes(engine); // these engines bring their own matching cars
+  const car1 = engine === 'bullet' ? sleekCar() : engine === 'tram' ? tramCar() : engine === 'toy' ? toyCar(true) : engine === 'dino' ? dinoCar(true) : engine === 'rocket' ? rocketCar(kit, false) : engine === 'dragon' ? dragonCar(kit, false) : new THREE.Group();
   const c1b = new THREE.Group();
   if (!ownCars) car1.add(c1b);
   const creamM = m('#fff1cf');
@@ -1169,7 +1178,7 @@ export function makeTrain(color, { ghost = false, skin = null, driver = false, m
   if (!ownCars) { addWheels(c1b, [-0.32, 0.32], 0.13); car1.userData.body = c1b; }
 
   // cargo wagon with colourful boxes (steam only)
-  const car2 = engine === 'bullet' ? sleekCar() : engine === 'tram' ? tramCar() : engine === 'toy' ? toyCar(false) : engine === 'dino' ? dinoCar(false) : new THREE.Group();
+  const car2 = engine === 'bullet' ? sleekCar() : engine === 'tram' ? tramCar() : engine === 'toy' ? toyCar(false) : engine === 'dino' ? dinoCar(false) : engine === 'rocket' ? rocketCar(kit, true) : engine === 'dragon' ? dragonCar(kit, true) : new THREE.Group();
   const c2b = new THREE.Group();
   if (!ownCars) car2.add(c2b);
   if (!ownCars) {
@@ -1201,12 +1210,12 @@ export function makeTrain(color, { ghost = false, skin = null, driver = false, m
   // Wheels, coupling rods, the blinking eyes, the wind-up key and the driver move, so they stay apart
   // (each merged within itself).
   if (merge && !ghost) {
-    const moving = [...wheels.map((w) => w.mesh), loco.userData.eyes, loco.userData.key, drv, ...(loco.userData.rods || [])].filter(Boolean);
+    const moving = [...wheels.map((w) => w.mesh), loco.userData.eyes, loco.userData.key, loco.userData.flame, drv, ...(loco.userData.rods || [])].filter(Boolean);
     for (const o of moving) o.userData.moving = true;
     for (const part of [loco, car1, car2]) if (part.userData.body) mergeParts(part.userData.body, { skip: (o) => o.userData.moving });
     for (const o of moving) if (o !== drv) mergeParts(o, { uniform: true });
   }
   // turn the wheels by a distance rolled (and the rods and wind-up key with them)
-  const roll = (d) => { for (const w of wheels) w.mesh.rotation.y -= d / w.r; for (const f of rollers) f(); };
+  const roll = (d) => { for (const w of wheels) w.mesh.rotation.y -= d / w.r; for (const f of rollers) f(d); };
   return { group, parts: [loco, car1, car2], offsets: [0, 1.42, 2.72], wheels, roll, color, driver: drv, dispose: () => disposeTree(group) };
 }

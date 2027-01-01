@@ -23,6 +23,7 @@ const LOOKS = {
   toy: { kind: 'felt', bits: ['#ff8fab', '#ffd166', '#7cc6ff', '#b99bff'], bed: '#e0b98a' },
   dino: { kind: 'grass', blade: ['#3f8a30', '#9ad45c'], pebble: ['#8d8064', '#b5a783'], bed: '#ad8a58' },
   harbour: { kind: 'grass', paved: true, blade: ['#5fa878', '#b4e0a8'], pebble: ['#cdb8a4', '#eadccb'], bed: '#c9ac90' },
+  fair: { kind: 'grass', blade: ['#3f9d58', '#b8f0a0'], pebble: ['#d9a860', '#fff0c8'], bits: ['#ff7ac2', '#ffd23f'], bed: '#d9b27a' },
   spooky: { kind: 'grass', blade: ['#6a55a0', '#c9b4ec'], pebble: ['#7a6a98', '#a99ac6'], bits: ['#ff9f4a', '#8ff0d0'], bed: '#8d7396' },
   candy: { kind: 'icing', bits: ['#ff5a8a', '#ffd23f', '#5ec8f2', '#7ee081', '#b388ff'], bed: '#e9b98f' },
 };
@@ -281,8 +282,8 @@ function sprinkle(look, hx, hz, free, rnd, density) {
 
 // one material each for the turf edge, the earth and the tufts: every board uses them, whatever its colours
 const mats = {};
-/** The meshes of the island: painted top, turf edge, earth, tufts. Options as for paint(), plus Q (the quality tier). */
-export function buildIsland(L, T, { rim, tint, props, ponds, glows = [], rnd, Q }) {
+/** The meshes of the island: painted top, turf edge, earth, tufts. Options as for paint(), plus Q (the quality tier) and wet (rain: darker). */
+export function buildIsland(L, T, { rim, tint, props, ponds, glows = [], rnd, Q, wet = false }) {
   const hx = (L.w / 2 + rim) * CELL, hz = (L.h / 2 + rim) * CELL, look = lookOf(L.theme, T);
   const out = [];
   // ---- the painted top
@@ -297,6 +298,7 @@ export function buildIsland(L, T, { rim, tint, props, ponds, glows = [], rnd, Q 
   topG.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   topG.setIndex(idx);
   const top = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95 });
+  if (wet) top.color.set('#dfe5ec');
   if (glows.length) Object.assign(top, { emissive: new THREE.Color('#ffffff'), emissiveMap: paintGlow(hx, hz, glows), emissiveIntensity: 0.55 });
   const ground = new THREE.Mesh(topG, top);
   ground.userData.noNight = true;

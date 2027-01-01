@@ -36,7 +36,7 @@ export async function openRig() {
       page.on('pageerror', (e) => errors.push(e.message));
       page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text()); });
       await page.goto(base + '/' + query, { waitUntil: 'load' });
-      await page.waitForFunction(() => !!window.__rq);
+      await page.waitForFunction(() => !!window.__rq, null, { timeout: 60000 }); // (a busy machine without a graphics card)
       return { ctx, page, errors };
     },
     /** Open a mini-game with its how-to window skipped, and wait until it has started. */

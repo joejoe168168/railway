@@ -124,11 +124,11 @@ test('a room holds at most MAX_PLAYERS; the extra player gets "Room is full"', (
 // ---------------------------------------------------------------- settings, pick, start, startAt
 
 test('cleanPick: random, Adventure 1..TOTAL_LEVELS, everything else null', () => {
-  assert.equal(TOTAL_LEVELS, 160);
+  assert.equal(TOTAL_LEVELS, 170);
   assert.deepEqual(cleanPick({ type: 'random', level: 9 }), { type: 'random' });
   assert.deepEqual(cleanPick({ type: 'level', level: 1 }), { type: 'level', level: 1 });
-  assert.deepEqual(cleanPick({ type: 'level', level: 160 }), { type: 'level', level: 160 });
-  for (const bad of [null, undefined, 'random', [], {}, { type: 'level' }, { type: 'level', level: 0 }, { type: 'level', level: 161 },
+  assert.deepEqual(cleanPick({ type: 'level', level: 170 }), { type: 'level', level: 170 });
+  for (const bad of [null, undefined, 'random', [], {}, { type: 'level' }, { type: 'level', level: 0 }, { type: 'level', level: 171 },
     { type: 'level', level: 2.5 }, { type: 'level', level: '5' }, { type: 'world', level: 3 }]) {
     assert.equal(cleanPick(bad), null, JSON.stringify(bad));
   }
@@ -272,7 +272,7 @@ test('pick random: a fresh seed at the room difficulty each round; the server le
   assert.notEqual(r2.seed, r1.seed);
 });
 
-test('pick level: round k plays level n+k-1, difficulty comes from the level, and 160 wraps to 1', () => {
+test('pick level: round k plays level n+k-1, difficulty comes from the level, and 170 wraps to 1', () => {
   const { ps, tick } = party(2);
   const [a, b] = ps;
   a.say({ t: 'settings', pick: { type: 'level', level: 42 }, rounds: 3, difficulty: 'easy' });
@@ -287,9 +287,9 @@ test('pick level: round k plays level n+k-1, difficulty comes from the level, an
   assert.equal(r.level, 43);
   assert.equal(b.last('room').level, 42, 'the room snapshot is only refreshed on start/handoff');
 
-  // wrap: 159 → 160 → 1
+  // wrap: 169 → 170 → 1
   a.say({ t: 'lobby' });
-  a.say({ t: 'settings', pick: { type: 'level', level: 159 } });
+  a.say({ t: 'settings', pick: { type: 'level', level: 169 } });
   a.say({ t: 'start' });
   const seen = [];
   for (let k = 0; k < 3; k++) {
@@ -299,7 +299,7 @@ test('pick level: round k plays level n+k-1, difficulty comes from the level, an
     win({ tick }, a, r);
     if (k < 2) a.say({ t: 'next' });
   }
-  assert.deepEqual(seen, [159, 160, 1]);
+  assert.deepEqual(seen, [169, 170, 1]);
   assert.equal(a.last('roundOver').final, true);
 });
 
@@ -530,7 +530,7 @@ test('arrived: the exact legal boundary is launch + the independent travel time 
 });
 
 test('arrived: on short, long and random levels the first legal millisecond is launch + the independent travel time', () => {
-  for (const [pick, difficulty] of [[{ type: 'level', level: 1 }], [{ type: 'level', level: 77 }], [{ type: 'level', level: 160 }], [{ type: 'random' }, 'easy'], [{ type: 'random' }, 'ultimate']]) {
+  for (const [pick, difficulty] of [[{ type: 'level', level: 1 }], [{ type: 'level', level: 77 }], [{ type: 'level', level: 170 }], [{ type: 'random' }, 'easy'], [{ type: 'random' }, 'ultimate']]) {
     const name = pick.level ? `L${pick.level}` : `random ${difficulty}`;
     const { ps, tick, now } = party(2);
     const [a, b] = ps;
@@ -1484,17 +1484,17 @@ function scoreApi() {
 }
 const P1 = 'player0001', P2 = 'player0002', P3 = 'player0003';
 
-test('validBoard: every Adventure level 1..160, real daily dates and rush; nothing else', () => {
+test('validBoard: every Adventure level 1..170, real daily dates and rush; nothing else', () => {
   for (let n = 1; n <= TOTAL_LEVELS; n++) assert.ok(validBoard('L' + n), 'L' + n);
-  for (const b of ['L0', 'L01', 'L161', 'L200', 'L1000', 'L-1', 'L1.5', 'l5', 'L 5', 'D2026-13-01', 'D2026-02-29', 'D26-01-01', 'rushh', 'game', '', null, 5, {}]) {
+  for (const b of ['L0', 'L01', 'L171', 'L200', 'L1000', 'L-1', 'L1.5', 'l5', 'L 5', 'D2026-13-01', 'D2026-02-29', 'D26-01-01', 'rushh', 'game', '', null, 5, {}]) {
     assert.equal(validBoard(b), false, String(b));
   }
   for (const b of ['D2026-11-18', 'D2028-02-29', 'rush']) assert.ok(validBoard(b), b);
 });
 
-test('score API: L100–L160 accepted on POST and GET; L161 rejected with 400 on both', async () => {
+test('score API: L100–L170 accepted on POST and GET; L171 rejected with 400 on both', async () => {
   const { get, post } = scoreApi();
-  for (let n = 100; n <= 160; n++) {
+  for (let n = 100; n <= 170; n++) {
     const [st, body] = await post({ board: 'L' + n, player: P1, name: 'Jo', time: 20 + n / 10, stars: 3 });
     assert.equal(st, 200, 'L' + n);
     assert.equal(body.me.rank, 1);
@@ -1502,21 +1502,21 @@ test('score API: L100–L160 accepted on POST and GET; L161 rejected with 400 on
     assert.equal(gst, 200);
     assert.equal(top.top[0].name, 'Jo');
   }
-  const [pst, pbody] = await post({ board: 'L161', player: P1, name: 'Jo', time: 20, stars: 3 });
+  const [pst, pbody] = await post({ board: 'L171', player: P1, name: 'Jo', time: 20, stars: 3 });
   assert.equal(pst, 400);
   assert.ok(pbody.error);
-  const [gst, gbody] = await get({ board: 'L161' });
+  const [gst, gbody] = await get({ board: 'L171' });
   assert.equal(gst, 400);
   assert.ok(gbody.error);
-  // the whole-game board adds up all 61 levels
+  // the whole-game board adds up all 71 levels
   const [, game] = await get({ board: 'game', player: P1 });
-  assert.equal(game.me.levels, 61);
-  assert.equal(game.me.stars, 183);
+  assert.equal(game.me.levels, 71);
+  assert.equal(game.me.stars, 213);
 });
 
 test('score API: bad board and bad player id → 4xx (never 200 with an error body)', async () => {
   const { get, post, s } = scoreApi();
-  for (const board of ['L0', 'L161', 'X1', 'D2026-02-30', '../etc', 'b:game', '', ' ', 'game ']) {
+  for (const board of ['L0', 'L171', 'X1', 'D2026-02-30', '../etc', 'b:game', '', ' ', 'game ']) {
     const [st, body] = await get({ board, player: P1 });
     assert.ok(st >= 400 && st < 500, `${JSON.stringify(board)} → ${st}`);
     assert.ok(body.error);

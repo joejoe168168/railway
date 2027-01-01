@@ -114,6 +114,11 @@ export const MOODS = {
     chords: [0, 5, 1, 4, 0, 3, 4, 0], bridge: [5, 5, 3, 0, 5, 1, 4, 4],
     tune: tune('2 . 4 5 4 . 2 . | 0 . 1 2 0 . . . | 1 . 2 4 5 . 4 . | 4 . 2 . 1 . _ . | 2 . 4 5 7 . 5 . | 5 . 7 5 4 . 5 . | 4 . 2 1 4 . 1 . | 0 . . . . . _ .'),
   },
+  fair: {
+    bpm: 168, beats: 3, scale: 'major', root: 60, lead: 'box', comp: 'pluck', style: 'oompah', perc: 'waltz',
+    chords: [0, 0, 4, 4, 1, 4, 0, 0], bridge: [3, 3, 0, 0, 1, 1, 4, 4],
+    tune: tune('4 . 5 4 2 4 | 7 . 7 . _ . | 6 . 7 6 4 6 | 8 . 8 . _ . | 5 6 5 3 1 3 | 4 . 6 . 8 . | 7 . 4 . 2 . | 0 . . . _ .'),
+  },
   spooky: {
     bpm: 132, beats: 3, scale: 'harmonic', root: 64, lead: 'pluck', comp: 'box', style: 'oompah', perc: 'waltz',
     chords: [0, 0, 4, 0, 3, 0, 4, 0], bridge: [3, 3, 0, 0, 5, 3, 4, 4],

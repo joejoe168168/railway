@@ -385,7 +385,7 @@ export function create(ctx, opts = {}) {
     mode = 'play';
     hand = null;
     const level = B.toLevel(tr), board = new Board(level, look);
-    play = { track: tr, own, level, choices: [], tries: 0, hints: 0, time: 0, running: false };
+    play = { track: tr, own, level, choices: [], tries: 0, hints: 0, time: 0, running: false, kept: !!opts.kept && opts.kept === B.encode(tr) };
     // "Play again" and Restart play this track again
     Object.assign(opts, { code: B.encode(tr), own, skipHow: true });
     board.onPop = sfx.firework;
@@ -670,6 +670,7 @@ export function create(ctx, opts = {}) {
     if (data.tracks.length >= MAX_SAVED) { say('The shelf is full', 'Delete a track to make room for a new one.'); return; }
     data.tracks.unshift({ id: newId(), code: B.encode({ ...play.track, name: play.track.name || (play.track.by ? B.cleanName(play.track.by + ' 🚂') : freeName()) }) });
     play.kept = true;
+    opts.kept = B.encode(play.track); // (Play again must not put a second copy on the shelf)
     ctx.persist();
     sfx.ding();
     say('It’s on your shelf 📚', '', 'good');
